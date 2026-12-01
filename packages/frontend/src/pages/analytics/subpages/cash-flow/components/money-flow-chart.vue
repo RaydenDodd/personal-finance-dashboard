@@ -56,6 +56,7 @@ import {
   nodeLabel,
 } from '../utils/build-money-flow';
 import { spreadTops } from '../utils/spread-tops';
+import { compactMoneyFlowColumns, fitMoneyFlowBounds, moneyFlowViewport } from '../utils/money-flow-fit';
 import { moneyFlowDrillDown, type FlowDrillDown, type FlowBranch } from '../utils/money-flow-drill-down';
 
 const props = defineProps<{
@@ -96,6 +97,7 @@ const tooltip = reactive({
 
 const { updateTooltipPosition } = useChartTooltipPosition({ containerRef, tooltipRef, tooltip, strategy: 'fixed' });
 
+const CONTENT_PADDING = 4;
 const NODE_WIDTH = 12;
 const HUB_WIDTH = 24;
 const NODE_GAP = 12;
@@ -221,12 +223,16 @@ const renderChart = () => {
     return;
   }
   const colors = getChartColors();
+  const availableWidth = containerRef.value.clientWidth;
   const availableHeight = containerRef.value.clientHeight;
+  const fitWidget = Boolean(props.fitHeight && props.centerContent);
+  if (fitWidget && (availableWidth <= 0 || availableHeight <= 0)) return;
   const compact =
     props.responsive && (containerRef.value.clientWidth < 620 || (props.fitHeight && availableHeight < 540));
   const grouped = !compact && flow.expenseGroups.length > 0;
   const columns = compact ? { hub: 0.45, mid: 0.78, group: 0 } : grouped ? GROUPED_COLUMNS : COLUMNS;
-  const width = props.responsive ? Math.max(440, containerRef.value.clientWidth) : containerRef.value.clientWidth;
+  const width = props.responsive ? Math.max(440, availableWidth) : availableWidth;
+  const widgetViewport = fitWidget ? moneyFlowViewport({ width: availableWidth, height: availableHeight }, width) : null;
   const fontFamily = getComputedStyle(svgRef.value).fontFamily;
   const nameFont = `600 ${LABEL_FONT_SIZE}px ${fontFamily}`;
   const detailFont = `${DETAIL_FONT_SIZE}px ${fontFamily}`;
@@ -265,7 +271,7 @@ const renderChart = () => {
     max: number;
     nameOnly?: boolean;
   }): LabelRow => {
-    const detailed = fitsTwoLines({ box });
+    const detailed = (fitWidget && compact && nameOnly) || fitsTwoLines({ box });
     const amount = compactAmount(node.value);
     const share = `(${formatShare(node.share)})`;
     const detailWidth = textWidth({ text: `${amount} ${share}`, font: detailFont });
@@ -406,9 +412,11 @@ const renderChart = () => {
     outflows.findIndex((outflow) => !isTerminal({ outflow })),
   );
   const rows = Math.max(flow.sources.length, outflows.length, rightNodes.length + terminalMidNodes);
-  const height = props.fitHeight
-    ? Math.max(160, availableHeight)
-    : Math.max(compact ? 240 : MIN_HEIGHT, rows * (grouped ? GROUPED_ROW_HEIGHT : ROW_HEIGHT));
+  const height = widgetViewport
+    ? Math.max(160, widgetViewport.height - 2 * CONTENT_PADDING, rows * (compact ? DETAIL_ROW_HEIGHT : grouped ? GROUPED_ROW_HEIGHT : ROW_HEIGHT))
+    : props.fitHeight
+      ? Math.max(160, availableHeight)
+      : Math.max(compact ? 240 : MIN_HEIGHT, rows * (grouped ? GROUPED_ROW_HEIGHT : ROW_HEIGHT));
   const scale = (height - (rows - 1) * NODE_GAP) / hub;
 
   const leftBoxes = stack({ values: flow.sources.map((n) => n.value), scale });
@@ -422,8 +430,21 @@ const renderChart = () => {
 
   const xRight = width - rightLabelColumn - NODE_WIDTH;
   const span = xRight - NODE_WIDTH;
-  const xHub = NODE_WIDTH + span * columns.hub - HUB_WIDTH / 2;
-  const xMid = NODE_WIDTH + span * columns.mid - HUB_WIDTH / 2;
+  // The compact income chart has no leaf column. Fit the terminal labels to the real available width.
+  const terminalLabelWidth = fitWidget && compact
+    ? Math.max(0, ...outflows.map((node) => Math.max(
+        textWidth({ text: node.name, font: nameFont }),
+        textWidth({
+          text: ` ${compactAmount(node.value)}${flow.income > 0 ? ` (${formatShare(node.value / flow.income)})` : ''}`,
+          font: detailFont,
+        }),
+      )))
+    : 0;
+  const compactColumns = fitWidget && compact
+    ? compactMoneyFlowColumns({ width: width - 2 * CONTENT_PADDING, labelWidth: terminalLabelWidth, nodeWidth: NODE_WIDTH, hubWidth: HUB_WIDTH, labelOffset: LABEL_OFFSET })
+    : null;
+  const xHub = compactColumns?.hub ?? NODE_WIDTH + span * columns.hub - HUB_WIDTH / 2;
+  const xMid = compactColumns?.mid ?? NODE_WIDTH + span * columns.mid - HUB_WIDTH / 2;
   const xGroup = NODE_WIDTH + span * columns.group - NODE_WIDTH / 2;
 
   // An inside label runs from its node up to the hub's centered label.
@@ -493,7 +514,7 @@ const renderChart = () => {
   );
   const svg = d3.select(svgRef.value);
   svg.selectAll('*').remove();
-  svg.attr('viewBox', `0 0 ${width} ${height}`).attr('height', props.fitHeight ? '100%' : height);
+  svg.attr('viewBox', `0 0 ${width} ${widgetViewport?.height ?? height}`).attr('height', props.fitHeight ? '100%' : height);
 
   const chart = svg.append('g').attr('data-money-flow-content', '');
   const links = chart.append('g');
@@ -883,23 +904,15 @@ const renderChart = () => {
 
   if (props.centerContent) {
     const element = chart.node();
-    // A detached/hidden SVG or a non-browser test environment may not expose bounds.
-    if (element && typeof element.getBBox === 'function' && containerRef.value.clientWidth > 0) {
-      const bounds = element.getBBox();
-      if (
-        [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
-        bounds.width > 0 &&
-        bounds.height > 0
-      ) {
-        // The bounds include the ribbons, nodes, text and label backgrounds. Leave
-        // room for the text halo (getBBox excludes strokes), and only scale down
-        // when the complete drawing would otherwise extend beyond the viewport.
-        const padding = 4;
-        const fit = Math.min(1, (width - 2 * padding) / bounds.width, (height - 2 * padding) / bounds.height);
-        const x = (width - bounds.width * fit) / 2 - bounds.x * fit;
-        const y = (height - bounds.height * fit) / 2 - bounds.y * fit;
-        chart.attr('transform', `translate(${x}, ${y}) scale(${fit})`);
-      }
+    if (element && typeof element.getBBox === 'function' && availableWidth > 0) {
+      // Include label backgrounds and leave room for text strokes, which getBBox excludes.
+      const fit = fitMoneyFlowBounds({
+        bounds: element.getBBox(),
+        viewport: widgetViewport ?? { width, height },
+        padding: CONTENT_PADDING,
+        allowEnlarge: fitWidget,
+      });
+      if (fit) chart.attr('transform', `translate(${fit.x}, ${fit.y}) scale(${fit.scale})`);
     }
   }
 };

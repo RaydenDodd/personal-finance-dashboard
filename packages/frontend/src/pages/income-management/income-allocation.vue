@@ -125,12 +125,12 @@ function toggle(id: string) {
       <div
         v-else-if="part !== 'breakdown'"
         :class="
-          bounded ? 'relative grid min-h-0 w-full flex-1 place-items-center' : 'grid w-full min-w-0 place-items-center'
+          bounded ? 'relative min-h-0 w-full flex-1' : 'grid w-full min-w-0 place-items-center'
         "
         role="region"
         aria-label="Income flow"
       >
-        <div :class="bounded ? 'h-full min-h-0 w-full max-w-3xl' : 'w-full max-w-3xl'">
+        <div :class="bounded ? 'absolute inset-0 min-h-0 min-w-0' : 'w-full max-w-3xl'">
           <MoneyFlowChart
             class="w-full"
             :fit-height="bounded"
