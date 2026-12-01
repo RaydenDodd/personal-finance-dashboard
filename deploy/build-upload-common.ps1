@@ -61,9 +61,9 @@ function Invoke-PrebuiltUpload {
         Write-Host "Test mode: $testMode" -ForegroundColor Cyan
         if ($Component -eq 'backend') {
             # Vite transpiles TypeScript without checking it; preserve this gate in every mode.
-            Invoke-Checked npm.cmd @('--silent','run','typecheck','-w','packages/backend')
-            if ($FullTests) { Invoke-Checked npm.cmd @('--silent','run','test:lint-rules','-w','packages/backend') }
-            $argsForTests = @('--silent','run','test:unit','-w','packages/backend','--','--testMatch','**/*.unit.ts','--passWithNoTests=false','--runInBand')
+            Invoke-Checked npm.cmd @('run','typecheck','-w','packages/backend')
+            if ($FullTests) { Invoke-Checked npm.cmd @('run','test:lint-rules','-w','packages/backend') }
+            $argsForTests = @('run','test:unit','-w','packages/backend','--','--testMatch','**/*.unit.ts','--passWithNoTests=false','--runInBand')
             if ($FullTests) { Invoke-Checked npm.cmd $argsForTests }
             elseif ($TestPattern) { Invoke-Checked npm.cmd ($argsForTests + @("--testPathPattern=$TestPattern")) }
             elseif ($testFiles.Count -gt 0) {
@@ -74,14 +74,14 @@ function Invoke-PrebuiltUpload {
             } elseif ($runTests) { Write-Host 'No changed backend unit tests; typecheck still ran.' -ForegroundColor Yellow }
             else { Write-Host 'Fast mode: unit and lint-rule tests skipped.' -ForegroundColor Yellow }
         } else {
-            $argsForTests = @('--silent','run','test:unit','-w','packages/frontend','--','--run')
+            $argsForTests = @('run','test:unit','-w','packages/frontend','--','--run')
             if ($FullTests) { Invoke-Checked npm.cmd $argsForTests }
             elseif ($TestPattern) { Invoke-Checked npm.cmd ($argsForTests + @($TestPattern)) }
             elseif ($testFiles.Count -gt 0) { Invoke-Checked npm.cmd ($argsForTests + $testFiles) }
             elseif ($runTests) { Write-Host 'No changed frontend unit tests; production build still runs Vue type checking.' -ForegroundColor Yellow }
             else { Write-Host 'Fast mode: unit tests skipped; production build includes Vue type checking.' -ForegroundColor Yellow }
         }
-        Invoke-Checked npm.cmd @('--silent','run','build','-w',"packages/$Component")
+        Invoke-Checked npm.cmd @('run','build','-w',"packages/$Component")
         $after = & git status --porcelain --untracked-files=no
         if ($LASTEXITCODE -ne 0 -or $after) { throw 'Tracked files changed during build; review before packaging.' }
         $afterCommit = & git rev-parse HEAD
