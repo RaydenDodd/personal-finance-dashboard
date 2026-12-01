@@ -20,20 +20,4 @@ if printf '%s\n' "$fully_staged" | grep -qE '^packages/frontend/public/(skills/|
   git add packages/frontend/public/.well-known/agent-skills/index.json
 fi
 
-staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
-backend_lint_files=$(printf '%s\n' "$staged_files" | grep -E '^packages/backend/.*\.(c|m)?[jt]sx?$' || true)
-frontend_lint_files=$(printf '%s\n' "$staged_files" | grep -E '^packages/frontend/.*\.(c|m)?[jt]sx?$|^packages/frontend/.*\.vue$' || true)
-
-if [ -n "$backend_lint_files" ]; then
-  printf '%s\n' "$backend_lint_files" | sed 's#^packages/backend/##' | tr '\n' '\0' |
-    xargs -0 npm -s -w budget-tracker-be run lint:staged --
-fi
-
-if [ -n "$frontend_lint_files" ]; then
-  printf '%s\n' "$frontend_lint_files" | sed 's#^packages/frontend/##' | tr '\n' '\0' |
-    xargs -0 npm -s -w budget-tracker-fe run lint:staged --
-fi
-
-if printf '%s\n' "$staged_files" | grep -qE '^packages/frontend/src/|^packages/frontend/scripts/check-i18n-keys\.mjs$'; then
-  npm -s -w budget-tracker-fe run lint:i18n
-fi
+npm run lint

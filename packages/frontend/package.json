@@ -7,8 +7,6 @@
     "prebuild": "node ../../scripts/adp-companion/package.mjs --publish",
     "build": "vue-tsc --noEmit && vite build",
     "lint": "oxlint . && node scripts/check-i18n-keys.mjs",
-    "lint:staged": "oxlint --quiet",
-    "lint:i18n": "node scripts/check-i18n-keys.mjs",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "dev": "vite --host",
     "prod": "vite --mode production",
