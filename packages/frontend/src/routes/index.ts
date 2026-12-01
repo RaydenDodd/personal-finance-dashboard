@@ -561,6 +561,12 @@ const routes: RouteRecordRaw[] = [
             meta: { i18nChunks: ['settings/general'] },
           },
           {
+            path: 'reports',
+            name: ROUTES_NAMES.settingsReports,
+            component: () => import('@/pages/settings/subpages/reports/index.vue'),
+            meta: { i18nChunks: ['settings/index'] },
+          },
+          {
             path: 'admin',
             name: ROUTES_NAMES.settingsAdmin,
             component: () => import('@/pages/settings/subpages/admin/index.vue'),

@@ -77,11 +77,41 @@ class LocalClassifierTests(unittest.TestCase):
         self.assertEqual(operations.local_date(row(date='2026-11-01T06:30:00Z')),dt.date(2026,11,1))
     def test_missing_report_notifies_without_inventing_zero_spending(self):
         now=dt.datetime(2026,11,24,9,0,tzinfo=operations.ZONE)
-        with patch.object(operations.dt,'datetime') as clock, patch.object(operations,'deliver',return_value={'smtpAccepted':True}) as delivery:
+        with patch.object(operations.dt,'datetime') as clock, patch.object(operations,'report_users',return_value=[{'userId':7,'email':'rayden@vt.edu'}]), patch.object(operations,'deliver',return_value={'smtpAccepted':True}) as delivery:
             clock.now.return_value=now
             operations.send()
         self.assertIn('No spending totals',delivery.call_args.args[0])
         self.assertNotIn('$0.00',delivery.call_args.args[0])
+
+    def test_user_report_state_is_isolated(self):
+        operations.save('report-test.json',{'owner':'first'})
+        with operations.user_scope(1001):
+            operations.save('report-test.json',{'owner':'one'})
+            self.assertEqual(operations.read('report-test.json',None),{'owner':'one'})
+        with operations.user_scope(1002):
+            self.assertIsNone(operations.read('report-test.json',None))
+            operations.save('report-test.json',{'owner':'two'})
+        with operations.user_scope(1001):
+            self.assertEqual(operations.read('report-test.json',None),{'owner':'one'})
+
+    def test_prepare_all_keeps_each_users_transaction_rows_separate(self):
+        users=[{'userId':101,'email':'first@example.test'},{'userId':202,'email':'second@example.test'}]
+        class FakeApi:
+            def __init__(self,email):
+                self.email=email
+                self.user_id=next(user['userId'] for user in users if user['email']==email)
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def transactions(self):return [{'userId':self.user_id,'id':'tx-'+str(self.user_id)}]
+        def prepare_one(api,refresh_banks=True):
+            operations.save('prepared-test.json',api.transactions())
+            return {'sync':{'complete':False}}
+        with patch.object(operations,'report_users',return_value=users), patch.object(operations,'ScopedApi',FakeApi), patch.object(operations,'prepare',side_effect=prepare_one):
+            result=operations.prepare_all()
+        self.assertTrue(result['101']['prepared'])
+        self.assertTrue(result['202']['prepared'])
+        with operations.user_scope(101):self.assertEqual(operations.read('prepared-test.json',[]),[{'userId':101,'id':'tx-101'}])
+        with operations.user_scope(202):self.assertEqual(operations.read('prepared-test.json',[]),[{'userId':202,'id':'tx-202'}])
     def test_sent_marker_suppresses_smtp(self):
         operations.save('sent-test.json',{'accepted':True})
         self.assertEqual(operations.deliver('test','test','test'),{'alreadySent':True})

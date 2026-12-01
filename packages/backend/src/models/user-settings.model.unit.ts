@@ -2,7 +2,7 @@ import { SUPPORTED_LOCALES } from '@bt/shared/i18n/locales';
 import { describe, expect, it } from '@jest/globals';
 
 import { mergeIntoStoredSettings } from '../services/user-settings/service-owned-slices';
-import { ZodSettingsPatchSchema, ZodSettingsSchema } from './user-settings.model';
+import { DEFAULT_SETTINGS, ZodSettingsPatchSchema, ZodSettingsSchema } from './user-settings.model';
 
 describe('page layout settings', () => {
   it('keeps reversible portfolio visibility separate from layouts and accepts restoring all', () => {
@@ -52,6 +52,17 @@ describe('page layout settings', () => {
         ui: { pageLayouts: { income: { widgets: [{ widgetId: 'allocation', colSpan: 9 }] } } },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('weekly transaction email settings', () => {
+  it('supports independent enable and disable preference updates', () => {
+    const enabled = ZodSettingsSchema.parse({ weeklyTransactionEmail: true });
+    const disabledPatch = ZodSettingsPatchSchema.parse({ weeklyTransactionEmail: false });
+    const disabled = ZodSettingsSchema.parse(mergeIntoStoredSettings({ stored: enabled, incoming: disabledPatch }));
+    expect(disabled.weeklyTransactionEmail).toBe(false);
+    expect(ZodSettingsPatchSchema.parse({ weeklyTransactionEmail: true }).weeklyTransactionEmail).toBe(true);
+    expect(DEFAULT_SETTINGS.weeklyTransactionEmail).toBe(true);
   });
 });
 

@@ -141,6 +141,8 @@ export interface UserSettingsSchema {
   /** Day of month (1-28) a pay period starts on. Calendar month when unset. */
   payday?: number;
   unrealizedLossAlerts?: UnrealizedLossAlertsSettings;
+  /** Receive the weekly Tuesday transaction report at the verified account email. On by default. */
+  weeklyTransactionEmail?: boolean;
   ui?: UiSettings;
   savedPivotViews?: SavedPivotView[];
   savedTransactionViews?: SavedTransactionView[];

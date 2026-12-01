@@ -1,7 +1,7 @@
-"""Owner-only scheduled classifier and weekly report. All inference stays local."""
+"""Local classifier and per-user weekly transaction reports."""
 import argparse
 import contextlib
-from scoped_api import create_session, remove_session
+from scoped_api import create_session, remove_session, registered_users, report_users
 import collections
 import csv
 import datetime as dt
@@ -139,6 +139,7 @@ def apply_saved_rules(api, rows, categories):
 
 def classify_all():
     results={}
+    # Keep the classifier's existing household scope; weekly report subscriptions are independent.
     for email in ['rayden@vt.edu','mhen9535@gmail.com']:
         with ScopedApi(email) as api:
             with user_scope(api.user_id): results[str(api.user_id)]=classify(api)
@@ -259,6 +260,21 @@ def prepare(api,refresh_banks=True):
     save('report-'+str(start)+'.json',report)
     return report
 
+def prepare_all(refresh_banks=True):
+    results={}
+    for user in report_users():
+        user_id=int(user['userId'])
+        try:
+            with ScopedApi(user['email']) as api:
+                if int(api.user_id) != user_id:
+                    raise RuntimeError('Scoped session user does not match the report recipient')
+                with user_scope(user_id):
+                    report=prepare(api,refresh_banks=refresh_banks)
+                    results[str(user_id)]={'prepared':True,'email':user['email'],'sync':report['sync']}
+        except Exception as error:
+            results[str(user_id)]={'prepared':False,'email':user['email'],'error':str(error)}
+    return results
+
 def report_text(report):
     money=lambda value:f'${value/100:,.2f}'
     lines=['MoneyMatter spending checkup','', 'All dates are Eastern time.']
@@ -280,13 +296,16 @@ def report_text(report):
             'Totals use currently posted records. Late bank postings or future refunds can change the final amounts.']
     return '\n'.join(lines)
 
-def deliver(text,subject,key,html=None):
+def deliver(text,subject,key,html=None,recipient=None,recipient_verified=False):
     marker=STATE/('sent-'+key+'.json')
     if marker.exists():return {'alreadySent':True}
     config=json.loads(pathlib.Path('/etc/finance-operations/email.json').read_text())
-    if config.get('to')!='tiggerdodd3@gmail.com' or not config.get('password'):raise RuntimeError('Email configuration incomplete')
+    recipient=recipient or config.get('to')
+    verified=recipient_verified or (recipient and recipient.lower() in {user['email'].lower() for user in registered_users()})
+    if not recipient or not verified or not config.get('password'):
+        raise RuntimeError('Email configuration incomplete or recipient is not a verified opted-in user')
     message=email.message.EmailMessage()
-    message['From']=config['from'];message['To']=config['to'];message['Subject']=subject
+    message['From']=config['from'];message['To']=recipient;message['Subject']=subject
     message['Message-ID']='<'+hashlib.sha256(key.encode()).hexdigest()+'@raydenfinance.duckdns.org>'
     message.set_content(text)
     if html:message.add_alternative(html,subtype='html')
@@ -298,7 +317,7 @@ def deliver(text,subject,key,html=None):
         with smtplib.SMTP_SSL(config['host'],int(config.get('port',465)),context=ssl.create_default_context(),timeout=45) as server:
             server.login(config['username'],config['password'].replace(' ',''))
             server.send_message(message)
-        save(marker.name,{'acceptedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'recipient':config['to']})
+        save(marker.name,{'acceptedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'recipient':recipient})
         pending.unlink()
     except Exception:
         # Retain pending marker rather than risk duplicate delivery.
@@ -307,14 +326,27 @@ def deliver(text,subject,key,html=None):
 
 def send():
     now=dt.datetime.now(ZONE)
-    if now.weekday()!=1 or now.hour!=9:raise RuntimeError('Weekly mail is restricted to Tuesday 09:00–09:59 Eastern')
-    start,_=previous_week(now.date());report=read('report-'+str(start)+'.json',None)
-    age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(report['preparedAt'])).total_seconds() if report else None
-    if not report or age>3600:
-        return deliver('The weekly and Friday–Sunday report could not be prepared with recent data. No spending totals are being presented. Check MoneyMatter at https://raydenfinance.duckdns.org/dashboard and review bank synchronization. This notice replaces this week\'s report; no duplicate report will be sent automatically.',
-                       'MoneyMatter spending report unavailable — '+str(start),str(start))
+    if now.weekday()!=1 or now.hour!=9:raise RuntimeError('Weekly mail is restricted to Tuesday 09:00-09:59 Eastern')
+    start,_=previous_week(now.date());results={}
     from report_visuals import render_report
-    return deliver(report_text(report),'MoneyMatter weekly and weekend spending — '+str(start),str(start),html=render_report(report))
+    for user in report_users():
+        user_id=int(user['userId'])
+        try:
+            with user_scope(user_id):
+                report=read('report-'+str(start)+'.json',None)
+                age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(report['preparedAt']).replace(tzinfo=dt.timezone.utc)).total_seconds() if report else None
+                # Preserve the original owner marker so a deploy/retry cannot resend a report
+                # that the previous single-recipient job already accepted.
+                key=str(start) if user_id == 1 else f'{user_id}-{start}'
+                if not report or age>3600:
+                    result=deliver('The weekly and Friday–Sunday report could not be prepared with recent data. No spending totals are being presented. Check MoneyMatter at https://raydenfinance.duckdns.org/dashboard and review bank synchronization. This notice replaces this week\'s report; no duplicate report will be sent automatically.', 'MoneyMatter spending report unavailable — '+str(start),key,recipient=user['email'],recipient_verified=True)
+                else:
+                    result=deliver(report_text(report),'MoneyMatter weekly and weekend spending — '+str(start),key,html=render_report(report),recipient=user['email'],recipient_verified=True)
+                results[str(user_id)]={'email':user['email'],**result}
+        except Exception as error:
+            results[str(user_id)]={'email':user['email'],'error':str(error)}
+    if any('error' in result for result in results.values()):raise RuntimeError(json.dumps(results))
+    return results
 
 def evaluate(api,start,end):
     rows=api.transactions();categories=api.request('/categories');names={c['id']:c['name'] for c in categories}
@@ -358,8 +390,7 @@ if __name__=='__main__':
     if args.mode=='send':result=send()
     elif args.mode=='test-email':result=deliver('MoneyMatter report delivery is configured. Weekly and Friday–Sunday spending reports will be sent Tuesdays at 9 AM Eastern. Classification runs locally on the Pi; no cloud AI service is used.','MoneyMatter reporting — delivery check','setup-2026-11-18')
     elif args.mode=='classify':result=classify_all()
+    elif args.mode in ('prepare','preview'):result=prepare_all(refresh_banks=args.mode=='prepare')
     else:
-        with Api() as api:
-            if args.mode=='evaluate':result=evaluate(api,dt.date.fromisoformat(args.start),dt.date.fromisoformat(args.end))
-            else:result=prepare(api,refresh_banks=args.mode=='prepare')
-    print(json.dumps(result if args.mode not in ('prepare','preview') else {'prepared':True,'sync':result['sync'],'weekNetCents':result['week']['netCents'],'weekendNetCents':result['weekend']['netCents']}))
+        with Api() as api: result=evaluate(api,dt.date.fromisoformat(args.start),dt.date.fromisoformat(args.end))
+    print(json.dumps(result))

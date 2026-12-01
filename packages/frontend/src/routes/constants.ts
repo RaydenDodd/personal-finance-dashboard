@@ -79,6 +79,7 @@ export const ROUTES_NAMES = Object.freeze({
   settingsAppearance: `${ROUTER_LAYOUTS.dashboard}.settings.appearance`,
   settingsLanguage: `${ROUTER_LAYOUTS.dashboard}.settings.language`,
   settingsGeneral: `${ROUTER_LAYOUTS.dashboard}.settings.general`,
+  settingsReports: `${ROUTER_LAYOUTS.dashboard}.settings.reports`,
   settingsAi: `${ROUTER_LAYOUTS.dashboard}.settings.ai`,
   settingsAiFeatures: `${ROUTER_LAYOUTS.dashboard}.settings.ai.features`,
   settingsAiModels: `${ROUTER_LAYOUTS.dashboard}.settings.ai.models`,

@@ -433,6 +433,7 @@ export const ZodSettingsSchema = z.object({
   fireHistory: z.array(ZodFireSettingsSnapshotSchema).max(FIRE_HISTORY_MAX_ENTRIES).optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
+  weeklyTransactionEmail: z.boolean().optional(),
 });
 
 export type SettingsSchema = z.infer<typeof ZodSettingsSchema>;
@@ -543,6 +544,7 @@ export const ZodSettingsPatchSchema = z.object({
   fire: ZodFireSettingsSchema.optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
+  weeklyTransactionEmail: z.boolean().optional(),
 });
 
 export type SettingsPatchSchema = z.infer<typeof ZodSettingsPatchSchema>;
@@ -638,6 +640,7 @@ export type AiConnectionProviderIsInSync = Expect<
 export const DEFAULT_SETTINGS: SettingsSchema = {
   locale: SUPPORTED_LOCALES.ENGLISH,
   includeCreditLimitInStats: false,
+  weeklyTransactionEmail: true,
 };
 
 @Table({

@@ -4,6 +4,7 @@ Read this file first. It supplies fork-specific operating context for Codex, Cha
 
 ## Workflow and authority
 
+- For implementation tasks, continue through investigation, implementation, testing, and any explicitly requested deployment. Do not end a turn with only a progress summary or implementation plan unless a genuine blocker requires user intervention or cannot be resolved while work continues.
 - Repository: RaydenDodd/personal-finance-dashboard. Default working/release branch is dev; use it unless the owner requests another branch or protection requires one. Preserve unrelated work and avoid unnecessary branches/worktrees.
 - Do not commit or push automatically. A direct owner request to deploy authorizes the narrowly scoped commit/push required for that deployment; it does not authorize unrelated changes. Never force-push, reset dirty work, rewrite history or push unrelated files.
 - Read current code and relevant documentation before making changes. Do not assume repository state equals deployed state. Verify exact commits, test output and live status separately.

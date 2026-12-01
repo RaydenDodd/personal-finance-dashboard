@@ -16,11 +16,22 @@
       "appearance": "Appearance",
       "language": "Language",
       "general": "General",
+      "reports": "Email reports",
       "payees": "Payees",
       "planBilling": "Plan & billing",
       "collapse": "Collapse",
       "resize": "Resize navigation"
     },
-    "backToSettings": "Back to settings"
+    "backToSettings": "Back to settings",
+    "reports": {
+      "title": "Email reports",
+      "description": "Choose whether to receive a weekly transaction report at your verified account email.",
+      "tuesday": {
+        "label": "Tuesday transaction report",
+        "description": "Send the weekly spending and Friday–Sunday summary to {email} every Tuesday."
+      },
+      "saved": "Your preference was saved.",
+      "error": "We couldn’t save this preference. Try again."
+    }
   }
 }

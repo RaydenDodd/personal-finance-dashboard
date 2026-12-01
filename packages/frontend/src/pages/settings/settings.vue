@@ -171,6 +171,7 @@ import {
   HomeIcon,
   KeyRoundIcon,
   LanguagesIcon,
+  MailIcon,
   LayersIcon,
   PaletteIcon,
   PanelLeftCloseIcon,
@@ -271,6 +272,12 @@ const personalTabs = computed<Tab[]>(() => [
     label: t('settings.navigation.general'),
     to: { name: ROUTES_NAMES.settingsGeneral },
     icon: SettingsIcon,
+  },
+  {
+    name: 'reports',
+    label: t('settings.navigation.reports'),
+    to: { name: ROUTES_NAMES.settingsReports },
+    icon: MailIcon,
   },
   {
     name: 'security',
