@@ -61,17 +61,20 @@ describe('transaction-based funding calendar', () => {
       ]),
     ).toMatchObject([{ id: 'a', group: 'Investments', date: '2026-11-30', amount: 200 }]);
   });
-  it('uses actual bank income and savings transfers, not dividends or pending activity', () => {
+  it('keeps bank income, dividends, and savings transfers in their own groups', () => {
     expect(
       run([
         tx('salary', { type: Type.income, amount: 2300 }),
-        tx('div', { accountId: 'broker', type: Type.income, note: 'Dividend' }),
+        tx('div', { accountId: 'broker', type: Type.income, amount: 0.85, note: 'CCL dividend' }),
+        tx('interest', { accountId: 'saving', type: Type.income, amount: 0.12, note: 'Interest' }),
         tx('pending', { note: 'M1', eligible: false }),
         tx('save', { transferId: 's', nature: Nature.common_transfer }),
         tx('receive', { transferId: 's', nature: Nature.common_transfer, accountId: 'saving', type: Type.income }),
       ]),
     ).toMatchObject([
       { id: 'salary', group: 'Income', amount: 2300 },
+      { id: 'div', group: 'Investments', label: 'CCL dividend', amount: 0.85 },
+      { id: 'interest', group: 'Savings', label: 'Interest', amount: 0.12 },
       { id: 'save', group: 'Savings', amount: 200 },
     ]);
   });

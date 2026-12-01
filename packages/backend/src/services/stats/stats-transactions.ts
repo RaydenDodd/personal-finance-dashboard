@@ -44,6 +44,8 @@ interface StatsTransactionsOptions {
   where?: WhereOptions;
   attributes?: FindAttributeOptions;
   include?: Includeable[];
+  /** Excludes asset-account activity when a report measures household spending. */
+  excludedAccountCategories?: string[];
   order?: Order;
 }
 
@@ -129,6 +131,7 @@ export const statsTransactions = async ({
   where,
   attributes,
   include = [],
+  excludedAccountCategories,
   order,
 }: StatsTransactionsOptions): Promise<StatsTransactionsResult> => {
   // Op.and rather than a merged object: a caller's own `time` clause or Op.or must never
@@ -148,7 +151,21 @@ export const statsTransactions = async ({
     balanceAdjustments: 'exclude',
     completeness: 'all',
     where: { [Op.and]: fragments },
-    include: [{ model: Accounts, where: { excludeFromStats: false }, attributes: [] }, ...include],
+    include: [
+      {
+        model: Accounts,
+        where: {
+          excludeFromStats: false,
+          ...(excludedAccountCategories?.length
+            ? {
+                [Op.or]: [{ accountCategory: { [Op.notIn]: excludedAccountCategories } }, { accountCategory: null }],
+              }
+            : {}),
+        },
+        attributes: [],
+      },
+      ...include,
+    ],
     ...(attributes ? { attributes } : {}),
     ...(order ? { order } : {}),
   });

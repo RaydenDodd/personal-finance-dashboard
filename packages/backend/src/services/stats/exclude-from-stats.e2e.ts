@@ -1,4 +1,4 @@
-import { type RecordId, TRANSACTION_TYPES } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, type RecordId, TRANSACTION_TYPES } from '@bt/shared/types';
 import { describe, expect, it } from '@jest/globals';
 import * as helpers from '@tests/helpers';
 import { addDays, format, subDays } from 'date-fns';
@@ -95,6 +95,57 @@ describe('excludeFromStats on stats endpoints', () => {
     const result = await helpers.getSpendingsByCategories({ ...RANGE(), raw: true });
 
     expect(sumAmounts(result)).toBe(50);
+  }, 60_000);
+
+  it('keeps investment and savings account expenses out of spending reports while preserving their transactions and income', async () => {
+    const investment = await helpers.createAccount({
+      payload: helpers.buildAccountPayload({ accountCategory: ACCOUNT_CATEGORIES.investment }),
+      raw: true,
+    });
+    const savings = await helpers.createAccount({
+      payload: helpers.buildAccountPayload({ accountCategory: ACCOUNT_CATEGORIES.saving }),
+      raw: true,
+    });
+    const spending = await helpers.createAccount({ raw: true });
+    const create = async (
+      accountId: RecordId,
+      amount: number,
+      transactionType: TRANSACTION_TYPES = TRANSACTION_TYPES.expense,
+    ) => {
+      const [tx] = await helpers.createTransaction({
+        payload: {
+          ...helpers.buildTransactionPayload({ accountId, amount, transactionType }),
+          time: new Date().toISOString(),
+        },
+        raw: true,
+      });
+      return tx;
+    };
+
+    const investmentPurchase = await create(investment.id, 83);
+    const savingsPurchase = await create(savings.id, 24);
+    await create(spending.id, 10);
+    await create(investment.id, 2.5, TRANSACTION_TYPES.income);
+
+    const categorySpend = await helpers.getSpendingsByCategories({ ...RANGE(), raw: true });
+    const periodSpend = await helpers.getExpensesAmountForPeriod({ ...RANGE(), raw: true });
+    const income = await helpers.getSpendingsByCategories({
+      ...RANGE(),
+      type: TRANSACTION_TYPES.income,
+      raw: true,
+    });
+    const investmentTransactions = await helpers.getTransactions({
+      accountIds: [investment.id],
+      limit: 1000,
+      raw: true,
+    });
+    const savingsTransactions = await helpers.getTransactions({ accountIds: [savings.id], limit: 1000, raw: true });
+
+    expect(sumAmounts(categorySpend)).toBe(10);
+    expect(periodSpend).toBe(10);
+    expect(sumAmounts(income)).toBe(2.5);
+    expect(investmentTransactions.some((tx) => tx.id === investmentPurchase.id)).toBe(true);
+    expect(savingsTransactions.some((tx) => tx.id === savingsPurchase.id)).toBe(true);
   }, 60_000);
 
   it('GET /stats/expenses-amount-for-period drops the flagged expense', async () => {

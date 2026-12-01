@@ -24,6 +24,7 @@ interface GetExpensesHistoryParams extends StatsScopeFilters {
   transactionType?: TRANSACTION_TYPES;
   /** Drops pending planned rows, leaving only money that actually moved. */
   excludePlanned?: boolean;
+  excludedAccountCategories?: string[];
 }
 
 /**
@@ -56,6 +57,7 @@ export const getExpensesHistory = async ({
   excludedTagIds,
   transactionType = TRANSACTION_TYPES.expense,
   excludePlanned,
+  excludedAccountCategories,
 }: GetExpensesHistoryParams): Promise<GetExpensesHistoryResponseSchema[]> => {
   const dataAttributes: (keyof Transactions.default)[] = [
     'id',
@@ -84,6 +86,7 @@ export const getExpensesHistory = async ({
         ...buildStatsScopeWhere({ accountId, accountIds, payeeIds, excludedPayeeIds, tagIds, excludedTagIds }),
       ],
     },
+    excludedAccountCategories,
     order: [['time', 'ASC']],
     attributes: dataAttributes,
   });
