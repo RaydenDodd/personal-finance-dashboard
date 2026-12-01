@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { Op } from 'sequelize';
+import { Op, Sequelize, type WhereOptions } from 'sequelize';
 
 // The module under test only needs the boundary and the models as call targets; stubbing them
 // keeps this run free of the database connection their real import graph opens.
@@ -33,6 +33,23 @@ beforeEach(() => {
 });
 
 describe('household spending scope', () => {
+  it('generates a PostgreSQL NOT IN list, not the invalid NOT IN ARRAY syntax', async () => {
+    await statsTransactions({ access: { creator: 7 }, planned: 'exclude', refunds: 'ignore', window: {}, householdSpending: true });
+    const include = findTransactionsMock.mock.calls.at(-1)![0]!.include as { where: WhereOptions }[];
+    // Query generation is local; no database connection is opened.
+    const sequelize = new Sequelize('postgres://test:test@localhost/test', { logging: false });
+    try {
+      const generator = (sequelize.getQueryInterface() as unknown as {
+        queryGenerator: { whereItemsQuery: (where: WhereOptions) => string };
+      }).queryGenerator;
+      const sql = generator.whereItemsQuery(include[0]!.where);
+      expect(sql).toMatch(/NOT IN\s*\(\s*'m1',\s*'m1 finance'/i);
+      expect(sql).not.toMatch(/NOT IN\s+ARRAY/i);
+    } finally {
+      await sequelize.close();
+    }
+  });
+
   it('filters asset expenses only when explicitly requested', async () => {
     await statsTransactions({ access: { creator: 7 }, planned: 'exclude', refunds: 'ignore', window: {}, householdSpending: true });
     const include = findTransactionsMock.mock.calls.at(-1)![0]!.include as { where: Record<symbol, unknown[]> }[];

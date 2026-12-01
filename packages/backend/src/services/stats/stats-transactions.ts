@@ -181,11 +181,11 @@ export const statsTransactions = async ({
                       { accountCategory: null },
                       sqlWhere(col('Transactions.transactionType'), Op.ne, TRANSACTION_TYPES.expense),
                       sqlWhere(col('Transactions.transferNature'), Op.ne, TRANSACTION_TRANSFER_NATURE.not_transfer),
-                      sqlWhere(
-                        fn('lower', fn('btrim', fn('coalesce', col('Transactions.note'), ''))),
-                        Op.notIn,
-                        BROKERAGE_PAYMENT_DESCRIPTIONS,
-                      ),
+                      // The two-argument form treats the array as an IN-list.
+                      // The three-argument form emits NOT IN ARRAY[...] (invalid PostgreSQL).
+                      sqlWhere(fn('lower', fn('btrim', fn('coalesce', col('Transactions.note'), ''))), {
+                        [Op.notIn]: BROKERAGE_PAYMENT_DESCRIPTIONS,
+                      }),
                     ],
                   },
                 ],

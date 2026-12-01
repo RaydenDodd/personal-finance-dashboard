@@ -29,6 +29,7 @@ import LoadingState from './components/loading-state.vue';
 import WidgetWrapper from './components/widget-wrapper.vue';
 import {
   buildLatestRecordsTransferNatures,
+  latestRecordsDateBounds,
   readLatestRecordsExclusions,
   readLatestRecordsIncludeScheduled,
   readLatestRecordsTagsVariant,
@@ -66,7 +67,7 @@ const { isOn: showAccount } = useWidgetConfigFlag({
 const { data: transactions, isFetching: isTxFetching } = useQuery({
   queryKey: [
     ...VUE_QUERY_CACHE_KEYS.widgetLatestRecords,
-    'ledger-v2',
+    'ledger-v3',
     transferNatures,
     excludeBalanceAdjustments,
     includePlanned,
@@ -81,8 +82,7 @@ const { data: transactions, isFetching: isTxFetching } = useQuery({
       transferNatures: transferNatures.value,
       excludeBalanceAdjustments: excludeBalanceAdjustments.value || undefined,
       ...(includePlanned.value ? {} : { isPlanned: false }),
-      ...(props.selectedPeriod ? { from: props.selectedPeriod.from.toISOString() } : {}),
-      to: new Date(Math.min(props.selectedPeriod?.to.getTime() ?? Infinity, Date.now())).toISOString(),
+      ...latestRecordsDateBounds({ selectedPeriod: props.selectedPeriod, now: new Date() }),
     }),
   staleTime: 60_000,
   placeholderData: [],

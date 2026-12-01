@@ -2,6 +2,24 @@ import type { DashboardWidgetConfig } from '@/api/user-settings';
 import type { TagsIndicatorVariant } from '@/components/common/tags-indicator.vue';
 import { isInternalTransfer, TRANSACTION_TRANSFER_NATURE } from '@bt/shared/types';
 
+/** Live recent records remain recent across the first day of a month.
+ * Explicit past periods still restrict the list to the selected range. */
+export function latestRecordsDateBounds({
+  selectedPeriod,
+  now,
+}: {
+  selectedPeriod?: { from: Date; to: Date };
+  now: Date;
+}): { from?: string; to: string } {
+  const end = Math.min(selectedPeriod?.to.getTime() ?? Infinity, now.getTime());
+  const live = !selectedPeriod ||
+    (selectedPeriod.from.getTime() <= now.getTime() && selectedPeriod.to.getTime() >= now.getTime());
+  return {
+    ...(!live && selectedPeriod ? { from: selectedPeriod.from.toISOString() } : {}),
+    to: new Date(end).toISOString(),
+  };
+}
+
 interface LatestRecordsExclusions {
   excludeTransfers: boolean;
   excludeOutOfWallet: boolean;

@@ -3,12 +3,33 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildLatestRecordsTransferNatures,
+  latestRecordsDateBounds,
   readLatestRecordsExclusions,
   readLatestRecordsIncludeScheduled,
   readLatestRecordsTagsVariant,
 } from './latest-records-config';
 
 const widgetConfig = (config?: Record<string, unknown>) => ({ widgetId: 'latest-records', colSpan: 1, config });
+
+describe('latestRecordsDateBounds', () => {
+  const now = new Date('2026-12-01T20:00:00.000Z');
+  it('includes late November interest in the latest records on December 1', () => {
+    expect(latestRecordsDateBounds({
+      now,
+      selectedPeriod: { from: new Date('2026-12-01T05:00:00Z'), to: new Date('2027-01-01T04:59:59Z') },
+    })).toEqual({ to: now.toISOString() });
+  });
+  it('keeps an explicitly selected past month scoped', () => {
+    const from = new Date('2026-11-01T04:00:00Z');
+    const to = new Date('2026-12-01T04:59:59Z');
+    expect(latestRecordsDateBounds({ now, selectedPeriod: { from, to } })).toEqual({
+      from: from.toISOString(), to: to.toISOString(),
+    });
+  });
+  it('caps the unfiltered feed at now', () => {
+    expect(latestRecordsDateBounds({ now })).toEqual({ to: now.toISOString() });
+  });
+});
 
 describe('readLatestRecordsExclusions', () => {
   it('hides out-of-wallet and keeps transfers when nothing is stored', () => {
