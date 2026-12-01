@@ -106,16 +106,22 @@ describe('excludeFromStats on stats endpoints', () => {
       payload: helpers.buildAccountPayload({ accountCategory: ACCOUNT_CATEGORIES.saving }),
       raw: true,
     });
-    const spending = await helpers.createAccount({ raw: true });
+    const spending = await helpers.createAccount({
+      payload: helpers.buildAccountPayload({ accountCategory: ACCOUNT_CATEGORIES.currentAccount }),
+      raw: true,
+    });
+    const day = format(subDays(new Date(), 1), 'yyyy-MM-dd');
     const create = async (
       accountId: RecordId,
       amount: number,
       transactionType: TRANSACTION_TYPES = TRANSACTION_TYPES.expense,
+      note = '',
     ) => {
       const [tx] = await helpers.createTransaction({
         payload: {
           ...helpers.buildTransactionPayload({ accountId, amount, transactionType }),
-          time: new Date().toISOString(),
+          time: `${day}T12:00:00.000Z`,
+          note,
         },
         raw: true,
       });
@@ -124,7 +130,8 @@ describe('excludeFromStats on stats endpoints', () => {
 
     const investmentPurchase = await create(investment.id, 83);
     const savingsPurchase = await create(savings.id, 24);
-    await create(spending.id, 10);
+    const purchase = await create(spending.id, 10, TRANSACTION_TYPES.expense, 'Public library');
+    const brokeragePayment = await create(spending.id, 25, TRANSACTION_TYPES.expense, ' M1 Finance ');
     await create(investment.id, 2.5, TRANSACTION_TYPES.income);
     await create(savings.id, 0.5, TRANSACTION_TYPES.income);
 
@@ -142,8 +149,18 @@ describe('excludeFromStats on stats endpoints', () => {
     });
     const savingsTransactions = await helpers.getTransactions({ accountIds: [savings.id], limit: 1000, raw: true });
 
+    const cashFlow = await helpers.getCashFlow({ ...RANGE(), granularity: 'monthly', raw: true });
+    const calendar = await helpers.makeRequest<{
+      grandTotal: number;
+      transactionIdsByDay: Record<string, string[]>;
+    }, true>({ method: 'get', url: `/stats/calendar/spending?from=${day}&to=${day}`, raw: true });
+    const bankTransactions = await helpers.getTransactions({ accountIds: [spending.id], raw: true });
     expect(sumAmounts(categorySpend)).toBe(10);
     expect(periodSpend).toBe(10);
+    expect(cashFlow.totals).toMatchObject({ income: 3, expenses: 10 });
+    expect(calendar.grandTotal).toBe(10);
+    expect(calendar.transactionIdsByDay[day]).toEqual([purchase.id]);
+    expect(bankTransactions.some((tx) => tx.id === brokeragePayment.id)).toBe(true);
     expect(sumAmounts(income)).toBe(3);
     expect(investmentTransactions.some((tx) => tx.id === investmentPurchase.id)).toBe(true);
     expect(savingsTransactions.some((tx) => tx.id === savingsPurchase.id)).toBe(true);

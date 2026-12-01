@@ -2,6 +2,8 @@ import { TRANSACTION_TRANSFER_NATURE as Nature, TRANSACTION_TYPES as Type } from
 import { isReturnOrAwardDescription, selectPrincipalTransferRule } from '@services/personal-finance/principal-matching';
 import type { PrincipalTransferRule } from '@services/personal-finance/principal-types';
 
+import { isRecognizedBrokeragePayment } from './household-spending-policy';
+
 type Role = 'Income' | 'Investments' | 'Savings';
 export interface FundingAccount {
   id: string;
@@ -33,10 +35,6 @@ export interface FundingEntry {
 
 const tracked = (role: FundingAccount['role'] | undefined): role is 'Investments' | 'Savings' =>
   role === 'Investments' || role === 'Savings';
-
-// The same narrow brokerage names recognized by the principal reconciliation
-// review. This describes a bank payment, never an assigned portfolio or trade.
-const brokerage = /^(?:M1(?: FINANCE)?|PUBLIC(?:\.COM)?|ROBINHOOD(?: FINANCIAL| SECURITIES)?)$/i;
 
 export function deriveFundingCalendar({
   transactions,
@@ -130,7 +128,7 @@ export function deriveFundingCalendar({
     if (
       source.role === 'spendable' &&
       [Nature.not_transfer, Nature.transfer_out_wallet].includes(tx.nature) &&
-      brokerage.test(tx.note.trim())
+      isRecognizedBrokeragePayment(tx.note)
     )
       emit(
         'Investments',

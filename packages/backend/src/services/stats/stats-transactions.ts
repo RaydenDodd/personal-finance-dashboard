@@ -3,9 +3,10 @@ import Accounts from '@models/accounts.model';
 import { AccessPolicy, PlannedPolicy, findTransactions } from '@models/transactions-query';
 import Transactions from '@models/transactions.model';
 import { endOfDay } from 'date-fns';
-import { FindAttributeOptions, Includeable, Op, Order, WhereOptions, col, literal, where as sqlWhere } from 'sequelize';
+import { FindAttributeOptions, Includeable, Op, Order, WhereOptions, col, fn, literal, where as sqlWhere } from 'sequelize';
 
 import { CategoryRefundPair, resolveRefundPairs } from './category-allocation';
+import { BROKERAGE_PAYMENT_DESCRIPTIONS, SPENDABLE_ACCOUNT_CATEGORIES } from './household-spending-policy';
 
 export const HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES = [
   ACCOUNT_CATEGORIES.investment,
@@ -171,6 +172,22 @@ export const statsTransactions = async ({
                   { accountCategory: { [Op.notIn]: HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES } },
                   { accountCategory: null },
                   sqlWhere(col('Transactions.transactionType'), Op.ne, TRANSACTION_TYPES.expense),
+                ],
+                // Match only the exact-description brokerage fallback used by the funding calendar.
+                [Op.and]: [
+                  {
+                    [Op.or]: [
+                      { accountCategory: { [Op.notIn]: SPENDABLE_ACCOUNT_CATEGORIES } },
+                      { accountCategory: null },
+                      sqlWhere(col('Transactions.transactionType'), Op.ne, TRANSACTION_TYPES.expense),
+                      sqlWhere(col('Transactions.transferNature'), Op.ne, TRANSACTION_TRANSFER_NATURE.not_transfer),
+                      sqlWhere(
+                        fn('lower', fn('btrim', fn('coalesce', col('Transactions.note'), ''))),
+                        Op.notIn,
+                        BROKERAGE_PAYMENT_DESCRIPTIONS,
+                      ),
+                    ],
+                  },
                 ],
               }
             : excludedAccountCategories?.length
