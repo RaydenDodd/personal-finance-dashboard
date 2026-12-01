@@ -11,7 +11,7 @@ def registered_users():
  rows=sql('SELECT COALESCE(json_agg(json_build_object(\'userId\',u.id,\'email\',b.email)),\'[]\') FROM "Users" u JOIN ba_user b ON b.id=u."authUserId" WHERE b."emailVerified"=true AND b.email IS NOT NULL')
  return json.loads(rows)
 def report_users():
- rows=sql('SELECT COALESCE(json_agg(json_build_object(\'userId\',u.id,\'email\',b.email) ORDER BY u.id),\'[]\') FROM "Users" u JOIN ba_user b ON b.id=u."authUserId" LEFT JOIN "UserSettings" s ON s."userId"=u.id WHERE b."emailVerified"=true AND b.email IS NOT NULL AND COALESCE((s.settings->>\'weeklyTransactionEmail\')::boolean,true)=true')
+ rows=sql('SELECT COALESCE(json_agg(json_build_object(\'userId\',u.id,\'email\',b.email,\'recipient\',COALESCE(NULLIF(s.settings->>\'weeklyTransactionEmailRecipient\',\'\'),b.email)) ORDER BY u.id),\'[]\') FROM "Users" u JOIN ba_user b ON b.id=u."authUserId" LEFT JOIN "UserSettings" s ON s."userId"=u.id WHERE b."emailVerified"=true AND b.email IS NOT NULL AND COALESCE((s.settings->>\'weeklyTransactionEmail\')::boolean,true)=true')
  return json.loads(rows)
 def create_session(email):
  row=sql('SELECT json_build_object(\'authId\',b.id,\'userId\',u.id)::text FROM ba_user b JOIN "Users" u ON u."authUserId"=b.id WHERE lower(b.email)='+literal(email.lower())+' AND b."emailVerified"=true')

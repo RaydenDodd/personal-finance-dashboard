@@ -77,11 +77,12 @@ class LocalClassifierTests(unittest.TestCase):
         self.assertEqual(operations.local_date(row(date='2026-11-01T06:30:00Z')),dt.date(2026,11,1))
     def test_missing_report_notifies_without_inventing_zero_spending(self):
         now=dt.datetime(2026,11,24,9,0,tzinfo=operations.ZONE)
-        with patch.object(operations.dt,'datetime') as clock, patch.object(operations,'report_users',return_value=[{'userId':7,'email':'rayden@vt.edu'}]), patch.object(operations,'deliver',return_value={'smtpAccepted':True}) as delivery:
+        with patch.object(operations.dt,'datetime') as clock, patch.object(operations,'report_users',return_value=[{'userId':7,'email':'rayden@vt.edu','recipient':'tiggerdodd3@gmail.com'}]), patch.object(operations,'deliver',return_value={'smtpAccepted':True}) as delivery:
             clock.now.return_value=now
             operations.send()
         self.assertIn('No spending totals',delivery.call_args.args[0])
         self.assertNotIn('$0.00',delivery.call_args.args[0])
+        self.assertEqual(delivery.call_args.kwargs['recipient'],'tiggerdodd3@gmail.com')
 
     def test_user_report_state_is_isolated(self):
         operations.save('report-test.json',{'owner':'first'})

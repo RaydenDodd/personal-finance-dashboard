@@ -339,9 +339,9 @@ def send():
                 # that the previous single-recipient job already accepted.
                 key=str(start) if user_id == 1 else f'{user_id}-{start}'
                 if not report or age>3600:
-                    result=deliver('The weekly and Friday–Sunday report could not be prepared with recent data. No spending totals are being presented. Check MoneyMatter at https://raydenfinance.duckdns.org/dashboard and review bank synchronization. This notice replaces this week\'s report; no duplicate report will be sent automatically.', 'MoneyMatter spending report unavailable — '+str(start),key,recipient=user['email'],recipient_verified=True)
+                    result=deliver('The weekly and Friday–Sunday report could not be prepared with recent data. No spending totals are being presented. Check MoneyMatter at https://raydenfinance.duckdns.org/dashboard and review bank synchronization. This notice replaces this week\'s report; no duplicate report will be sent automatically.', 'MoneyMatter spending report unavailable — '+str(start),key,recipient=user.get('recipient') or user['email'],recipient_verified=True)
                 else:
-                    result=deliver(report_text(report),'MoneyMatter weekly and weekend spending — '+str(start),key,html=render_report(report),recipient=user['email'],recipient_verified=True)
+                    result=deliver(report_text(report),'MoneyMatter weekly and weekend spending — '+str(start),key,html=render_report(report),recipient=user.get('recipient') or user['email'],recipient_verified=True)
                 results[str(user_id)]={'email':user['email'],**result}
         except Exception as error:
             results[str(user_id)]={'email':user['email'],'error':str(error)}

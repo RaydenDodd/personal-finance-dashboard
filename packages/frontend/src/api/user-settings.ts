@@ -143,6 +143,8 @@ export interface UserSettingsSchema {
   unrealizedLossAlerts?: UnrealizedLossAlertsSettings;
   /** Receive the weekly Tuesday transaction report at the verified account email. On by default. */
   weeklyTransactionEmail?: boolean;
+  /** Optional report destination; null or unset uses the account email. */
+  weeklyTransactionEmailRecipient?: string | null;
   ui?: UiSettings;
   savedPivotViews?: SavedPivotView[];
   savedTransactionViews?: SavedTransactionView[];

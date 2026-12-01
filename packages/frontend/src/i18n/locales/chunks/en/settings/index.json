@@ -25,10 +25,15 @@
     "backToSettings": "Back to settings",
     "reports": {
       "title": "Email reports",
-      "description": "Choose whether to receive a weekly transaction report at your verified account email.",
+      "description": "Choose whether to receive a weekly transaction report and where it should be sent.",
       "tuesday": {
         "label": "Tuesday transaction report",
-        "description": "Send the weekly spending and Friday–Sunday summary to {email} every Tuesday."
+        "description": "Send the weekly spending and Friday–Sunday summary every Tuesday."
+      },
+      "recipient": {
+        "label": "Send reports to",
+        "description": "Leave blank to use your account email: {email}",
+        "placeholder": "you@example.com"
       },
       "saved": "Your preference was saved.",
       "error": "We couldn’t save this preference. Try again."

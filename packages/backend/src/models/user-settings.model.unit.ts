@@ -64,6 +64,17 @@ describe('weekly transaction email settings', () => {
     expect(ZodSettingsPatchSchema.parse({ weeklyTransactionEmail: true }).weeklyTransactionEmail).toBe(true);
     expect(DEFAULT_SETTINGS.weeklyTransactionEmail).toBe(true);
   });
+
+  it('uses the account email unless a valid report recipient is selected', () => {
+    expect(
+      ZodSettingsPatchSchema.parse({ weeklyTransactionEmailRecipient: null }).weeklyTransactionEmailRecipient,
+    ).toBeNull();
+    expect(
+      ZodSettingsPatchSchema.parse({ weeklyTransactionEmailRecipient: 'reports@example.com' })
+        .weeklyTransactionEmailRecipient,
+    ).toBe('reports@example.com');
+    expect(ZodSettingsPatchSchema.safeParse({ weeklyTransactionEmailRecipient: 'not-an-email' }).success).toBe(false);
+  });
 });
 
 describe('ZodSettingsSchema – locale field', () => {

@@ -434,6 +434,7 @@ export const ZodSettingsSchema = z.object({
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
+  weeklyTransactionEmailRecipient: z.string().email().max(254).nullable().optional(),
 });
 
 export type SettingsSchema = z.infer<typeof ZodSettingsSchema>;
@@ -545,6 +546,7 @@ export const ZodSettingsPatchSchema = z.object({
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
+  weeklyTransactionEmailRecipient: z.string().email().max(254).nullable().optional(),
 });
 
 export type SettingsPatchSchema = z.infer<typeof ZodSettingsPatchSchema>;
