@@ -124,19 +124,23 @@ function toggle(id: string) {
       </div>
       <div
         v-else-if="part !== 'breakdown'"
-        :class="bounded ? 'relative flex min-h-0 flex-1 justify-center' : 'flex min-w-0 justify-center'"
+        :class="
+          bounded ? 'relative grid min-h-0 w-full flex-1 place-items-center' : 'grid w-full min-w-0 place-items-center'
+        "
         role="region"
         aria-label="Income flow"
       >
-        <MoneyFlowChart
-          class="mx-auto w-full max-w-3xl"
-          :fit-height="bounded"
-          responsive
-          :flow="allocation.flow"
-          :branches="allocation.branches"
-          total-label="Total income"
-          chart-label="Income allocation flow diagram"
-        />
+        <div :class="bounded ? 'h-full min-h-0 w-full max-w-3xl' : 'w-full max-w-3xl'">
+          <MoneyFlowChart
+            class="w-full"
+            :fit-height="bounded"
+            responsive
+            :flow="allocation.flow"
+            :branches="allocation.branches"
+            total-label="Total income"
+            chart-label="Income allocation flow diagram"
+          />
+        </div>
       </div>
       <ModuleBody
         v-if="part !== 'chart'"
