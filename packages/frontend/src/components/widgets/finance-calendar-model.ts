@@ -34,7 +34,8 @@ export function monthCells(month: string) {
   const cells = [
     ...Array.from({ length: first }, () => null),
     ...Array.from({ length: Number(to.slice(-2)) }, (_, i) => ({
-      day: i + 1, date: month + '-' + String(i + 1).padStart(2, '0'),
+      day: i + 1,
+      date: month + '-' + String(i + 1).padStart(2, '0'),
     })),
   ];
   while (cells.length % 7 !== 0) cells.push(null);
@@ -42,31 +43,52 @@ export function monthCells(month: string) {
 }
 
 export function fundingEntries(funding?: FundingCalendarResponse): CalendarEntry[] {
-  return (funding?.entries ?? []).map(row => ({
-    ...row, color: calendarRoles.find(role => role.group === row.group)!.color,
+  return (funding?.entries ?? []).map((row) => ({
+    ...row,
+    color: calendarRoles.find((role) => role.group === row.group)!.color,
   }));
 }
 
 export function spendingEntries(report?: GetPivotReportResponse): CalendarEntry[] {
   if (!report?.currencyCode) return [];
-  return report.rows.filter((row) => row.kind !== 'child').flatMap((row) =>
-    report.columns.flatMap((column) => {
-      const amount = row.values[column.key] ?? 0;
-      return amount === 0 ? [] : [{
-        id: column.key + ':' + row.id, date: column.periodStart, group: row.label, label: row.label,
-        amount, currency: report.currencyCode, color: row.color && /^#[0-9a-f]{6}$/i.test(row.color) && row.color !== '#000000'
-          ? row.color : '#94A3B8',
-      }];
-    }),
-  );
+  return report.rows
+    .filter((row) => row.kind !== 'child')
+    .flatMap((row) =>
+      report.columns.flatMap((column) => {
+        const amount = row.values[column.key] ?? 0;
+        return amount === 0
+          ? []
+          : [
+              {
+                id: column.key + ':' + row.id,
+                date: column.periodStart,
+                group: row.label,
+                label: row.label,
+                amount,
+                currency: report.currencyCode,
+                color:
+                  row.color && /^#[0-9a-f]{6}$/i.test(row.color) && row.color !== '#000000' ? row.color : '#94A3B8',
+              },
+            ];
+      }),
+    );
 }
 
 /** Signed totals for labels; color widths represent absolute activity, not net wealth. */
 export function summarizeDay(entries: CalendarEntry[]) {
-  const groups = new Map<string, { group: string; currency: string; color: string; amount: number; activity: number }>();
+  const groups = new Map<
+    string,
+    { group: string; currency: string; color: string; amount: number; activity: number }
+  >();
   for (const entry of entries) {
     const key = JSON.stringify([entry.group, entry.currency, entry.color]);
-    const group = groups.get(key) ?? { group: entry.group, currency: entry.currency, color: entry.color, amount: 0, activity: 0 };
+    const group = groups.get(key) ?? {
+      group: entry.group,
+      currency: entry.currency,
+      color: entry.color,
+      amount: 0,
+      activity: 0,
+    };
     group.amount += entry.amount;
     group.activity += Math.abs(entry.amount);
     groups.set(key, group);
@@ -76,7 +98,8 @@ export function summarizeDay(entries: CalendarEntry[]) {
   const totalActivity = values.reduce((sum, row) => sum + row.activity, 0);
   // Different currencies cannot be compared numerically without exchange-rate evidence.
   return values.map((row) => ({
-    ...row, width: currencies.size > 1 ? 100 / values.length : totalActivity ? row.activity / totalActivity * 100 : 0,
+    ...row,
+    width: currencies.size > 1 ? 100 / values.length : totalActivity ? (row.activity / totalActivity) * 100 : 0,
   }));
 }
 
@@ -92,6 +115,27 @@ export function summarizeDayTotals(groups: ReturnType<typeof summarizeDay>) {
   return [...totals.values()];
 }
 
+/** Totals for the visible period, preserving currencies and collapsing spending categories. */
+export function summarizeCalendarPeriod(entries: CalendarEntry[], spending: boolean) {
+  if (spending) {
+    const byCurrency = new Map<string, number>();
+    for (const entry of entries) byCurrency.set(entry.currency, (byCurrency.get(entry.currency) ?? 0) + entry.amount);
+    return [...byCurrency].map(([currency, amount]) => ({ group: 'Spending', currency, amount, color: '' }));
+  }
+
+  const currencies = [...new Set(entries.map((entry) => entry.currency))];
+  return calendarRoles.flatMap((role) =>
+    currencies.map((currency) => ({
+      group: role.group,
+      currency,
+      color: role.color,
+      amount: entries
+        .filter((entry) => entry.group === role.group && entry.currency === currency)
+        .reduce((sum, entry) => sum + entry.amount, 0),
+    })),
+  );
+}
+
 /** Native Records page consumes these filters and replaces any previously saved view filters. */
 export function calendarTransactionFilters(date: string, spending: boolean, ids: string[] = []) {
   return {
@@ -99,7 +143,9 @@ export function calendarTransactionFilters(date: string, spending: boolean, ids:
     end: date,
     plannedFilter: FILTER_OPERATION.exclude,
     transferFilter: spending ? FILTER_OPERATION.exclude : FILTER_OPERATION.all,
-    ...(spending ? { transactionType: TRANSACTION_TYPES.expense } : { calendarIds: [...new Set(ids)].join(',') || 'none' }),
+    ...(spending
+      ? { transactionType: TRANSACTION_TYPES.expense }
+      : { calendarIds: [...new Set(ids)].join(',') || 'none' }),
   };
 }
 

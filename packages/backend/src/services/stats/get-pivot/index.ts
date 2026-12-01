@@ -30,6 +30,7 @@ interface GetPivotReportParams {
   rowDimension: PivotRowDimension;
   measure: PivotMeasure;
   accountIds?: string[];
+  excludedAccountIds?: string[];
   categoryIds?: string[];
   payeeIds?: string[];
   includeTransfers?: boolean;
@@ -53,6 +54,7 @@ export const getPivotReport = async ({
   rowDimension,
   measure,
   accountIds,
+  excludedAccountIds,
   categoryIds,
   payeeIds,
   includeTransfers,
@@ -89,12 +91,17 @@ export const getPivotReport = async ({
     transfers: includeTransfers ? 'include' : 'exclude',
     window: { from, to },
     where: {
-      transactionType: side,
-      ...(accountIds && accountIds.length > 0 ? { accountId: { [Op.in]: accountIds } } : {}),
-      ...(payeeIds && payeeIds.length > 0 ? { payeeId: { [Op.in]: payeeIds } } : {}),
-      ...(expandedCategoryIds && expandedCategoryIds.length > 0
-        ? { categoryId: { [Op.in]: expandedCategoryIds } }
-        : {}),
+      [Op.and]: [
+        { transactionType: side },
+        ...(accountIds && accountIds.length > 0 ? [{ accountId: { [Op.in]: accountIds } }] : []),
+        ...(excludedAccountIds && excludedAccountIds.length > 0
+          ? [{ accountId: { [Op.notIn]: excludedAccountIds } }]
+          : []),
+        ...(payeeIds && payeeIds.length > 0 ? [{ payeeId: { [Op.in]: payeeIds } }] : []),
+        ...(expandedCategoryIds && expandedCategoryIds.length > 0
+          ? [{ categoryId: { [Op.in]: expandedCategoryIds } }]
+          : []),
+      ],
     },
     include: strategy.buildInclude(),
     attributes: [

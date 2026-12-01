@@ -124,11 +124,12 @@ function toggle(id: string) {
       </div>
       <div
         v-else-if="part !== 'breakdown'"
-        :class="bounded ? 'relative min-h-0 flex-1' : 'min-w-0'"
+        :class="bounded ? 'relative flex min-h-0 flex-1 justify-center' : 'flex min-w-0 justify-center'"
         role="region"
         aria-label="Income flow"
       >
         <MoneyFlowChart
+          class="mx-auto w-full max-w-3xl"
           :fit-height="bounded"
           responsive
           :flow="allocation.flow"
