@@ -25,7 +25,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 
-import SettingRow from '../general/setting-row.vue';
+import SettingRow from '../general/rows/setting-row.vue';
 
 const { t } = useI18n();
 const { user } = storeToRefs(useUserStore());
