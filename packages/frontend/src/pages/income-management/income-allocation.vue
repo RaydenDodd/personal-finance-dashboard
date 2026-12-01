@@ -135,6 +135,7 @@ function toggle(id: string) {
             class="w-full"
             :fit-height="bounded"
             responsive
+            center-content
             :flow="allocation.flow"
             :branches="allocation.branches"
             total-label="Total income"
