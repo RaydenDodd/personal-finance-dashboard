@@ -151,6 +151,7 @@ async function getPeriodData({
   const effectiveTo = format(effectiveToDate, 'yyyy-MM-dd');
 
   const { rows: transactions, refundPairs } = await statsTransactions({
+    householdSpending: true,
     access: { accessibleTo: userId },
     planned: 'exclude',
     refunds: 'net',

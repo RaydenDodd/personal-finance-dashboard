@@ -42,6 +42,7 @@ export interface PivotReportResultCents {
   columnTotals: Record<string, number>;
   grandTotal: number;
   currencyCode: string;
+  transactionIdsByDay?: Record<string, string[]>;
 }
 
 /** Label + color for a row, derived per dimension. */

@@ -28,6 +28,7 @@ export interface FundingEntry {
   amount: number;
   currency: string;
   note: string;
+  activityOnly?: boolean;
 }
 
 const tracked = (role: FundingAccount['role'] | undefined): role is 'Investments' | 'Savings' =>
@@ -66,23 +67,28 @@ export function deriveFundingCalendar({
     if (!tx.eligible || tx.date < from || tx.date > to || !(tx.amount > 0)) continue;
     const source = byId.get(tx.accountId);
     if (!source) continue;
-    const emit = (group: Role, label: string, amount: number, note: string) =>
-      entries.push({ id: tx.id, date: tx.date, group, label, amount, currency: tx.currency, note });
+    const emit = (group: Role, label: string, amount: number, note: string, activityOnly = false) =>
+      entries.push({
+        id: tx.id, date: tx.date, group, label, amount, currency: tx.currency, note,
+        ...(activityOnly ? { activityOnly } : {}),
+      });
     if (tx.type === Type.income) {
-      // Keep transfers out of income. Brokerage income belongs in the Investments calendar
-      // group, where it remains distinct from household pay but visible beside contributions.
+      // Earned income is not an external contribution, regardless of the receiving account.
       if (!tx.transferId && tx.nature === Nature.not_transfer) {
         if (source.role === 'spendable')
           emit('Income', tx.note || source.name, tx.amount, 'Recorded income · ' + source.name);
         else if (source.role === 'Investments')
-          emit('Investments', tx.note || source.name, tx.amount, 'Investment income · ' + source.name);
+          emit('Income', tx.note || source.name, tx.amount, 'Investment income · ' + source.name);
         else if (source.role === 'Savings')
-          emit('Savings', tx.note || source.name, tx.amount, 'Savings interest · ' + source.name);
+          emit('Income', tx.note || source.name, tx.amount, 'Savings income · ' + source.name);
       }
       continue;
     }
     if (tx.type !== Type.expense || source.role === 'other') continue;
-    if (isReturnOrAwardDescription(tx.note)) continue;
+    if (
+      isReturnOrAwardDescription(tx.note) &&
+      !(source.role === 'Investments' && tx.nature === Nature.not_transfer && !tx.transferId)
+    ) continue;
     if (tx.nature === Nature.transfer_to_portfolio && !tx.transferId) {
       if (source.role !== 'Investments')
         emit(
@@ -110,7 +116,7 @@ export function deriveFundingCalendar({
     // Posted expenses from an investment account (for example, buying a holding with brokerage
     // cash) are investment activity, not household spending or a new bank contribution.
     if (source.role === 'Investments' && tx.nature === Nature.not_transfer) {
-      emit('Investments', tx.note || source.name, tx.amount, 'Investment account activity · ' + source.name);
+      emit('Investments', tx.note || source.name, tx.amount, 'Investment account activity · ' + source.name, true);
       continue;
     }
     const { rule, conflicting } = selectPrincipalTransferRule(rules, tx.accountId, tx.note, tx.date);

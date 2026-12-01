@@ -1,11 +1,17 @@
-import { TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
 import Accounts from '@models/accounts.model';
 import { AccessPolicy, PlannedPolicy, findTransactions } from '@models/transactions-query';
 import Transactions from '@models/transactions.model';
 import { endOfDay } from 'date-fns';
-import { FindAttributeOptions, Includeable, Op, Order, WhereOptions, literal } from 'sequelize';
+import { FindAttributeOptions, Includeable, Op, Order, WhereOptions, col, literal, where as sqlWhere } from 'sequelize';
 
 import { CategoryRefundPair, resolveRefundPairs } from './category-allocation';
+
+export const HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES = [
+  ACCOUNT_CATEGORIES.investment,
+  ACCOUNT_CATEGORIES.crypto,
+  ACCOUNT_CATEGORIES.saving,
+];
 
 /**
  * What counts as money movement for reporting, for the reports that aggregate transaction rows
@@ -46,6 +52,8 @@ interface StatsTransactionsOptions {
   include?: Includeable[];
   /** Excludes asset-account activity when a report measures household spending. */
   excludedAccountCategories?: string[];
+  /** Exclude asset account expenses without removing income. */
+  householdSpending?: boolean;
   order?: Order;
 }
 
@@ -132,6 +140,7 @@ export const statsTransactions = async ({
   attributes,
   include = [],
   excludedAccountCategories,
+  householdSpending,
   order,
 }: StatsTransactionsOptions): Promise<StatsTransactionsResult> => {
   // Op.and rather than a merged object: a caller's own `time` clause or Op.or must never
@@ -156,7 +165,15 @@ export const statsTransactions = async ({
         model: Accounts,
         where: {
           excludeFromStats: false,
-          ...(excludedAccountCategories?.length
+          ...(householdSpending
+            ? {
+                [Op.or]: [
+                  { accountCategory: { [Op.notIn]: HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES } },
+                  { accountCategory: null },
+                  sqlWhere(col('Transactions.transactionType'), Op.ne, TRANSACTION_TYPES.expense),
+                ],
+              }
+            : excludedAccountCategories?.length
             ? {
                 [Op.or]: [{ accountCategory: { [Op.notIn]: excludedAccountCategories } }, { accountCategory: null }],
               }

@@ -126,6 +126,7 @@ describe('excludeFromStats on stats endpoints', () => {
     const savingsPurchase = await create(savings.id, 24);
     await create(spending.id, 10);
     await create(investment.id, 2.5, TRANSACTION_TYPES.income);
+    await create(savings.id, 0.5, TRANSACTION_TYPES.income);
 
     const categorySpend = await helpers.getSpendingsByCategories({ ...RANGE(), raw: true });
     const periodSpend = await helpers.getExpensesAmountForPeriod({ ...RANGE(), raw: true });
@@ -143,7 +144,7 @@ describe('excludeFromStats on stats endpoints', () => {
 
     expect(sumAmounts(categorySpend)).toBe(10);
     expect(periodSpend).toBe(10);
-    expect(sumAmounts(income)).toBe(2.5);
+    expect(sumAmounts(income)).toBe(3);
     expect(investmentTransactions.some((tx) => tx.id === investmentPurchase.id)).toBe(true);
     expect(savingsTransactions.some((tx) => tx.id === savingsPurchase.id)).toBe(true);
   }, 60_000);

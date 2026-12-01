@@ -1,10 +1,9 @@
-import { ACCOUNT_CATEGORIES } from '@bt/shared/types';
 import { createController } from '@controllers/helpers/controller-factory';
 import * as statsController from '@controllers/stats.controller';
 import { authenticateSession } from '@middlewares/better-auth';
-import Accounts from '@models/accounts.model';
 import { getFundingCalendar } from '@services/stats/funding-calendar';
-import { getPivotTableReport } from '@services/stats/reports/pivot.report';
+import { serializePivotReport } from '@root/serializers/stats.serializer';
+import { getPivotReport } from '@services/stats/get-pivot';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -44,23 +43,16 @@ const calendarQuery = z.object({
 router.get(
   '/calendar/spending',
   createController(calendarQuery, async ({ user, query }) => {
-    const investmentAccounts = await Accounts.findAll({
-      where: { userId: user.id, accountCategory: ACCOUNT_CATEGORIES.investment },
-      attributes: ['id'],
-      raw: true,
+    const report = await getPivotReport({
+      userId: user.id,
+      ...query,
+      granularity: 'daily',
+      rowDimension: 'category',
+      measure: 'expense',
+      householdSpending: true,
+      includeTransactionIds: true,
     });
-    return {
-      data: await getPivotTableReport({
-        userId: user.id,
-        ...query,
-        granularity: 'daily',
-        rowDimension: 'category',
-        measure: 'expense',
-        // Purchases and cash activity inside investment accounts aren't household spending.
-        // Savings transfers are already removed by the shared transfer filter.
-        excludedAccountIds: investmentAccounts.map(({ id }) => id),
-      }),
-    };
+    return { data: { ...serializePivotReport(report), transactionIdsByDay: report.transactionIdsByDay ?? {} } };
   }),
 );
 

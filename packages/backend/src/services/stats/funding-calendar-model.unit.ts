@@ -44,6 +44,7 @@ describe('transaction-based funding calendar', () => {
         label: 'Anthropic',
         amount: 83,
         note: 'Investment account activity · M1',
+        activityOnly: true,
       },
     ]);
   });
@@ -72,10 +73,19 @@ describe('transaction-based funding calendar', () => {
         tx('receive', { transferId: 's', nature: Nature.common_transfer, accountId: 'saving', type: Type.income }),
       ]),
     ).toMatchObject([
+      { id: 'div', group: 'Income', label: 'CCL dividend', amount: 0.85 },
+      { id: 'interest', group: 'Income', label: 'Interest', amount: 0.12 },
       { id: 'salary', group: 'Income', amount: 2300 },
-      { id: 'div', group: 'Investments', label: 'CCL dividend', amount: 0.85 },
-      { id: 'interest', group: 'Savings', label: 'Interest', amount: 0.12 },
       { id: 'save', group: 'Savings', amount: 200 },
+    ]);
+  });
+  it('shows reinvestment activity without treating it as a contribution', () => {
+    expect(run([
+      tx('div', { accountId: 'broker', type: Type.income, amount: 0.85, note: 'Dividend' }),
+      tx('reinvest', { accountId: 'broker', amount: 0.85, note: 'Dividend reinvestment' }),
+    ])).toMatchObject([
+      { id: 'div', group: 'Income', amount: 0.85 },
+      { id: 'reinvest', group: 'Investments', amount: 0.85, activityOnly: true },
     ]);
   });
   it('uses confirmed destination rules without reading principal amounts', () => {

@@ -34,6 +34,8 @@ interface GetPivotReportParams {
   categoryIds?: string[];
   payeeIds?: string[];
   includeTransfers?: boolean;
+  householdSpending?: boolean;
+  includeTransactionIds?: boolean;
 }
 
 /**
@@ -58,6 +60,8 @@ export const getPivotReport = async ({
   categoryIds,
   payeeIds,
   includeTransfers,
+  householdSpending,
+  includeTransactionIds,
 }: GetPivotReportParams): Promise<PivotReportResultCents> => {
   const buckets = generatePivotBuckets({ from, to, granularity });
   const columnKeys = buckets.map((bucket) => getBucketKey({ periodStart: bucket.periodStart, granularity }));
@@ -88,6 +92,7 @@ export const getPivotReport = async ({
     access: { accessibleTo: userId },
     planned: 'exclude',
     refunds: 'ignore',
+    householdSpending,
     transfers: includeTransfers ? 'include' : 'exclude',
     window: { from, to },
     where: {
@@ -169,5 +174,20 @@ export const getPivotReport = async ({
 
   if (strategy.hydrate) await strategy.hydrate({ userId, rows });
 
-  return { columns, rows, columnTotals, grandTotal, currencyCode: baseCurrency };
+  const transactionIdsByDay: Record<string, string[]> = {};
+  if (includeTransactionIds) {
+    for (const tx of transactions) {
+      const day = columns[bucketIndexForTime(tx.time)]?.periodStart;
+      if (day) (transactionIdsByDay[day] ??= []).push(tx.id);
+    }
+  }
+
+  return {
+    columns,
+    rows,
+    columnTotals,
+    grandTotal,
+    currencyCode: baseCurrency,
+    ...(includeTransactionIds ? { transactionIdsByDay } : {}),
+  };
 };

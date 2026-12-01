@@ -1,5 +1,4 @@
 import {
-  ACCOUNT_CATEGORIES,
   type GetSpendingsByCategoriesByTypeReturnType,
   type GetSpendingsByCategoriesReturnType,
   type MonthlySpendingsByCategoriesByType,
@@ -20,6 +19,7 @@ import { format } from 'date-fns';
 
 import { CategoryAllocations, computeCategoryAllocations } from '../category-allocation';
 import { getExpensesHistory } from '../get-expenses-history';
+import { HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES } from '../stats-transactions';
 import { findBucketIndex, generatePeriodBuckets } from '../utils';
 
 interface GetSpendingsByCategoriesParams extends StatsScopeFilters {
@@ -42,7 +42,7 @@ const loadCategoryAllocations = async (params: GetSpendingsByCategoriesParams) =
   const excludedAccountCategories =
     params.transactionType === TRANSACTION_TYPES.income
       ? undefined
-      : [ACCOUNT_CATEGORIES.investment, ACCOUNT_CATEGORIES.crypto, ACCOUNT_CATEGORIES.saving];
+      : HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES;
   const transactions = await getExpensesHistory({ ...params, excludedAccountCategories });
 
   // Split distribution + refund netting is shared with the pivot report; this service only

@@ -32,6 +32,20 @@ beforeEach(() => {
   findTransactionsMock.mockResolvedValue([]);
 });
 
+describe('household spending scope', () => {
+  it('filters asset expenses only when explicitly requested', async () => {
+    await statsTransactions({ access: { creator: 7 }, planned: 'exclude', refunds: 'ignore', window: {}, householdSpending: true });
+    const include = findTransactionsMock.mock.calls.at(-1)![0]!.include as { where: Record<symbol, unknown[]> }[];
+    expect(include[0]!.where[Op.or]).toHaveLength(3);
+    expect(include[0]!.where[Op.or]![0]).toEqual({
+      accountCategory: { [Op.notIn]: ['investment', 'crypto', 'saving'] },
+    });
+    await statsTransactions({ access: { creator: 7 }, planned: 'exclude', refunds: 'ignore', window: {} });
+    const ordinary = findTransactionsMock.mock.calls.at(-1)![0]!.include as { where: Record<symbol, unknown[]> }[];
+    expect(ordinary[0]!.where[Op.or]).toBeUndefined();
+  });
+});
+
 describe('statsTransactions window bounds', () => {
   it('covers the whole of the closing day when both ends are day strings', async () => {
     const bounds = await readWindow({ from: '2026-01-01', to: '2026-01-31' });
