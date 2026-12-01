@@ -29,13 +29,19 @@ git diff --quiet && git diff --cached --quiet || {
   echo 'Tracked local changes exist; review them before deploying.' >&2
   exit 1
 }
+previous_head=$(git rev-parse HEAD)
 git fetch origin dev
 git merge --ff-only origin/dev
 commit=$(git rev-parse HEAD)
+if [ "$previous_head" != "$commit" ]; then
+  exec 9>&-
+  exec bash deploy/deploy-frontend.sh --logged
+fi
 test "$commit" = "$(git rev-parse origin/dev)" || { echo 'HEAD is not origin/dev.' >&2; exit 1; }
 artifact="private/frontend-$commit"
 test -f "$artifact/source-commit.txt" || { echo "Missing uploaded artifact: $artifact" >&2; exit 1; }
 test "$(cat "$artifact/source-commit.txt")" = "$commit" || { echo 'Artifact commit mismatch.' >&2; exit 1; }
+python3 deploy/artifacts.py verify frontend "$artifact" >/dev/null
 compose() { docker compose --env-file .env.pi.local -f docker-compose.pi.yml "$@"; }
 compose config --quiet
 service=frontend
@@ -43,6 +49,13 @@ image=personal-finance-dashboard-frontend
 container=$(compose ps -q "$service")
 test -n "$container" || { echo "No running $service container; use the initial deployment guide." >&2; exit 1; }
 previous=$(docker inspect --format '{{.Image}}' "$container")
+fingerprint=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifactId"])' "$artifact/artifact-manifest.json")
+installed=$(docker inspect --format '{{index .Config.Labels "org.moneymatter.artifact-id"}}' "$container")
+if [ "$installed" = "$fingerprint" ]; then
+  test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy || { echo 'Unchanged service is unhealthy; investigate before deployment.' >&2; exit 1; }
+  echo 'Component inputs unchanged and service healthy; no restart needed.'
+  exit 0
+fi
 docker tag "$previous" "$image:previous"
 time sh deploy/build-prebuilt-frontend.sh "$artifact"
 if ! time compose up -d --no-deps --no-build --wait --wait-timeout 300 "$service"; then

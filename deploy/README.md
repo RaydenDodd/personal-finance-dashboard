@@ -27,7 +27,7 @@ limit protects the private instance after the first account is created.
 The initial binding is **127.0.0.1:8095**. From Windows, open an SSH tunnel:
 
 ```powershell
-ssh -N -L 8095:127.0.0.1:8095 cardgames-pi
+ssh -N -L 8095:127.0.0.1:8095 raspberrypi5
 ```
 
 Open `http://localhost:8095`, register the owner account, and keep that password
@@ -59,7 +59,7 @@ The dashboard is then `http://192.168.0.32:8095`. The canonical OAuth origin sta
 localhost for native MCP clients that require HTTPS or loopback HTTP metadata;
 the explicit LAN allowed origin preserves normal email/password sign-in there.
 For the final LAN binding, the encrypted tunnel command is
-`ssh -N -L 8095:192.168.0.32:8095 cardgames-pi`.
+`ssh -N -L 8095:192.168.0.32:8095 raspberrypi5`.
 Nginx permits only the existing
 `192.168.0.0/24` LAN, `10.192.80.0/24` WireGuard subnet, loopback and this
 stack's host gateway. Binding to the Pi's IPv4 LAN address avoids wildcard
@@ -118,7 +118,7 @@ Commit and push changes to `dev`, then pull `dev` on Windows. The scripts requir
 .\deploy\build-backend.ps1
 ```
 
-Run only the component you changed. Add `-NoUpload` to package locally or `-SshHost other-alias` to override `cardgames-pi`. Fast mode is the default: compile, typecheck, package and upload without unit tests. Add `-Test` for changed tests, `-TestBase <commit>` for a comparison base, `-TestPattern <pattern>` for specific tests, or `-FullTests` for all unit tests and backend lint-rule tests. `-TraceCommands` enables verbose PowerShell tracing; native commands and elapsed times are logged in every mode. End-to-end tests are deliberately not run against the live Pi; run them against an isolated test database when needed. Some upstream fixture-dependent unit tests can skip if fixtures are absent. Every script prints commands and live responses, saves a private log under `private/deploy-logs/`, and prints a green PASS or red FAIL. Do not proceed after a failure. Logs may contain sensitive diagnostics; do not share them without reviewing. Artifacts use the full commit hash. Uploads refuse to overwrite an existing published artifact; reuse it or remove it only when not deploying.
+Run only the component you changed. Add `-NoUpload` to package locally or `-SshHost other-alias` to override `raspberrypi5`. Fast mode is the default: compile, typecheck, package and upload without unit tests. Add `-Test` for changed tests, `-TestBase <commit>` for a comparison base, `-TestPattern <pattern>` for specific tests, or `-FullTests` for all unit tests and backend lint-rule tests. `-TraceCommands` enables verbose PowerShell tracing; native commands and elapsed times are logged in every mode. End-to-end tests are deliberately not run against the live Pi; run them against an isolated test database when needed. Some upstream fixture-dependent unit tests can skip if fixtures are absent. Every script prints commands and live responses, saves a private log under `private/deploy-logs/`, and prints a green PASS or red FAIL. Do not proceed after a failure. Logs may contain sensitive diagnostics; do not share them without reviewing. Artifacts use the full commit hash. Uploads refuse to overwrite an existing published artifact; reuse it or remove it only when not deploying.
 
 On the Pi:
 

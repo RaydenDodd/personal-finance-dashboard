@@ -11,6 +11,9 @@
     "packages/shared"
   ],
   "scripts": {
+    "test:deploy": "python -m unittest discover -s deploy -p test_artifacts.py -v",
+    "test:deploy:workflow": "powershell -NoProfile -File deploy/test-build-workflow.ps1",
+    "build:components": "powershell -NoProfile -File deploy/build-components.ps1",
     "lint": "npm -w budget-tracker-be run lint && npm -w budget-tracker-fe run lint",
     "typecheck": "npm -w budget-tracker-be run typecheck && npm -w budget-tracker-fe run typecheck",
     "landing:dev": "npm -w packages/landing run dev",

@@ -21,7 +21,7 @@ Use either owner-authorized Google OAuth offline access or a service account wit
 For credential setup from the development computer, retain the existing SSH tunnel and open the application at `http://localhost:8095`:
 
 ```powershell
-ssh -N -L 8095:192.168.0.32:8095 cardgames-pi
+ssh -N -L 8095:192.168.0.32:8095 raspberrypi5
 ```
 
 This carries application traffic over SSH and matches the default registered OAuth callback. A credential file supplied to the server must be inside its container or explicitly mounted there; a Windows path cannot be read by the Pi container.

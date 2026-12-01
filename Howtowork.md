@@ -6,7 +6,7 @@ This is the repository version of the owner's developer walkthrough, adapted fro
 
 - Fork: https://github.com/RaydenDodd/personal-finance-dashboard; working/deployment branch: dev.
 - Windows development checkout: $HOME\Documents\GitHub\Projects\personal-finance-dashboard (adjust to your actual checkout).
-- Raspberry Pi: SSH alias cardgames-pi; checkout ~/personal-finance-dashboard.
+- Raspberry Pi: SSH alias raspberrypi5; checkout ~/personal-finance-dashboard.
 - Vue 3 / TypeScript / Vite frontend, Node.js / Express / Sequelize backend, PostgreSQL and Redis/BullMQ.
 - Application code in packages/frontend/src and packages/backend/src; shared financial logic/types in packages/shared/src; infrastructure in deploy and self-hosting.
 

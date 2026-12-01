@@ -4,8 +4,8 @@ This guide applies to the customized Raspberry Pi deployment, not the upstream g
 
 ## Prerequisites
 
-- Windows checkout on the current `origin/dev`, Node and installed npm dependencies.
-- SSH alias `cardgames-pi`, Pi checkout `~/personal-finance-dashboard`, existing Compose stack and ignored `.env.pi.local`.
+- Windows checkout on the current `origin/dev`, Node, Python 3 (`python`), and installed npm dependencies. The Pi uses its existing `python3` for artifact verification.
+- SSH alias `raspberrypi5`, Pi checkout `~/personal-finance-dashboard`, existing Compose stack and ignored `.env.pi.local`.
 - Commit/push your intended code first. Preserve unrelated tracked changes and never reset a dirty checkout. Untracked notes are okay.
 - Run only the component that changed (both if shared code, API contract or metadata requires both). Build on Windows because the Pi has previously struggled with source compilation.
 
@@ -23,24 +23,46 @@ git pull --ff-only origin dev
 .\deploy\build-backend.ps1
 ```
 
-By default both scripts use fast mode: compile, package and upload, with mandatory backend TypeScript checking (Vite alone does not check types) and the frontend build's existing Vue type check. Unit tests and backend lint-rule tests are skipped in fast mode. Use `-Test` to run new or modified unit tests since the last successfully tested component commit (`private/last-tested-<component>.txt`), or `-TestBase <commit>` for an explicit comparison base. First targeted run defaults to `HEAD^`. Changed backend tests are passed as exact workspace-relative paths with Jest's `--runTestsByPath` rather than a pipe-separated regex, which can be interpreted by Windows `npm.cmd` as shell pipelines. Use `-TestPattern <pattern>` for a Jest regex or Vitest filename filter, or `-FullTests` for the full unit suite and backend lint-rule checks. Failed selected checks block packaging. Fast mode and zero-test or explicit-pattern runs do not advance the tested marker. Full-suite testing with isolated dependencies and e2e/migration validation remain recommended for major releases. Every native command, packaging and overall build duration is printed; `-TraceCommands` restores verbose PowerShell tracing. Pi deployments retain the database backup and health checks in all modes.
+The scripts build **only the requested component**. Focused tests follow changed source dependencies using Jest `--findRelatedTests` or Vitest `related`, including changes in shared source. Explicit patterns and full suites remain available. When there is no tested baseline, the local build context changed, or dependencies/build/test configuration changed, run the full component unit suite conservatively. Selected failures (including zero tests discovered for a nonempty selection) stop the build. Backend lint-rule tests remain part of full validation. Existing CI full-suite, e2e and migration checks remain intact.
 
 ```powershell
-.\deploy\build-backend.ps1 -Test
-.\deploy\build-backend.ps1 -TestBase f72f553
+# Inspect reuse/build decisions without builds, SSH or Docker:
+.\deploy\build-components.ps1 -Plan
+# Build/check both components, reusing each independently:
+.\deploy\build-components.ps1
+# Optional parallel builds on Windows (4 logical CPUs and 8 GiB free RAM required):
+.\deploy\build-components.ps1 -Parallel
+# Keep a validated artifact locally, then rerun without -NoUpload to upload it:
+.\deploy\build-frontend.ps1 -NoUpload
+.\deploy\build-frontend.ps1
+# Force fresh validation when desired:
 .\deploy\build-backend.ps1 -TestPattern 'read-model'
+.\deploy\build-backend.ps1 -TestBase <previous-commit>
 .\deploy\build-backend.ps1 -FullTests
 .\deploy\build-frontend.ps1 -FullTests
+# Lightweight workflow regression tests (no production access):
+npm run test:deploy
+npm run test:deploy:workflow # Windows: stubbed build/upload integration
 ```
 
-Both build scripts check tracked cleanliness and exact origin/dev identity, package into `private/<component>-<full-commit>`, compress to a single tar.gz, stage/upload over SCP, verify SHA-256, extract and publish without overwriting existing artifacts, and report success/failure. `-NoUpload` leaves a local package only; `-SshHost` overrides the default alias. An already published artifact for the same commit is not overwritten. Reuse it if verified or remove it only when no deployment is using it.
+`-Test` explicitly revalidates the focused selection; it is no longer needed to enable tests. An unchanged validated artifact reuses its checks by default. Frontend production builds already run `vue-tsc`; do not run a second frontend typecheck. Backend Vite transpiles without checking types, so its mandatory `tsc --noEmit` remains, with incremental state in ignored `private/backend.tsbuildinfo`. TypeScript invalidates that state for source/config/dependency changes; delete it to diagnose a suspected compiler-cache issue. Frontend incremental checking is not enabled: retaining its existing production command avoids changing Vue build behavior without measured evidence.
 
-Automated SSH commands disable stdin and terminal allocation (`-n -T`); SSH and SCP both use batch authentication, a 10-second connection timeout and server keepalives (10 seconds, three unanswered probes). Configure a trusted host key and working SSH key/agent in advance. If upload stalls at the first SSH command and resumes on Enter, verify `ssh.exe -n -T -o BatchMode=yes -o ConnectTimeout=10 cardgames-pi "echo SSH_OK"` from the same PowerShell session. If the updated script still pauses, check classic Windows Console QuickEdit/selection mode or try Windows Terminal. The keepalives detect an unresponsive SSH peer, not a slow remote command; no overall transfer deadline is imposed.
+### Fingerprints, provenance and retries
+
+`deploy/artifacts.py` fingerprints committed Git tree entries (paths, file modes and content IDs), independent of Windows/Linux checkout line endings. Each component includes its entire workspace, shared workspace, root manifests/lockfile/configuration, patches and deployment/packaging inputs. Each component includes its self-hosting container inputs; frontend additionally includes companion-generation scripts. Runtime base images remain managed by the existing runtime-image procedure: refresh that base explicitly after changing its Dockerfile/entrypoint, and never bypass the backend lockfile gate. Documentation outside source/public assets does not invalidate builds. Shared or packaging changes conservatively invalidate both components. Changes to application API contracts still require the developer to check both consumers; the fingerprint is not an API compatibility proof.
+
+Artifacts remain in `private/<component>-<release-commit>`. The manifest records the original **built commit**, intended **release commit**, component fingerprint, validation mode, a digest of local build inputs (Node version, installed lockfile, production env files and VITE/SENTRY overrides), and SHA-256 of every packaged file. Secrets are never written into the manifest. Reuse requires matching committed inputs, matching local build context and intact payload. The Pi independently checks committed-input compatibility, provenance and payload; backend also retains its ARM64 runtime lockfile gate. It does not compare the Pi's runtime environment with Windows build-time settings.
+
+After an SSH/upload failure, rerun the same component command **without explicit revalidation flags**. Successful tests/build/package persist before uploading, so it retries from the verified artifact instead of recompiling. Existing remote artifacts are accepted only when their manifest and payload are identical. Conflicting artifacts fail; never overwrite an active artifact. Incompatible, damaged or legacy artifacts without manifests are not reused. The first build after this upgrade creates a new manifest-backed baseline. Reuse across unrelated commits keeps the original compiled version identifier; the manifest separately identifies the current release source. No binary version strings are rewritten.
+
+Both scripts still require tracked cleanliness and exact `origin/dev` identity. Untracked source/build inputs must also be committed; private evidence and ignored local configuration remain outside Git. Parallel builds serialize Git fetch, use separate component outputs/logs and propagate either failure. Parallel mode is optional, never used on the Pi. Full private logs retain native errors, command timings and validation results; the manifest itself is not dumped into build output.
+
+Automated SSH commands disable stdin and terminal allocation (`-n -T`); SSH and SCP both require an already trusted host key (`StrictHostKeyChecking=yes`) and use batch authentication, a 10-second connection timeout and server keepalives (10 seconds, three unanswered probes). Configure a trusted host key and working SSH key/agent in advance. If upload stalls at the first SSH command and resumes on Enter, verify `ssh.exe -n -T -o BatchMode=yes -o ConnectTimeout=10 raspberrypi5 "echo SSH_OK"` from the same PowerShell session. If the updated script still pauses, check classic Windows Console QuickEdit/selection mode or try Windows Terminal. The keepalives detect an unresponsive SSH peer, not a slow remote command; no overall transfer deadline is imposed.
 
 On green PASS, SSH into the Pi:
 
 ```powershell
-ssh cardgames-pi
+ssh raspberrypi5
 ```
 
 ```sh
@@ -52,7 +74,7 @@ sh deploy/deploy-frontend.sh
 sh deploy/deploy-backend.sh
 ```
 
-The deployment scripts lock against overlapping scripted deployments, require matching source-commit artifacts, tag the running image as `:previous`, build with the existing prebuilt helpers, restart only the selected service and wait for health checks. Backend also takes a successful database backup and reloads nginx. A green result means the selected deployment/health check succeeded, not that every business feature has been tested. A red result means stop and inspect the error. The scripts print commands and responses and write logs under `private/deploy-logs/` on the machine running them. Review logs for sensitive information before sharing.
+The deployment scripts lock against overlapping scripted deployments, verify manifest-backed source-compatible artifacts, tag the running image as `:previous`, build with the existing prebuilt helpers, restart only the selected service and wait for health checks. Backend also takes a successful database backup and reloads nginx. If the running component has the same verified artifact identity (inputs, build context and payload) and is healthy, deployment exits without rebuilding an image, taking an unnecessary backup or restarting it. Backend checks the worker health as well. The first manifest-backed deployment labels the image for this comparison. A green result means the selected deployment/health check succeeded, not that every business feature has been tested. A red result means stop and inspect the error. The scripts print commands and responses and write logs under `private/deploy-logs/` on the machine running them. Review logs for sensitive information before sharing.
 
 ## Manual mode: frontend
 
@@ -63,7 +85,7 @@ npm run test:unit -w packages/frontend -- --run
 npm run build -w packages/frontend
 ```
 
-Stop on a failed command. Use a new empty artifact directory to prevent stale assets; the example uses a timestamp.
+Stop on a failed command. Require the same clean committed source as the automated scripts. Use a new empty artifact directory to prevent stale assets; the example uses a timestamp.
 
 ```powershell
 $artifact = "private/manual-frontend-$(Get-Date -Format yyyyMMdd-HHmmss)"
@@ -72,8 +94,11 @@ Copy-Item packages/frontend/dist/* "$artifact/frontend-dist" -Recurse -Force
 Copy-Item packages/frontend/nginx.conf "$artifact/nginx.conf" -Force
 $entry = Get-Content self-hosting/frontend/docker-entrypoint.sh -Raw
 [IO.File]::WriteAllText((Join-Path $PWD "$artifact/docker-entrypoint.sh"), $entry.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
-git rev-parse HEAD
-scp -r $artifact cardgames-pi:personal-finance-dashboard/private/
+$commit = (git rev-parse HEAD).Trim()
+[IO.File]::WriteAllText((Join-Path $PWD "$artifact/source-commit.txt"), $commit)
+python deploy/artifacts.py seal frontend $artifact --validation full
+python deploy/artifacts.py verify frontend $artifact --local
+scp -r $artifact raspberrypi5:personal-finance-dashboard/private/
 ```
 
 Note the artifact folder printed by your terminal (`$artifact`) and commit SHA. On the Pi (replace the example folder with that exact name):
@@ -111,8 +136,11 @@ New-Item -ItemType Directory -Force "$artifact/migrations" | Out-Null
 Copy-Item packages/backend/dist/* "$artifact/backend-dist" -Recurse -Force
 Copy-Item packages/backend/src/migrations/* "$artifact/migrations" -Recurse -Force
 Copy-Item package-lock.json "$artifact/package-lock.json" -Force
-git rev-parse HEAD
-scp -r $artifact cardgames-pi:personal-finance-dashboard/private/
+$commit = (git rev-parse HEAD).Trim()
+[IO.File]::WriteAllText((Join-Path $PWD "$artifact/source-commit.txt"), $commit)
+python deploy/artifacts.py seal backend $artifact --validation full
+python deploy/artifacts.py verify backend $artifact --local
+scp -r $artifact raspberrypi5:personal-finance-dashboard/private/
 ```
 
 On the Pi:
@@ -160,3 +188,12 @@ sh deploy/status.sh
 ```
 
 An image rollback cannot reverse database migrations. Restore a matching backup into a separate database for verification before any production recovery. Never run `docker compose down -v`, delete volumes, or overwrite the live database as a routine deployment or troubleshooting step.
+
+## Proposed agent guidance update (approval pending)
+
+`AGENTS.md` is intentionally unchanged. Suggested edits for owner approval:
+
+- Change its SSH alias from `cardgames-pi` to `raspberrypi5`.
+- Replace its old changed-test instructions with the default dependency-aware focused selection above; retain full CI and explicit full-suite commands.
+- Note that backend typechecking remains mandatory (Vite does not check types), now incremental; frontend production build already checks Vue types.
+- Reuse manifest-verified artifacts/checks for unchanged inputs and retry uploads without rebuilding. Continue authorized work through targeted verification; do not repeat already passing commands without changed inputs or a new concern.

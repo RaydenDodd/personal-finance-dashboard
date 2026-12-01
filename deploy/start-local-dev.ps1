@@ -1,6 +1,6 @@
 # Uses the existing Pi backend through an encrypted SSH tunnel; no local DB needed.
 [CmdletBinding()]
-param([string]$SshHost = 'cardgames-pi', [int]$FrontendPort = 8110, [int]$TunnelPort = 8095)
+param([string]$SshHost = 'raspberrypi5', [int]$FrontendPort = 8110, [int]$TunnelPort = 8095)
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path -Parent $PSScriptRoot
 $nodeDirectory = 'C:\Program Files\nodejs'

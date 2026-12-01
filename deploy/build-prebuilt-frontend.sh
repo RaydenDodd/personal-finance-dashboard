@@ -6,7 +6,10 @@ artifact_directory=$(CDPATH= cd -- "$artifact_directory" && pwd)
 for required in frontend-dist/index.html nginx.conf docker-entrypoint.sh; do
   test -f "$artifact_directory/$required" || { echo "Missing artifact: $required" >&2; exit 1; }
 done
+python3 "$project_directory/deploy/artifacts.py" verify frontend "$artifact_directory" >/dev/null
+fingerprint=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifactId"])' "$artifact_directory/artifact-manifest.json")
 docker build \
+  --label "org.moneymatter.artifact-id=$fingerprint" \
   --file "$project_directory/deploy/frontend.prebuilt.Dockerfile" \
   --tag personal-finance-dashboard-frontend:local \
   "$artifact_directory"

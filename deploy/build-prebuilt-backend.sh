@@ -7,6 +7,7 @@ for required in backend-dist/app.js backend-dist/investment-worker.js package-lo
   test -f "$artifact_directory/$required" || { echo "Missing artifact: $required" >&2; exit 1; }
 done
 test -d "$artifact_directory/migrations" || { echo 'Missing migrations artifact directory' >&2; exit 1; }
+python3 "$project_directory/deploy/artifacts.py" verify backend "$artifact_directory" >/dev/null
 base_image=${BACKEND_RUNTIME_BASE:-personal-finance-dashboard-backend:dependencies-base}
 if ! docker image inspect "$base_image" >/dev/null 2>&1; then
   if [ "$base_image" = personal-finance-dashboard-backend:dependencies-base ] &&
@@ -23,7 +24,9 @@ if [ "$artifact_hash" != "$runtime_hash" ]; then
   echo 'Artifact lockfile differs from runtime dependencies. Build or load a matching runtime first.' >&2
   exit 1
 fi
+fingerprint=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifactId"])' "$artifact_directory/artifact-manifest.json")
 docker build \
+  --label "org.moneymatter.artifact-id=$fingerprint" \
   --file "$project_directory/deploy/backend.prebuilt.Dockerfile" \
   --build-arg "BACKEND_RUNTIME_BASE=$base_image" \
   --tag personal-finance-dashboard-backend:local \

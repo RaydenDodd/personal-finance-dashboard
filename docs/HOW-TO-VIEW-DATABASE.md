@@ -7,7 +7,7 @@ The production database is PostgreSQL in Docker on the Raspberry Pi, not on Wind
 From Windows PowerShell:
 
 ```powershell
-ssh cardgames-pi
+ssh raspberrypi5
 ```
 
 On the Pi:
@@ -51,20 +51,20 @@ docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' per
 In a separate Windows PowerShell terminal, leave the SSH tunnel running (replace the example Docker IP with the value returned):
 
 ```powershell
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15432:172.29.31.3:5432 cardgames-pi
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15432:172.29.31.3:5432 raspberrypi5
 ```
 
 No output is normal. The listener binds only to your Windows loopback; the Pi connects internally to PostgreSQL. Do not publish port 5432 or change firewall/router rules. If the database container is recreated, recheck its IP.
 
 In DBeaver choose Database → New Database Connection → PostgreSQL:
 
-| Setting | Value |
-| --- | --- |
-| Host | 127.0.0.1 |
-| Port | 15432 |
-| Database | finance |
+| Setting  | Value                                                           |
+| -------- | --------------------------------------------------------------- |
+| Host     | 127.0.0.1                                                       |
+| Port     | 15432                                                           |
+| Database | finance                                                         |
 | Username | finance (owner; prefer a separately provisioned read-only role) |
-| Password | Current database password from the private Pi configuration |
+| Password | Current database password from the private Pi configuration     |
 
 Retrieve the password privately on the Pi if using the owner account:
 

@@ -36,7 +36,7 @@ The owner's initial sign-in credentials are in the ignored local `private/owner-
 For local Codex MCP access, retain the SSH tunnel:
 
 ```powershell
-ssh -N -L 8095:192.168.0.32:8095 cardgames-pi
+ssh -N -L 8095:192.168.0.32:8095 raspberrypi5
 ```
 
 Its MCP URL is `http://localhost:8095/mcp`; remote traffic is encrypted by SSH and can travel over the existing WireGuard route. The dashboard also uses the LAN address through WireGuard. On 2026-11-05, the user verified that both MoneyMatter and OctoPi load on the phone with Wi-Fi off and WireGuard connected.

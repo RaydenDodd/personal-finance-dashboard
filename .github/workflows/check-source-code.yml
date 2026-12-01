@@ -17,6 +17,21 @@ env:
   BACKEND_E2E_SHARD_TOTAL: 4
 
 jobs:
+  deployment-scripts:
+    name: Deployment artifact regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -m unittest discover -s deploy -p test_artifacts.py -v
+      - run: bash -n deploy/deploy-frontend.sh deploy/deploy-backend.sh deploy/build-prebuilt-frontend.sh deploy/build-prebuilt-backend.sh
+
+  deployment-workflow-windows:
+    name: Windows deployment workflow smoke test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: powershell -NoProfile -File deploy/test-build-workflow.ps1
+
   prepare-dependencies:
     name: Prepare local deps
     runs-on: ubuntu-latest

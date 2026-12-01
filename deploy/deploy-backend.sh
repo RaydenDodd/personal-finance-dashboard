@@ -43,6 +43,7 @@ test "$commit" = "$(git rev-parse origin/dev)" || { echo 'HEAD is not origin/dev
 artifact="private/backend-$commit"
 test -f "$artifact/source-commit.txt" || { echo "Missing uploaded artifact: $artifact" >&2; exit 1; }
 test "$(cat "$artifact/source-commit.txt")" = "$commit" || { echo 'Artifact commit mismatch.' >&2; exit 1; }
+python3 deploy/artifacts.py verify backend "$artifact" >/dev/null
 compose() { docker compose --env-file .env.pi.local -f docker-compose.pi.yml "$@"; }
 compose config --quiet
 test -f "$artifact/backend-dist/investment-worker.js" || { echo 'Missing investment worker bundle; rebuild and upload backend.' >&2; exit 1; }
@@ -51,6 +52,16 @@ image=personal-finance-dashboard-backend
 container=$(compose ps -q "$service")
 test -n "$container" || { echo "No running $service container; use the initial deployment guide." >&2; exit 1; }
 previous=$(docker inspect --format '{{.Image}}' "$container")
+fingerprint=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifactId"])' "$artifact/artifact-manifest.json")
+installed=$(docker inspect --format '{{index .Config.Labels "org.moneymatter.artifact-id"}}' "$container")
+if [ "$installed" = "$fingerprint" ]; then
+  test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy || { echo 'Unchanged service is unhealthy; investigate before deployment.' >&2; exit 1; }
+  worker=$(compose ps -q investment-worker)
+  test -n "$worker" && test "$(docker inspect --format '{{.State.Health.Status}}' "$worker")" = healthy || { echo 'Unchanged investment worker is unhealthy; investigate.' >&2; exit 1; }
+  test "$(docker inspect --format '{{.Image}}' "$worker")" = "$previous" || { echo 'Backend and worker images differ; investigate.' >&2; exit 1; }
+  echo 'Component inputs unchanged and service healthy; no restart needed.'
+  exit 0
+fi
 docker tag "$previous" "$image:previous"
 time compose run --rm --no-deps backup once
 # Build and validate the replacement image before interrupting the existing worker.
