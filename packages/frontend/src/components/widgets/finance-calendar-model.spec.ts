@@ -26,11 +26,12 @@ describe('monthly finance calendar', () => {
     expect(calendarMonths({ from: '2024-02-01', through: '2024-02-29' }, '2026-11-25')[0]?.to).toBe('2024-02-29');
   });
   it('deep links to the selected date with spending filters or all real activity for contributions', () => {
-    expect(calendarTransactionFilters('2026-11-16', true)).toEqual({
+    expect(calendarTransactionFilters('2026-11-16', true, ['expense-1', 'expense-1'])).toEqual({
       start: '2026-11-16',
       end: '2026-11-16',
       plannedFilter: 'exclude',
-      transferFilter: 'exclude',
+      transferFilter: 'all',
+      calendarIds: 'expense-1',
       transactionType: 'expense',
     });
     expect(calendarTransactionFilters('2026-11-16', false, ['robinhood-65', 'robinhood-90', 'robinhood-65'])).toEqual({
@@ -41,7 +42,8 @@ describe('monthly finance calendar', () => {
       calendarIds: 'robinhood-65,robinhood-90',
     });
   });
-  it('keeps an empty funding date explicitly empty', () => {
+  it('keeps empty dates explicitly empty for both calendars', () => {
+    expect(calendarTransactionFilters('2026-11-13', true, [])).toMatchObject({ calendarIds: 'none' });
     expect(calendarTransactionFilters('2026-11-13', false, [])).toMatchObject({ calendarIds: 'none' });
   });
   it('keeps tooltip totals and percentage denominators separate by currency', () => {
@@ -114,6 +116,22 @@ describe('monthly finance calendar', () => {
         true,
       ),
     ).toEqual([{ group: 'Spending', currency: 'USD', amount: 50, color: '' }]);
+  });
+  it('excludes internal investment activity from contribution totals, not daily activity', () => {
+    const rows = fundingEntries({
+      entries: [
+        { id: 'div', date: '2026-11-01', group: 'Income', label: 'Dividend', amount: 0.85, currency: 'USD' },
+        { id: 'interest', date: '2026-11-01', group: 'Income', label: 'Interest', amount: 0.12, currency: 'USD' },
+        { id: 'deposit', date: '2026-11-01', group: 'Investments', label: 'Deposit', amount: 100, currency: 'USD' },
+        { id: 'trade', date: '2026-11-01', group: 'Investments', label: 'Purchase', amount: 83, currency: 'USD', activityOnly: true },
+      ],
+    });
+    expect(summarizeCalendarPeriod(rows, false)).toMatchObject([
+      { group: 'Income', amount: 0.97 },
+      { group: 'Investments', amount: 100 },
+      { group: 'Savings', amount: 0 },
+    ]);
+    expect(summarizeDay(rows).find((row) => row.group === 'Investments')?.amount).toBe(183);
   });
   it('uses calendar days and correct Sunday offsets including leap years', () => {
     expect(monthBounds('2024-02')).toEqual({ from: '2024-02-01', to: '2024-02-29' });

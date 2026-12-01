@@ -22,7 +22,7 @@ import { computed, ref, watch } from 'vue';
 
 import { useUserStore } from './user';
 
-const BALANCE_AFFECTING_FIELDS = ['initialBalance', 'currentBalance', 'creditLimit', 'excludeFromStats'];
+const BALANCE_AFFECTING_FIELDS = ['initialBalance', 'currentBalance', 'creditLimit', 'excludeFromStats', 'accountCategory'];
 
 export const useAccountsStore = defineStore('accounts', () => {
   const queryClient = useQueryClient();

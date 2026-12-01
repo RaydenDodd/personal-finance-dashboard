@@ -66,6 +66,7 @@ const { isOn: showAccount } = useWidgetConfigFlag({
 const { data: transactions, isFetching: isTxFetching } = useQuery({
   queryKey: [
     ...VUE_QUERY_CACHE_KEYS.widgetLatestRecords,
+    'ledger-v2',
     transferNatures,
     excludeBalanceAdjustments,
     includePlanned,
@@ -83,7 +84,7 @@ const { data: transactions, isFetching: isTxFetching } = useQuery({
       ...(props.selectedPeriod ? { from: props.selectedPeriod.from.toISOString() } : {}),
       to: new Date(Math.min(props.selectedPeriod?.to.getTime() ?? Infinity, Date.now())).toISOString(),
     }),
-  staleTime: Infinity,
+  staleTime: 60_000,
   placeholderData: [],
   enabled: isAppInitialized,
 });
@@ -129,9 +130,9 @@ const pastTransactions = computed(() => {
   return (transactions.value ?? []).filter((tx) => !isAfter(new Date(tx.time), now));
 });
 
-// Scheduled rows consume slots first; transactions fill whatever remains up to MAX_DISPLAY.
+// Scheduled bills must not consume posted transaction slots.
 const scheduledRows = computed(() => sortedScheduledItems.value.slice(0, MAX_DISPLAY));
-const txMaxDisplay = computed(() => Math.max(0, MAX_DISPLAY - scheduledRows.value.length));
+const txMaxDisplay = MAX_DISPLAY;
 
 const markPaidDialogRef = ref<InstanceType<typeof SubscriptionMarkPaidDialog> | null>(null);
 
@@ -156,7 +157,7 @@ function formatDueDate({ dueDate }: { dueDate: string }): string {
 
 const isFetching = computed(() => isTxFetching.value || (includeScheduled.value && isScheduledFetching.value));
 const isInitialLoading = computed(() => isTxFetching.value && (transactions.value?.length ?? 0) === 0);
-const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value.length === 0);
+const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value.length === 0 && scheduledRows.value.length === 0);
 </script>
 
 <template>
@@ -246,6 +247,7 @@ const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value
       <TransactionsList
         v-if="txMaxDisplay > 0"
         raw-list
+        disable-grouping
         :paginate="false"
         class="gap-0.5!"
         :transactions="pastTransactions"

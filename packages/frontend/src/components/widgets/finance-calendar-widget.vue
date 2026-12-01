@@ -9,7 +9,6 @@ import { useRouter } from 'vue-router';
 import { useModuleLayout } from './composables/use-module-layout';
 import { useDashboardPeriod } from './composables/use-dashboard-period';
 import { payrollToday } from '@/pages/income-management/payroll/date-range';
-import { type GetPivotReportResponse } from '@bt/shared/types';
 import { useQuery } from '@tanstack/vue-query';
 import { format, parseISO } from 'date-fns';
 import { computed, inject, type Ref } from 'vue';
@@ -28,6 +27,7 @@ import {
   summarizeCalendarPeriod,
   calendarTransactionFilters,
   type FundingCalendarResponse,
+  type SpendingCalendarResponse,
 } from './finance-calendar-model';
 
 const config = inject<Ref<DashboardWidgetConfig>>('dashboard-widget-config')!;
@@ -50,28 +50,31 @@ const multiple = computed(() => months.value.length > 1);
 const query = useQuery({
   queryKey: computed(() => [
     VUE_QUERY_GLOBAL_PREFIXES.transactionChange,
-    spending.value ? 'calendar-spending' : 'calendar-funding',
+    spending.value ? 'calendar-spending-v2' : 'calendar-funding-v2',
     requests.value,
   ]),
   queryFn: async ({ signal }) => {
     const isSpending = spending.value;
     const periods = requests.value;
     const rows: CalendarEntry[] = [];
+    const spendingIdsByDay: Record<string, string[]> = {};
     // Do not fan out many expensive report requests on a small host.
     for (const request of periods) {
       if (signal.aborted) throw new Error('Calendar range changed');
-      if (isSpending)
-        rows.push(...spendingEntries((await api.get('/stats/calendar/spending', request)) as GetPivotReportResponse));
-      else rows.push(...fundingEntries((await api.get('/stats/calendar/funding', request)) as FundingCalendarResponse));
+      if (isSpending) {
+        const report = (await api.get('/stats/calendar/spending', request)) as SpendingCalendarResponse;
+        rows.push(...spendingEntries(report));
+        Object.assign(spendingIdsByDay, report.transactionIdsByDay);
+      } else rows.push(...fundingEntries((await api.get('/stats/calendar/funding', request)) as FundingCalendarResponse));
     }
-    return rows;
+    return { rows, spendingIdsByDay };
   },
   enabled: computed(() => requests.value.length > 0),
   staleTime: 60000,
 });
 const entriesByDate = computed(() => {
-  const grouped = new Map<string, NonNullable<typeof query.data.value>>();
-  for (const entry of query.data.value ?? []) {
+  const grouped = new Map<string, CalendarEntry[]>();
+  for (const entry of query.data.value?.rows ?? []) {
     if (entry.date < range.value.from || entry.date > range.value.through || entry.date > today) continue;
     const rows = grouped.get(entry.date) ?? [];
     rows.push(entry);
@@ -86,12 +89,13 @@ const sections = computed(() =>
       if (!cell || cell.date < range.value.from || cell.date > range.value.through) return null;
       const rows = entriesByDate.value.get(cell.date) ?? [];
       const groups = summarizeDay(rows);
-      return { ...cell, ids: rows.map((row) => row.id), groups, totals: summarizeDayTotals(groups) };
+      const ids = spending.value ? (query.data.value?.spendingIdsByDay[cell.date] ?? []) : rows.map((row) => row.id);
+      return { ...cell, ids, rows, groups, totals: summarizeDayTotals(groups) };
     }),
   })),
 );
 const monthlyTotals = computed(() => {
-  const entries = (query.data.value ?? []).filter(
+  const entries = (query.data.value?.rows ?? []).filter(
     (entry) => entry.date >= range.value.from && entry.date <= range.value.through && entry.date <= today,
   );
   return summarizeCalendarPeriod(entries, spending.value);
@@ -107,7 +111,7 @@ const money = (amount: number, currency: string, compact = false) => {
     ...(compact
       ? {
           notation: Math.abs(amount) >= 1000 ? 'compact' : 'standard',
-          maximumFractionDigits: Math.abs(amount) >= 1000 ? 1 : 0,
+          maximumFractionDigits: Math.abs(amount) >= 1000 ? 1 : Math.abs(amount) < 10 ? 2 : 0,
           minimumFractionDigits: 0,
         }
       : {}),
@@ -291,6 +295,16 @@ const retry = () => {
                       <p v-if="total.activity !== total.amount" class="text-muted-foreground text-[10px]">
                         Percent of absolute activity
                       </p>
+                    </div>
+                    <div v-if="!spending && cell.rows.length" class="space-y-1 border-t pt-2">
+                      <div v-for="entry in cell.rows" :key="entry.id" class="flex items-start justify-between gap-3">
+                        <span class="min-w-0">
+                          <span class="block break-words">{{ entry.label }}</span>
+                          <span class="text-muted-foreground block text-[10px]">{{ entry.note }}</span>
+                          <span v-if="entry.activityOnly" class="text-muted-foreground block text-[10px]">Not a contribution</span>
+                        </span>
+                        <span class="shrink-0 tabular-nums">{{ money(entry.amount, entry.currency) }}</span>
+                      </div>
                     </div>
                     <p v-if="!cell.groups.length" class="text-muted-foreground">
                       {{ pending ? 'Loading activity…' : failed ? 'Activity unavailable' : 'No recorded activity' }}

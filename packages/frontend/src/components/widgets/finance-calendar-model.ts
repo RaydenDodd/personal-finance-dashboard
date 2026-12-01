@@ -10,10 +10,13 @@ export interface CalendarEntry {
   currency: string;
   color: string;
   note?: string;
+  activityOnly?: boolean;
 }
 export interface FundingCalendarResponse {
   entries: (Omit<CalendarEntry, 'color' | 'group'> & { group: 'Income' | 'Investments' | 'Savings' })[];
 }
+
+export type SpendingCalendarResponse = GetPivotReportResponse & { transactionIdsByDay: Record<string, string[]> };
 
 export const calendarRoles = [
   { group: 'Income', color: FINANCIAL_COLORS.income },
@@ -123,13 +126,14 @@ export function summarizeCalendarPeriod(entries: CalendarEntry[], spending: bool
     return [...byCurrency].map(([currency, amount]) => ({ group: 'Spending', currency, amount, color: '' }));
   }
 
-  const currencies = [...new Set(entries.map((entry) => entry.currency))];
+  const contributions = entries.filter((entry) => !entry.activityOnly);
+  const currencies = [...new Set(contributions.map((entry) => entry.currency))];
   return calendarRoles.flatMap((role) =>
     currencies.map((currency) => ({
       group: role.group,
       currency,
       color: role.color,
-      amount: entries
+      amount: contributions
         .filter((entry) => entry.group === role.group && entry.currency === currency)
         .reduce((sum, entry) => sum + entry.amount, 0),
     })),
@@ -142,10 +146,9 @@ export function calendarTransactionFilters(date: string, spending: boolean, ids:
     start: date,
     end: date,
     plannedFilter: FILTER_OPERATION.exclude,
-    transferFilter: spending ? FILTER_OPERATION.exclude : FILTER_OPERATION.all,
-    ...(spending
-      ? { transactionType: TRANSACTION_TYPES.expense }
-      : { calendarIds: [...new Set(ids)].join(',') || 'none' }),
+    transferFilter: FILTER_OPERATION.all,
+    calendarIds: [...new Set(ids)].join(',') || 'none',
+    ...(spending ? { transactionType: TRANSACTION_TYPES.expense } : {}),
   };
 }
 
