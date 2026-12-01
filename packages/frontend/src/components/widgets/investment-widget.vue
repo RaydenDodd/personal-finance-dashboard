@@ -73,17 +73,19 @@ useResizeObserver(bodyRef, (entries) => {
 provide(
   'investment-chart-height',
   computed(() => {
-    if (bounded.value && availableHeight.value > 100 && kind.value !== 'heatmap')
+    if (bounded.value && availableHeight.value > 100)
       return Math.max(
         140,
         availableHeight.value -
-          (kind.value === 'risk' || kind.value === 'contributions'
-            ? 160
-            : kind.value === 'performance'
-              ? inlinePerformanceHeader.value
-                ? 24
-                : 48
-              : 46),
+          (kind.value === 'heatmap'
+            ? 80
+            : kind.value === 'risk' || kind.value === 'contributions'
+              ? 160
+              : kind.value === 'performance'
+                ? inlinePerformanceHeader.value
+                  ? 24
+                  : 48
+                : 46),
       );
     const base = kind.value === 'heatmap' ? (fullPage ? 380 : 340) : fullPage ? 288 : 208;
     return base + Math.max(0, (fullPage || bounded.value ? (widget.value.rowSpan ?? 1) : 1) - 1) * 180;
