@@ -10,7 +10,8 @@ import { useAccountsStore, useRootStore } from '@/stores';
 import { ScaleIcon } from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useScroll } from '@vueuse/core';
-import { format } from 'date-fns';
+import { format, min, parseISO } from 'date-fns';
+import { useDashboardPeriod } from '../composables/use-dashboard-period';
 import { storeToRefs } from 'pinia';
 import { computed, ref, useTemplateRef, watch } from 'vue';
 
@@ -47,10 +48,17 @@ const { accounts, isAccountsFetched, isAccountsError } = storeToRefs(accountsSto
 const { baseCurrencyCode, includeCreditLimit } = useBaseBalanceTotals();
 const { formatBaseCurrency } = useFormatCurrency();
 
-const today = new Date();
+const { dashboardRange } = useDashboardPeriod();
+const today = computed(() =>
+  dashboardRange.value ? min([parseISO(dashboardRange.value.through), new Date()]) : new Date(),
+);
 const { data, isFetching, isError, error, refetch } = useQuery({
-  queryKey: [...VUE_QUERY_CACHE_KEYS.widgetAssetsLiabilities, format(today, 'yyyy-MM-dd'), includeCreditLimit],
-  queryFn: () => getCombinedBalanceHistory({ from: today, to: today }),
+  queryKey: computed(() => [
+    ...VUE_QUERY_CACHE_KEYS.widgetAssetsLiabilities,
+    format(today.value, 'yyyy-MM-dd'),
+    includeCreditLimit.value,
+  ]),
+  queryFn: () => getCombinedBalanceHistory({ from: today.value, to: today.value }),
   staleTime: Infinity,
   enabled: isAppInitialized,
 });

@@ -26,7 +26,7 @@ import { useElementSize } from '@vueuse/core';
 import { useChartInteraction } from '@/composable/charts/use-chart-interaction';
 import PacePlot from './pace-plot.vue';
 import { buildPaceGeometry } from './pace-geometry';
-import { addDays, format, subMonths } from 'date-fns';
+import { addDays, format, isSameDay, min, subMonths } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { type Ref, computed, inject, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -54,6 +54,7 @@ import {
 import SpendingPaceSettingsPopover from './spending-pace-settings-popover.vue';
 
 defineOptions({ name: 'spending-pace-widget' });
+const props = defineProps<{ selectedPeriod?: { from: Date; to: Date } }>();
 
 const SENTRY_SCOPE = 'spending-pace-widget';
 const AXIS_DAYS = [1, 8, 15, 22, 29];
@@ -94,8 +95,10 @@ const { data: userSettings, isPending: isSettingsPending } = useUserSettings();
 const payday = computed(() => userSettings.value?.payday ?? 1);
 const isReady = computed(() => isAppInitialized.value && !isSettingsPending.value);
 
-const now = new Date();
-const payMonth = computed(() => getPayMonth({ now, payday: payday.value }));
+const today = new Date();
+const now = computed(() => (props.selectedPeriod ? min([props.selectedPeriod.to, today]) : today));
+const isCurrentPeriod = computed(() => isSameDay(now.value, today));
+const payMonth = computed(() => getPayMonth({ now: now.value, payday: payday.value }));
 
 const widgetConfigRef = inject<Ref<DashboardWidgetConfig> | null>('dashboard-widget-config', null);
 const saveWidgetConfig = inject<
@@ -173,7 +176,9 @@ watch(plannedError, (value) => {
   if (value) captureException({ error: value, context: { scope: `${SENTRY_SCOPE}:load-planned` } });
 });
 
-const split = computed(() => splitDailyExpenses({ periods: data.value?.periods ?? [], now, payday: payday.value }));
+const split = computed(() =>
+  splitDailyExpenses({ periods: data.value?.periods ?? [], now: now.value, payday: payday.value }),
+);
 const fullMonthsCount = computed(() => split.value.fullMonths.length);
 const hasHistory = computed(() => fullMonthsCount.value > 0);
 
@@ -182,7 +187,7 @@ const plannedExpenses = computed(() =>
     ? upcomingPlannedExpenses({
         actualPeriods: data.value.periods,
         withPlannedPeriods: withPlanned.value.periods,
-        now,
+        now: now.value,
         payday: payday.value,
       })
     : [],
@@ -275,7 +280,7 @@ const axisTicks = computed(() => {
   const todayDay = todayIndex + 1;
   const days = AXIS_DAYS.filter((day) => day <= daysInMonth && Math.abs(day - todayDay) > AXIS_TODAY_GAP_DAYS);
   return [...days, todayDay].map((day) => {
-    const isToday = day === todayDay;
+    const isToday = isCurrentPeriod.value && day === todayDay;
     return {
       key: isToday ? 'today' : String(day),
       label: isToday ? t('dashboard.widgets.spendingPace.chart.today') : formatLocal(addDays(start, day - 1), 'MMM d'),
@@ -361,7 +366,7 @@ const hover = computed(() => {
   return {
     x,
     date: formatLocal(addDays(start, day), 'MMM d'),
-    isToday: day === todayIndex,
+    isToday: isCurrentPeriod.value && day === todayIndex,
     spent: isPast ? pace.value.spentCumulative[day]! : null,
     forecast: isPast ? null : (cmp?.forecastCumulative[day] ?? null),
     comparison: cmp?.cumulative[day] ?? null,

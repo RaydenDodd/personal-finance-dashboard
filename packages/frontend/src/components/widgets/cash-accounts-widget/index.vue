@@ -17,7 +17,8 @@ import { useAccountsStore, useRootStore } from '@/stores';
 import { ArrowUpRightIcon, ShieldCheckIcon, WalletIcon } from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useElementVisibility, useScroll } from '@vueuse/core';
-import { format, subMonths } from 'date-fns';
+import { format, subMonths, min, parseISO } from 'date-fns';
+import { useDashboardPeriod } from '../composables/use-dashboard-period';
 import { storeToRefs } from 'pinia';
 import { computed, useTemplateRef, watch } from 'vue';
 
@@ -42,33 +43,72 @@ const { formatBaseCurrency, formatAmountByCurrencyCode, formatCompactAmount } = 
 
 const cashAccounts = computed(() => activeAccounts.value.filter((account) => isCashAccount({ account })));
 
+const { dashboardRange } = useDashboardPeriod();
+const asOf = computed(() =>
+  dashboardRange.value ? min([parseISO(dashboardRange.value.through), new Date()]) : new Date(),
+);
+const historical = computed(() => format(asOf.value, 'yyyy-MM-dd') < format(new Date(), 'yyyy-MM-dd'));
+const { data: selectedBalances } = useQuery({
+  queryKey: computed(() => [
+    ...VUE_QUERY_CACHE_KEYS.widgetCashAccountsPrevBalances,
+    'selected',
+    format(asOf.value, 'yyyy-MM-dd'),
+  ]),
+  queryFn: () => getBalanceHistory({ from: asOf.value, to: asOf.value }),
+  enabled: computed(() => isAppInitialized.value && historical.value),
+  staleTime: Infinity,
+});
 const rows = computed(() =>
   cashAccounts.value
-    .map((account) => ({
-      account,
-      ...computeAccountDisplayBalances({
-        currentBalance: account.currentBalance,
-        refCurrentBalance: account.refCurrentBalance,
-        creditLimit: account.creditLimit,
-        refCreditLimit: account.refCreditLimit,
-        includeCreditLimit: includeCreditLimit.value,
-      }),
-    }))
+    .filter((account) => !historical.value || selectedBalances.value?.some((row) => row.accountId === account.id))
+    .map((original) => {
+      const balance = selectedBalances.value?.find((row) => row.accountId === original.id)?.amount;
+      const account = historical.value
+        ? {
+            ...original,
+            currentBalance: balance ?? 0,
+            refCurrentBalance: balance ?? 0,
+            creditLimit: original.refCreditLimit,
+            currencyCode: baseCurrencyCode.value ?? original.currencyCode,
+          }
+        : original;
+      return {
+        account,
+        ...computeAccountDisplayBalances({
+          currentBalance: account.currentBalance,
+          refCurrentBalance: account.refCurrentBalance,
+          creditLimit: account.creditLimit,
+          refCreditLimit: account.refCreditLimit,
+          includeCreditLimit: includeCreditLimit.value,
+        }),
+      };
+    })
     .filter((row) => row.displayBalance !== 0)
     .sort((a, b) => b.displayRefBalance - a.displayRefBalance),
 );
 
-const totalCash = computed(() => sumBaseBalance({ accounts: cashAccounts.value }).total);
+const totalCash = computed(() =>
+  historical.value
+    ? sumBalancesOnDate({
+        rows: selectedBalances.value ?? [],
+        accounts: cashAccounts.value,
+        includeCreditLimit: includeCreditLimit.value,
+      })
+    : sumBaseBalance({ accounts: cashAccounts.value }).total,
+);
 const compactTotal = computed(() => formatCompactAmount(totalCash.value, baseCurrencyCode.value ?? ''));
 
-const monthAgo = subMonths(new Date(), 1);
+const monthAgo = computed(() => subMonths(asOf.value, 1));
 const {
   data: prevBalanceRows,
   isFetching: isPrevFetching,
   error: prevBalancesError,
 } = useQuery({
-  queryKey: [...VUE_QUERY_CACHE_KEYS.widgetCashAccountsPrevBalances, format(monthAgo, 'yyyy-MM-dd')],
-  queryFn: () => getBalanceHistory({ from: monthAgo, to: monthAgo }),
+  queryKey: computed(() => [
+    ...VUE_QUERY_CACHE_KEYS.widgetCashAccountsPrevBalances,
+    format(monthAgo.value, 'yyyy-MM-dd'),
+  ]),
+  queryFn: () => getBalanceHistory({ from: monthAgo.value, to: monthAgo.value }),
   staleTime: Infinity,
   enabled: isAppInitialized,
 });
@@ -93,7 +133,7 @@ watch(earliestDateError, (value) => {
   if (value) captureException({ error: value, context: { scope: 'cash-accounts-widget:earliest-date' } });
 });
 
-const runwayWindow = computed(() => computeRunwayWindow({ now: new Date(), earliestDate: earliestDate.value }));
+const runwayWindow = computed(() => computeRunwayWindow({ now: asOf.value, earliestDate: earliestDate.value }));
 
 const {
   data: windowExpenses,

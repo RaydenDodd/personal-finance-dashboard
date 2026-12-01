@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { computeTrendPeriods } from './cash-flow-widget/helpers';
 import { useResizeObserver } from '@vueuse/core';
 import { useDashboardPeriod } from './composables/use-dashboard-period';
+import { dashboardInvestmentRange } from './composables/dashboard-investment-range';
 import { useModuleLayout } from './composables/use-module-layout';
 import type { DashboardWidgetConfig } from '@/api/user-settings';
 import { Button } from '@/components/lib/ui/button';
@@ -33,6 +34,17 @@ const persist =
     'dashboard-save-widget-config',
   );
 const kind = computed(() => investmentWidgetKind(widget.value.widgetId) ?? 'overview');
+const hasDashboardPresets = computed(
+  () => Boolean(dashboardRange.value) && ['performance', 'heatmap'].includes(kind.value),
+);
+const dashboardPreset = computed(
+  () => optimisticSettings.value.dashboardPeriod ?? widget.value.config?.dashboardPeriod ?? '1M',
+);
+const effectiveDashboardRange = computed(() =>
+  dashboardRange.value && hasDashboardPresets.value
+    ? dashboardInvestmentRange(dashboardRange.value, dashboardPreset.value, payrollToday())
+    : dashboardRange.value,
+);
 const inlinePerformanceHeader = computed(() => Boolean(dashboardRange.value) && kind.value === 'performance');
 const chartModes = [
   { value: 'dollars', label: '$', title: 'Account value' },
@@ -65,7 +77,13 @@ provide(
       return Math.max(
         140,
         availableHeight.value -
-          (kind.value === 'risk' || kind.value === 'contributions' ? 160 : kind.value === 'performance' ? (inlinePerformanceHeader.value ? 24 : 48) : 46),
+          (kind.value === 'risk' || kind.value === 'contributions'
+            ? 160
+            : kind.value === 'performance'
+              ? inlinePerformanceHeader.value
+                ? 24
+                : 48
+              : 46),
       );
     const base = kind.value === 'heatmap' ? (fullPage ? 380 : 340) : fullPage ? 288 : 208;
     return base + Math.max(0, (fullPage || bounded.value ? (widget.value.rowSpan ?? 1) : 1) - 1) * 180;
@@ -89,8 +107,8 @@ const settings = computed(() =>
                 })[0].from,
                 'yyyy-MM-dd',
               )
-            : dashboardRange.value.from,
-          through: dashboardRange.value.through,
+            : effectiveDashboardRange.value!.from,
+          through: effectiveDashboardRange.value!.through,
           aggregation: 'monthly',
           colorBy: 'custom',
           performerPeriod: 'custom',
@@ -110,9 +128,11 @@ const sharedBenchmarks = inject<Ref<string[]> | null>('investment-shared-benchma
 const benchmarks = computed(
   () => sharedBenchmarks?.value ?? (kind.value === 'benchmark' ? settings.value.benchmarks : []),
 );
-const positionPeriod = computed(() => kind.value === 'heatmap'
-  ? String(settings.value.colorBy ?? 'daily')
-  : String(settings.value.performerPeriod ?? 'daily'));
+const positionPeriod = computed(() =>
+  kind.value === 'heatmap'
+    ? String(settings.value.colorBy ?? 'daily')
+    : String(settings.value.performerPeriod ?? 'daily'),
+);
 const performanceFrom = computed(() =>
   ['heatmap', 'performers'].includes(kind.value) &&
   !(kind.value === 'heatmap' && settings.value.holdingsMode === 'underlying') &&
@@ -128,10 +148,13 @@ const performanceThrough = computed(() =>
 const focusedHistory = computed(() => ['performance', 'value-capital', 'portfolio-comparison'].includes(kind.value));
 const broad = useInvestmentAnalytics({
   portfolioIds,
-  benchmarks: () => kind.value === 'benchmark' ? benchmarks.value : [],
-  performanceFrom: () => ['heatmap', 'performers'].includes(kind.value) ? performanceFrom.value : undefined,
-  performanceThrough: () => ['heatmap', 'performers'].includes(kind.value) ? performanceThrough.value : undefined,
-  section: () => kind.value === 'heatmap' && settings.value.holdingsMode === 'underlying' ? 'exposure' : investmentSectionForWidget(kind.value),
+  benchmarks: () => (kind.value === 'benchmark' ? benchmarks.value : []),
+  performanceFrom: () => (['heatmap', 'performers'].includes(kind.value) ? performanceFrom.value : undefined),
+  performanceThrough: () => (['heatmap', 'performers'].includes(kind.value) ? performanceThrough.value : undefined),
+  section: () =>
+    kind.value === 'heatmap' && settings.value.holdingsMode === 'underlying'
+      ? 'exposure'
+      : investmentSectionForWidget(kind.value),
   enabled: () => !focusedHistory.value,
 });
 const narrow = useInvestmentHistory({
@@ -139,12 +162,14 @@ const narrow = useInvestmentHistory({
   enabled: () => focusedHistory.value || kind.value === 'benchmark',
   // The performance widget shows both gain and return even when the chart
   // itself displays account value in dollars.
-  includeCapital: () => ['value-capital', 'benchmark', 'performance'].includes(kind.value) ||
+  includeCapital: () =>
+    ['value-capital', 'benchmark', 'performance'].includes(kind.value) ||
     (kind.value === 'portfolio-comparison' && settings.value.unit !== 'dollars'),
   gainFrom: () => {
     const range = investmentRange(settings.value, '1900-01-01');
     const short = Date.parse(payrollToday()) - Date.parse(range.from) <= 7 * 86400000;
-    const needsPeriodReturns = ['benchmark', 'performance'].includes(kind.value) ||
+    const needsPeriodReturns =
+      ['benchmark', 'performance'].includes(kind.value) ||
       (kind.value === 'portfolio-comparison' && settings.value.unit !== 'dollars');
     return needsPeriodReturns || short ? range.from : undefined;
   },
@@ -160,10 +185,12 @@ const data = computed(() =>
         }
       : broad.data.value,
 );
-const summary = computed(() => selectedPerformanceSummary(
-  data.value?.accountHistory,
-  investmentRange(settings.value, data.value?.coverage?.historyStart ?? '1900-01-01'),
-));
+const summary = computed(() =>
+  selectedPerformanceSummary(
+    data.value?.accountHistory,
+    investmentRange(settings.value, data.value?.coverage?.historyStart ?? '1900-01-01'),
+  ),
+);
 const isPending = computed(() => (focusedHistory.value ? narrow.isPending.value : broad.isPending.value));
 const isFetching = computed(() => (focusedHistory.value ? narrow.isFetching.value : broad.isFetching.value));
 const error = computed(() => (focusedHistory.value ? narrow.error.value : broad.error.value));
@@ -198,7 +225,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
   if (dashboardRange.value) {
     patch = Object.fromEntries(
       Object.entries(patch).filter(
-        ([key]) => !['dashboardPeriod', 'dateRange', 'from', 'through', 'colorBy', 'performerPeriod'].includes(key),
+        ([key]) => !['dateRange', 'from', 'through', 'colorBy', 'performerPeriod'].includes(key),
       ),
     );
     if (!Object.keys(patch).length) return;
@@ -240,10 +267,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
 </script>
 
 <template>
-  <WidgetWrapper
-    :is-fetching="isFetching || isPending"
-    :data-investment-widget="kind"
-  >
+  <WidgetWrapper :is-fetching="isFetching || isPending" :data-investment-widget="kind">
     <template #title
       >{{ definition?.name ?? 'Investment analytics'
       }}<span
@@ -270,6 +294,24 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
     >
     <template #action>
       <div
+        v-if="hasDashboardPresets"
+        class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
+        role="group"
+        aria-label="Investment period"
+        data-chart-controls
+      >
+        <Button
+          v-for="period in ['1D', '1M']"
+          :key="period"
+          size="sm"
+          class="px-2 text-xs"
+          :variant="dashboardPreset === period ? 'secondary' : 'ghost'"
+          :aria-pressed="dashboardPreset === period"
+          @click="saveSettings({ dashboardPeriod: period })"
+          >{{ period }}</Button
+        >
+      </div>
+      <div
         v-if="inlinePerformanceHeader"
         class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
         role="group"
@@ -286,7 +328,8 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
           :variant="settings.unit === mode.value ? 'secondary' : 'ghost'"
           :aria-pressed="settings.unit === mode.value"
           @click="saveSettings({ unit: mode.value, series: undefined })"
-        >{{ mode.label }}</Button>
+          >{{ mode.label }}</Button
+        >
       </div>
       <Button as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
         ><router-link :to="`/finances/investments/${page}`"

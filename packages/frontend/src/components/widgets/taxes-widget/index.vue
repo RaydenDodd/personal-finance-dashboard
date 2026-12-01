@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { getCashFlow } from '@/api/stats';
+import { useDashboardPeriod } from '../composables/use-dashboard-period';
 import type { DashboardWidgetConfig } from '@/api/user-settings';
 import { VUE_QUERY_CACHE_KEYS } from '@/common/const';
 import { ChartTooltipHeader, ChartTooltipRow } from '@/components/common/charts/chart-tooltip';
@@ -96,9 +97,13 @@ const breakdownCategoryIds = computed(() =>
   withDirectChildren({ categoryIds: taxCategoryIds.value, categories: categories.value }),
 );
 
-const today = new Date();
-const range = { from: startOfMonth(subMonths(today, TREND_MONTHS - 1)), to: endOfMonth(today) };
-const rangeKey = format(range.from, 'yyyy-MM');
+const { dashboardRange } = useDashboardPeriod();
+const today = computed(() => (dashboardRange.value ? parseISO(dashboardRange.value.through) : new Date()));
+const range = computed(() => ({
+  from: startOfMonth(subMonths(today.value, TREND_MONTHS - 1)),
+  to: endOfMonth(today.value),
+}));
+const rangeKey = computed(() => format(range.value.from, 'yyyy-MM'));
 const hasTaxCategories = computed(() => taxCategoryIds.value.length > 0);
 const enabled = computed(() => isAppInitialized.value && hasTaxCategories.value);
 
@@ -109,7 +114,7 @@ const {
   refetch: refetchAll,
 } = useQuery({
   queryKey: computed(() => [...VUE_QUERY_CACHE_KEYS.widgetTaxes, 'all', rangeKey]),
-  queryFn: () => getCashFlow({ ...range, granularity: 'monthly' }),
+  queryFn: () => getCashFlow({ ...range.value, granularity: 'monthly' }),
   staleTime: Infinity,
   placeholderData: (prev) => prev,
   enabled,
@@ -124,7 +129,7 @@ const {
   queryKey: computed(() => [...VUE_QUERY_CACHE_KEYS.widgetTaxes, 'taxes', rangeKey, breakdownCategoryIds.value]),
   queryFn: () =>
     getCashFlow({
-      ...range,
+      ...range.value,
       granularity: 'monthly',
       categoryIds: breakdownCategoryIds.value,
     }),

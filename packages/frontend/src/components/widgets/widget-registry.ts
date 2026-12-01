@@ -63,7 +63,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
       { colSpan: 2, rowSpan: 1, label: '2×1' },
     ],
     component: () => import('@/components/widgets/spending-pace-widget/index.vue'),
-    needsPeriod: false,
+    needsPeriod: true,
   },
   'spending-categories': {
     id: 'spending-categories',
@@ -375,12 +375,21 @@ Object.assign(WIDGET_REGISTRY, INVESTMENT_WIDGET_DEFINITIONS);
 
 // Read-only calendars follow the shared dashboard period through injection.
 for (const [id, name, description] of [
-  ['financial-activity-calendar', 'Income & Contributions Calendar', 'Recorded paydays, investment funding and savings deposits by day.'],
+  [
+    'financial-activity-calendar',
+    'Income & Contributions Calendar',
+    'Recorded paydays, investment funding and savings deposits by day.',
+  ],
   ['spending-calendar', 'Spending Calendar', 'Daily spending by category with clickable amounts and purchase records.'],
 ] as const) {
   WIDGET_REGISTRY[id] = {
-    id, name, description, literalLabels: true, allowMultiple: true,
-    defaultColSpan: 2, defaultRowSpan: 2,
+    id,
+    name,
+    description,
+    literalLabels: true,
+    allowMultiple: true,
+    defaultColSpan: 2,
+    defaultRowSpan: 2,
     allowedSizes: [
       { colSpan: 1, rowSpan: 1, label: '1×1' },
       { colSpan: 1, rowSpan: 2, label: '1×2' },
