@@ -227,7 +227,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
   if (dashboardRange.value) {
     patch = Object.fromEntries(
       Object.entries(patch).filter(
-        ([key]) => !['dateRange', 'from', 'through', 'colorBy', 'performerPeriod'].includes(key),
+        ([key]) => !['dashboardPeriod', 'dateRange', 'from', 'through', 'colorBy', 'performerPeriod'].includes(key),
       ),
     );
     if (!Object.keys(patch).length) return;
