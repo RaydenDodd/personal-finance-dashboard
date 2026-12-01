@@ -65,6 +65,7 @@ const props = defineProps<{
   chartLabel?: string;
   fitHeight?: boolean;
   responsive?: boolean;
+  centerContent?: boolean;
   drillDown?: boolean;
 }>();
 const emit = defineEmits<{ 'drill-down': [target: FlowDrillDown] }>();
@@ -494,9 +495,10 @@ const renderChart = () => {
   svg.selectAll('*').remove();
   svg.attr('viewBox', `0 0 ${width} ${height}`).attr('height', props.fitHeight ? '100%' : height);
 
-  const links = svg.append('g');
-  const nodes = svg.append('g');
-  const labels = svg.append('g').attr('font-size', LABEL_FONT_SIZE);
+  const chart = svg.append('g').attr('data-money-flow-content', '');
+  const links = chart.append('g');
+  const nodes = chart.append('g');
+  const labels = chart.append('g').attr('font-size', LABEL_FONT_SIZE);
 
   const emphasize = ({ isActive }: { isActive?: (path: SVGPathElement) => boolean } = {}) =>
     links.selectAll<SVGPathElement, unknown>('path').attr('fill-opacity', function () {
@@ -833,6 +835,18 @@ const renderChart = () => {
   drawSideLabels({ x: xRight + NODE_WIDTH + LABEL_OFFSET, items: rightRows });
 
   columnLabel({ x: xHub, box: hubBox, text: hubLabel, value: hub, key: 'hub' });
+  // Compact terminal labels always have two lines, even when their ribbons are thin.
+  // Space them independently of the node heights so adjacent labels remain readable.
+  const terminalIndexes = outflows.flatMap((node, i) => (isTerminal({ outflow: node }) ? [i] : []));
+  const terminalTops =
+    props.centerContent && compact
+      ? spreadTops({
+          boxes: terminalIndexes.map((i) => midBoxes[i]!),
+          heights: terminalIndexes.map(() => DETAIL_ROW_HEIGHT),
+          limit: height,
+        })
+      : [];
+  const terminalBaselines = new Map(terminalTops.map((top, i) => [terminalIndexes[i]!, top + NAME_BASELINE_OFFSET]));
   outflows.forEach((node, i) => {
     const box = midBoxes[i]!;
     if (!isTerminal({ outflow: node })) {
@@ -842,7 +856,11 @@ const renderChart = () => {
     const label = labels
       .append('text')
       .attr('x', xMid + HUB_WIDTH + LABEL_OFFSET)
-      .attr('y', Math.max(LABEL_FONT_SIZE, (box.y0 + box.y1) / 2 + (compact ? -3 : CENTERED_BASELINE_OFFSET)))
+      .attr(
+        'y',
+        terminalBaselines.get(i) ??
+          Math.max(LABEL_FONT_SIZE, (box.y0 + box.y1) / 2 + (compact ? -3 : CENTERED_BASELINE_OFFSET)),
+      )
       .attr('fill', colors.foreground)
       .attr('font-weight', 600)
       .attr('pointer-events', 'none')
@@ -862,6 +880,28 @@ const renderChart = () => {
         .text(` (${formatShare(node.value / flow.income)})`);
     }
   });
+
+  if (props.centerContent) {
+    const element = chart.node();
+    // A detached/hidden SVG or a non-browser test environment may not expose bounds.
+    if (element && typeof element.getBBox === 'function' && containerRef.value.clientWidth > 0) {
+      const bounds = element.getBBox();
+      if (
+        [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
+        bounds.width > 0 &&
+        bounds.height > 0
+      ) {
+        // The bounds include the ribbons, nodes, text and label backgrounds. Leave
+        // room for the text halo (getBBox excludes strokes), and only scale down
+        // when the complete drawing would otherwise extend beyond the viewport.
+        const padding = 4;
+        const fit = Math.min(1, (width - 2 * padding) / bounds.width, (height - 2 * padding) / bounds.height);
+        const x = (width - bounds.width * fit) / 2 - bounds.x * fit;
+        const y = (height - bounds.height * fit) / 2 - bounds.y * fit;
+        chart.attr('transform', `translate(${x}, ${y}) scale(${fit})`);
+      }
+    }
+  }
 };
 
 // Rendering changes the SVG/container height. Only width changes need a resize
@@ -890,6 +930,7 @@ watch(
     () => props.totalLabel,
     () => props.fitHeight,
     () => props.responsive,
+    () => props.centerContent,
     () => props.drillDown,
     locale,
     currentTheme,
