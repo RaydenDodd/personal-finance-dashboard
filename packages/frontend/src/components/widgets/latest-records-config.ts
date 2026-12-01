@@ -2,22 +2,9 @@ import type { DashboardWidgetConfig } from '@/api/user-settings';
 import type { TagsIndicatorVariant } from '@/components/common/tags-indicator.vue';
 import { isInternalTransfer, TRANSACTION_TRANSFER_NATURE } from '@bt/shared/types';
 
-/** Live recent records remain recent across the first day of a month.
- * Explicit past periods still restrict the list to the selected range. */
-export function latestRecordsDateBounds({
-  selectedPeriod,
-  now,
-}: {
-  selectedPeriod?: { from: Date; to: Date };
-  now: Date;
-}): { from?: string; to: string } {
-  const end = Math.min(selectedPeriod?.to.getTime() ?? Infinity, now.getTime());
-  const live = !selectedPeriod ||
-    (selectedPeriod.from.getTime() <= now.getTime() && selectedPeriod.to.getTime() >= now.getTime());
-  return {
-    ...(!live && selectedPeriod ? { from: selectedPeriod.from.toISOString() } : {}),
-    to: new Date(end).toISOString(),
-  };
+/** Latest Transactions is a live ledger feed, independent of the analytics period. */
+export function latestRecordsDateBounds({ now }: { now: Date }): { to: string } {
+  return { to: now.toISOString() };
 }
 
 interface LatestRecordsExclusions {
@@ -27,7 +14,7 @@ interface LatestRecordsExclusions {
   excludeBalanceAdjustments: boolean;
 }
 
-/** Out-of-wallet transfers are hidden unless the user opts back in. */
+/** All transaction natures are included unless the user explicitly excludes one. */
 export const readLatestRecordsExclusions = ({
   widgetConfig,
 }: {
@@ -37,7 +24,7 @@ export const readLatestRecordsExclusions = ({
 
   return {
     excludeTransfers: config?.excludeTransfers === true,
-    excludeOutOfWallet: config?.excludeOutOfWallet !== false,
+    excludeOutOfWallet: config?.excludeOutOfWallet === true,
     excludeBalanceAdjustments: config?.excludeBalanceAdjustments === true,
   };
 };

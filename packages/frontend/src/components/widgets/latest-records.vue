@@ -18,7 +18,7 @@ import { useRootStore } from '@/stores';
 import { useQuery } from '@tanstack/vue-query';
 import { ArrowUpRightIcon, ListIcon } from '@lucide/vue';
 import { differenceInCalendarDays, format, isAfter, parseISO } from 'date-fns';
-import { SUBSCRIPTION_PERIOD_STATUSES } from '@bt/shared/types';
+import { SORT_DIRECTIONS, SUBSCRIPTION_PERIOD_STATUSES, TRANSACTION_SORT_FIELD } from '@bt/shared/types';
 import { storeToRefs } from 'pinia';
 import type { Ref } from 'vue';
 import { computed, inject, ref } from 'vue';
@@ -39,23 +39,14 @@ import { useIncludePlannedConfig, useWidgetConfigFlag } from './use-include-plan
 // Days ahead threshold for "upcoming" payments shown in the widget.
 const UPCOMING_DAYS_WINDOW = 3;
 const MAX_DISPLAY = 20;
-const props = defineProps<{ selectedPeriod?: { from: Date; to: Date } }>();
 
 const { isAppInitialized } = storeToRefs(useRootStore());
 const { formatAmountByCurrencyCode, formatBaseCurrency } = useFormatCurrency();
 const widgetConfigRef = inject<Ref<DashboardWidgetConfig> | null>('dashboard-widget-config', null);
 
 const includeScheduled = computed(() => readLatestRecordsIncludeScheduled({ widgetConfig: widgetConfigRef?.value }));
-const isCurrentPeriod = computed(
-  () =>
-    !props.selectedPeriod ||
-    (props.selectedPeriod.from.getTime() <= Date.now() && props.selectedPeriod.to.getTime() >= Date.now()),
-);
 const exclusions = computed(() => readLatestRecordsExclusions({ widgetConfig: widgetConfigRef?.value }));
 const transferNatures = computed(() => buildLatestRecordsTransferNatures(exclusions.value));
-const selectedPeriodKey = computed(() =>
-  props.selectedPeriod ? `${props.selectedPeriod.from.getTime()}:${props.selectedPeriod.to.getTime()}` : 'latest',
-);
 const excludeBalanceAdjustments = computed(() => exclusions.value.excludeBalanceAdjustments);
 const { includePlanned } = useIncludePlannedConfig();
 const tagsVariant = computed(() => readLatestRecordsTagsVariant({ widgetConfig: widgetConfigRef?.value }));
@@ -67,24 +58,27 @@ const { isOn: showAccount } = useWidgetConfigFlag({
 const { data: transactions, isFetching: isTxFetching } = useQuery({
   queryKey: [
     ...VUE_QUERY_CACHE_KEYS.widgetLatestRecords,
-    'ledger-v3',
+    'ledger-v4',
     transferNatures,
     excludeBalanceAdjustments,
     includePlanned,
-    selectedPeriodKey,
   ],
   queryFn: () =>
-    // `to` keeps future-dated plans out of the page, so a backlog of them can't fill it
-    // and blank the widget. Over-fetch accounts for deduplication and grouping.
+    // Read the live ledger, not a spending report or dashboard date range.
+    // Over-fetch to allow for the existing paired-transfer deduplication.
     apiLoadTransactions({
       limit: 40,
       offset: 0,
+      order: SORT_DIRECTIONS.desc,
+      sortBy: TRANSACTION_SORT_FIELD.time,
       transferNatures: transferNatures.value,
       excludeBalanceAdjustments: excludeBalanceAdjustments.value || undefined,
       ...(includePlanned.value ? {} : { isPlanned: false }),
-      ...latestRecordsDateBounds({ selectedPeriod: props.selectedPeriod, now: new Date() }),
+      ...latestRecordsDateBounds({ now: new Date() }),
     }),
   staleTime: 60_000,
+  refetchOnMount: 'always',
+  refetchOnWindowFocus: 'always',
   placeholderData: [],
   enabled: isAppInitialized,
 });
@@ -92,12 +86,12 @@ const { data: transactions, isFetching: isTxFetching } = useQuery({
 // Fetched in parallel with transactions; only active when the toggle is on.
 const { data: subscriptions, isFetching: isScheduledFetching } = useSubscriptionsList({
   filter: { isActive: true },
-  enabled: computed(() => isAppInitialized.value && includeScheduled.value && isCurrentPeriod.value),
+  enabled: computed(() => isAppInitialized.value && includeScheduled.value),
 });
 
 // Subscriptions whose current period is overdue or due within the next UPCOMING_DAYS_WINDOW days.
 const scheduledItems = computed<SubscriptionListItem[]>(() => {
-  if (!includeScheduled.value || !isCurrentPeriod.value || !subscriptions.value) return [];
+  if (!includeScheduled.value || !subscriptions.value) return [];
   const today = new Date();
   return subscriptions.value.filter((sub) => {
     const period = sub.currentPeriod;

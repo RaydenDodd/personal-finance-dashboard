@@ -12,30 +12,17 @@ import {
 const widgetConfig = (config?: Record<string, unknown>) => ({ widgetId: 'latest-records', colSpan: 1, config });
 
 describe('latestRecordsDateBounds', () => {
-  const now = new Date('2026-12-01T20:00:00.000Z');
-  it('includes late November interest in the latest records on December 1', () => {
-    expect(latestRecordsDateBounds({
-      now,
-      selectedPeriod: { from: new Date('2026-12-01T05:00:00Z'), to: new Date('2027-01-01T04:59:59Z') },
-    })).toEqual({ to: now.toISOString() });
-  });
-  it('keeps an explicitly selected past month scoped', () => {
-    const from = new Date('2026-11-01T04:00:00Z');
-    const to = new Date('2026-12-01T04:59:59Z');
-    expect(latestRecordsDateBounds({ now, selectedPeriod: { from, to } })).toEqual({
-      from: from.toISOString(), to: to.toISOString(),
-    });
-  });
-  it('caps the unfiltered feed at now', () => {
+  it('requests all recent transactions through now, without a month or date-range lower bound', () => {
+    const now = new Date('2026-12-01T20:00:00.000Z');
     expect(latestRecordsDateBounds({ now })).toEqual({ to: now.toISOString() });
   });
 });
 
 describe('readLatestRecordsExclusions', () => {
-  it('hides out-of-wallet and keeps transfers when nothing is stored', () => {
+  it('includes all transaction natures when nothing is stored', () => {
     expect(readLatestRecordsExclusions({ widgetConfig: widgetConfig() })).toEqual({
       excludeTransfers: false,
-      excludeOutOfWallet: true,
+      excludeOutOfWallet: false,
       excludeBalanceAdjustments: false,
     });
   });
@@ -43,7 +30,7 @@ describe('readLatestRecordsExclusions', () => {
   it('falls back to defaults without an injected widget config', () => {
     expect(readLatestRecordsExclusions({ widgetConfig: null })).toEqual({
       excludeTransfers: false,
-      excludeOutOfWallet: true,
+      excludeOutOfWallet: false,
       excludeBalanceAdjustments: false,
     });
   });
@@ -73,6 +60,11 @@ describe('readLatestRecordsIncludeScheduled', () => {
 });
 
 describe('buildLatestRecordsTransferNatures', () => {
+  it('does not narrow the ledger by transfer nature with default settings', () => {
+    const exclusions = readLatestRecordsExclusions({ widgetConfig: widgetConfig() });
+    expect(buildLatestRecordsTransferNatures(exclusions)).toBeUndefined();
+  });
+
   it('returns undefined when nothing is excluded', () => {
     expect(
       buildLatestRecordsTransferNatures({
