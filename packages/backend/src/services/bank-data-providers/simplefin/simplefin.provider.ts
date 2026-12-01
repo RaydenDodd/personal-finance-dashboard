@@ -17,6 +17,7 @@ import { runPendingLinkAbsorb } from '@services/accounts/absorb-link-residual';
 import { lockLinkedBankAccount } from '@services/accounts/lock-account-row';
 import { BaseBankDataProvider, ProviderAccount, ProviderMetadata } from '@services/bank-data-providers';
 import { withTransaction } from '@services/common/with-transaction';
+import { getUserSettings } from '@services/user-settings/get-user-settings';
 
 import { SyncStatus, setAccountSyncStatus, setAccountsSyncStatus } from '../sync/sync-status-tracker';
 import { PROVIDER_TO_ACCOUNT_TYPE } from '../types';
@@ -336,11 +337,18 @@ export class SimplefinProvider extends BaseBankDataProvider {
       }),
     );
     const from = new Date(Math.min(...plans.map((plan) => plan.createFromDate.getTime())));
+    const { importPendingBankTransactions } = await getUserSettings({ userId });
     let failedAccounts = 0;
 
     let byExternalId: Map<string, AccountTransactionsBucket>;
     try {
-      byExternalId = await this.fetchAllAccountsTransactions({ connectionId, apiClient, from, to });
+      byExternalId = await this.fetchAllAccountsTransactions({
+        connectionId,
+        apiClient,
+        from,
+        to,
+        includePending: importPendingBankTransactions === true,
+      });
     } catch (error) {
       // Fetch-level failure (auth/rate-limit/outage): no account got data, so
       // fail them all with the same message and rethrow for the caller's logger.
@@ -566,8 +574,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
 
   /**
    * Fetch posted transactions for one account across [from, to], paging in
-   * windows under the SimpleFIN 90-day limit. Pending transactions (posted=0)
-   * are dropped — they can change or vanish before settling. Also returns the
+   * windows under the SimpleFIN 90-day limit. Pending rows follow the user setting for importing pending transactions. Also returns the
    * account's current balance from the response (no extra request).
    * Each window goes through {@link getAccountsTracked}, so auth-failure
    * tracking and error surfacing are consistent across every window.
@@ -578,12 +585,14 @@ export class SimplefinProvider extends BaseBankDataProvider {
     accountExternalId,
     from,
     to,
+    includePending,
   }: {
     connectionId: string;
     apiClient: SimplefinApiClient;
     accountExternalId: string;
     from: Date;
     to: Date;
+    includePending: boolean;
   }): Promise<{ transactions: SimplefinTransaction[]; balance: string | null }> {
     const windows = splitIntoWindows(from, to);
     const byId = new Map<string, SimplefinTransaction>();
@@ -610,7 +619,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
       balance = account.balance ?? balance;
 
       for (const tx of account.transactions ?? []) {
-        if (tx.pending || !tx.posted) continue; // skip pending (posted === 0)
+        if (!includePending && (tx.pending || !tx.posted)) continue;
         byId.set(tx.id, tx);
       }
     }
@@ -625,18 +634,20 @@ export class SimplefinProvider extends BaseBankDataProvider {
    * response. Returns a map keyed by external account id. This collapses an
    * (accounts × windows) request fan-out down to just `windows` requests — the
    * point of the connection-level sync, given SimpleFIN's ~24 requests/day
-   * budget. Pending transactions (posted=0) are dropped.
+   * budget. Pending rows follow the user setting for importing pending transactions.
    */
   private async fetchAllAccountsTransactions({
     connectionId,
     apiClient,
     from,
     to,
+    includePending,
   }: {
     connectionId: string;
     apiClient: SimplefinApiClient;
     from: Date;
     to: Date;
+    includePending: boolean;
   }): Promise<Map<string, AccountTransactionsBucket>> {
     const windows = splitIntoWindows(from, to);
     // externalId -> (txId -> tx) so a transaction echoed across overlapping
@@ -658,7 +669,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
         if (!byAccount.has(account.id)) byAccount.set(account.id, new Map());
         const txById = byAccount.get(account.id)!;
         for (const tx of account.transactions ?? []) {
-          if (tx.pending || !tx.posted) continue; // skip pending (posted === 0)
+          if (!includePending && (tx.pending || !tx.posted)) continue;
           txById.set(tx.id, tx);
         }
         balances.set(account.id, account.balance ?? balances.get(account.id) ?? null);
@@ -699,12 +710,14 @@ export class SimplefinProvider extends BaseBankDataProvider {
     to: Date;
     matchPlanned?: boolean;
   }): Promise<{ createdIds: string[]; balance: string | null; fetchedCount: number }> {
+    const { importPendingBankTransactions } = await getUserSettings({ userId: connection.userId });
     const fetched = await this.fetchAccountTransactions({
       connectionId,
       apiClient,
       accountExternalId: account.externalId!,
       from,
       to,
+      includePending: importPendingBankTransactions === true,
     });
 
     const createdIds = await this.persistAccountTransactions({
@@ -746,22 +759,30 @@ export class SimplefinProvider extends BaseBankDataProvider {
       checkpoint: this.createBaseCurrencyLockCheckpoint({ userId: connection.userId }),
       rows: transactions
         .toSorted((a, b) => a.posted - b.posted)
-        .map((tx) => ({
-          originalId: tx.id,
-          time: new Date((tx.transacted_at || tx.posted) * 1000),
-          postedAt: new Date(tx.posted * 1000),
-          amount: tx.amount,
-          note: tx.description || tx.payee || tx.memo || '',
-          externalData: {
-            mcc: normalizeMerchantCategoryCode(tx.mcc ?? tx.extra?.mcc),
-            payee: tx.payee,
-            memo: tx.memo,
-            sfinAccountId: account.externalId,
-            posted: tx.posted,
-            transactedAt: tx.transacted_at,
-          },
-          rawMerchantName: tx.payee?.trim() || null,
-        })),
+        .map((tx) => {
+          const isPending = Boolean(tx.pending || tx.posted <= 0);
+          const note = tx.description || tx.payee || tx.memo || '';
+          const displayTime = tx.transacted_at || (tx.posted > 0 ? tx.posted : Math.floor(Date.now() / 1000));
+          return {
+            originalId: tx.id,
+            time: new Date(displayTime * 1000),
+            // Pending rows have no posting date; use their observed/purchase date for link-window checks.
+            ...(isPending ? {} : { postedAt: new Date(tx.posted * 1000) }),
+            amount: tx.amount,
+            note,
+            externalData: {
+              mcc: normalizeMerchantCategoryCode(tx.mcc ?? tx.extra?.mcc),
+              payee: tx.payee,
+              memo: tx.memo,
+              sfinAccountId: account.externalId,
+              posted: tx.posted,
+              transactedAt: tx.transacted_at,
+              settlementStatus: isPending ? 'PDNG' : 'BOOK',
+              syncNote: note,
+            },
+            rawMerchantName: tx.payee?.trim() || null,
+          };
+        }),
       matchPlanned,
       createFromDate,
     });

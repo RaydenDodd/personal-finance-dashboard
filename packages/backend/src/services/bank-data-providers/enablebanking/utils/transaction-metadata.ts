@@ -2,6 +2,11 @@ import { TRANSACTION_TYPES } from '@bt/shared/types';
 import { startOfDay } from 'date-fns';
 import { Op, Sequelize } from 'sequelize';
 
+import {
+  getSettlementStatus,
+  isPreBookingSettlementStatus,
+  wherePreBookingSettlementStatus,
+} from '../../utils/transaction-settlement';
 import { type EnableBankingTransaction, TransactionStatus } from '../types';
 import type { EditMergeSide } from './plan-edit-merge';
 
@@ -55,7 +60,7 @@ export function getRawTransactionStatus({
 }: {
   externalData: Record<string, unknown> | null | undefined;
 }): TransactionStatus | null {
-  return getRawTransaction({ externalData })?.status ?? null;
+  return getSettlementStatus({ externalData }) as TransactionStatus | null;
 }
 
 /**
@@ -106,14 +111,11 @@ export function getCounterpartyIban({ tx }: { tx: CounterpartyRow }): string | n
   return typeof iban === 'string' && iban.length > 0 ? iban : null;
 }
 
-/** Reserved money the ASPSP has not accounted yet. Both statuses turn into BOOK later. */
-const PRE_BOOKING_STATUSES = [TransactionStatus.PDNG, TransactionStatus.HOLD];
-
 /** The ASPSP abandoned a payment it had already reported. */
 const REVOKED_STATUSES = [TransactionStatus.CNCL, TransactionStatus.RJCT];
 
 export function isPreBookingStatus({ status }: { status: TransactionStatus | null }): boolean {
-  return status !== null && PRE_BOOKING_STATUSES.includes(status);
+  return isPreBookingSettlementStatus({ status });
 }
 
 export function isRevokedStatus({ status }: { status: TransactionStatus | null }): boolean {
@@ -127,9 +129,7 @@ export function isNonLedgerStatus({ status }: { status: TransactionStatus | null
 
 /** SQL twin of `isPreBookingStatus`, read off the stored raw payload. */
 export function wherePreBookingStatus() {
-  return Sequelize.where(Sequelize.literal(`"externalData"->'rawTransaction'->>'status'`), {
-    [Op.in]: PRE_BOOKING_STATUSES,
-  });
+  return wherePreBookingSettlementStatus();
 }
 
 export function setRawTransactionStatus({ status }: { status: TransactionStatus }) {
@@ -161,6 +161,8 @@ export function isBookedCanonical({ tx }: { tx: StoredRow }): boolean {
 
 /** The note the sync path derives from the stored raw payload, or null for non-synced rows. */
 export function syncGeneratedNote({ tx }: { tx: StoredRow }): string | null {
+  const normalizedNote = tx.externalData?.syncNote;
+  if (typeof normalizedNote === 'string') return normalizedNote;
   const rawTransaction = getRawTransaction({ externalData: tx.externalData });
   if (!rawTransaction) return null;
   return deriveNoteFromRaw({ rawTransaction });

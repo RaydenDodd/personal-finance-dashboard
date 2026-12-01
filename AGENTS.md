@@ -5,22 +5,22 @@ Read this file first. It supplies fork-specific operating context for Codex, Cha
 ## Workflow and authority
 
 - Repository: RaydenDodd/personal-finance-dashboard. Default working/release branch is dev; use it unless the owner requests another branch or protection requires one. Preserve unrelated work and avoid unnecessary branches/worktrees.
-- Do not commit or push automatically. The owner may explicitly ask an agent with GitHub write access to commit/push; that explicit instruction authorizes the requested change only. Never force-push, reset dirty work, rewrite history or push unrelated files.
+- Do not commit or push automatically. A direct owner request to deploy authorizes the narrowly scoped commit/push required for that deployment; it does not authorize unrelated changes. Never force-push, reset dirty work, rewrite history or push unrelated files.
 - Read current code and relevant documentation before making changes. Do not assume repository state equals deployed state. Verify exact commits, test output and live status separately.
-- Never deploy, change production data, adjust credentials, modify networking or run migrations on the live Pi without explicit authorization. If only asked for code, stop at code and tests. Clearly report anything untested or inaccessible.
+- Use the documented Pi deployment workflow when the owner requests a deployment. Changes to production data, credentials, networking or migrations still require explicit authorization. If only asked for code, stop at code and tests. Clearly report anything untested or inaccessible.
 - Preserve upstream AGPL licensing, notices and core behavior. Do not wholesale replace existing features to implement a fork extension.
 
 ## Development and deployment map
 
-| Area | Location |
-| --- | --- |
-| Vue UI, routes, widgets, API adapters | packages/frontend/src |
-| Express routes, controllers, services, Sequelize models, migrations | packages/backend/src |
-| Shared types, finance income engine and color registry | packages/shared/src |
-| MCP registration, scopes, tools | packages/backend/src/services/mcp |
-| Pi Compose, prebuilt scripts, local scheduled operations | docker-compose.pi.yml, deploy/ |
-| ADP Windows companion | scripts/adp-companion/ |
-| Architecture/verification guides | docs/ |
+| Area                                                                | Location                          |
+| ------------------------------------------------------------------- | --------------------------------- |
+| Vue UI, routes, widgets, API adapters                               | packages/frontend/src             |
+| Express routes, controllers, services, Sequelize models, migrations | packages/backend/src              |
+| Shared types, finance income engine and color registry              | packages/shared/src               |
+| MCP registration, scopes, tools                                     | packages/backend/src/services/mcp |
+| Pi Compose, prebuilt scripts, local scheduled operations            | docker-compose.pi.yml, deploy/    |
+| ADP Windows companion                                               | scripts/adp-companion/            |
+| Architecture/verification guides                                    | docs/                             |
 
 The Windows checkout is under the owner's Documents/GitHub/Projects directory. The Pi SSH alias is cardgames-pi and its checkout is ~/personal-finance-dashboard. Do not hardcode credentials or use the production database in tests. The Pi has limited resources and previously froze during large analytics reads; avoid full source builds, unbounded queries, simultaneous expensive jobs and speculative backfills.
 
@@ -54,14 +54,14 @@ Read [.claude/skills/add-mcp-tool/SKILL.md](.claude/skills/add-mcp-tool/SKILL.md
 
 ## Read the relevant guide first
 
-| Task | Documentation |
-| --- | --- |
-| Historical balances/principal/Sheets | [Personal finance](docs/PERSONAL-FINANCE.md), [Sheets sync](docs/GOOGLE-SHEETS-SYNC.md) |
-| Payroll/income/taxes/ADP | [Payroll](docs/PAYROLL-IMPLEMENTATION.md), [Tax rules](docs/INCOME-TAX-RULES.md), [ADP](docs/PAYROLL-ADP-EXPORT.md) |
-| Holdings, brokerage and returns | [Providers](docs/PORTFOLIO-PROVIDERS.md), [Broker imports](docs/BROKER-PORTFOLIO-IMPORTS.md), [Gains](docs/INVESTMENT-ACCOUNT-GAINS.md) |
+| Task                                     | Documentation                                                                                                                                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Historical balances/principal/Sheets     | [Personal finance](docs/PERSONAL-FINANCE.md), [Sheets sync](docs/GOOGLE-SHEETS-SYNC.md)                                                                                                                             |
+| Payroll/income/taxes/ADP                 | [Payroll](docs/PAYROLL-IMPLEMENTATION.md), [Tax rules](docs/INCOME-TAX-RULES.md), [ADP](docs/PAYROLL-ADP-EXPORT.md)                                                                                                 |
+| Holdings, brokerage and returns          | [Providers](docs/PORTFOLIO-PROVIDERS.md), [Broker imports](docs/BROKER-PORTFOLIO-IMPORTS.md), [Gains](docs/INVESTMENT-ACCOUNT-GAINS.md)                                                                             |
 | Investment analytics/history/market data | [Analytics](docs/INVESTMENT-ANALYTICS-ARCHITECTURE.md), [History](docs/INVESTMENT-HISTORY-ARCHITECTURE.md), [Market data](docs/INVESTMENT-MARKET-DATA.md), [Composition](docs/INVESTMENT-COMPOSITION-COMPLETION.md) |
-| Dashboard and palette | [Widgets](docs/INVESTMENT-WIDGETS.md), [Financial colors](docs/FINANCIAL-COLORS.md) |
-| Bank sync and reporting | [SimpleFIN](docs/SIMPLEFIN-SYNC.md), [Historical import](docs/HISTORICAL-TRANSACTION-IMPORT.md), [Categorization/reports](docs/LOCAL-CATEGORIZATION-REPORTS.md) |
-| Pi, MCP, database | [Deploy](docs/HOW-TO-DEPLOY.md), [Pi setup](deploy/README.md), [Database](docs/HOW-TO-VIEW-DATABASE.md) |
+| Dashboard and palette                    | [Widgets](docs/INVESTMENT-WIDGETS.md), [Financial colors](docs/FINANCIAL-COLORS.md)                                                                                                                                 |
+| Bank sync and reporting                  | [SimpleFIN](docs/SIMPLEFIN-SYNC.md), [Historical import](docs/HISTORICAL-TRANSACTION-IMPORT.md), [Categorization/reports](docs/LOCAL-CATEGORIZATION-REPORTS.md)                                                     |
+| Pi, MCP, database                        | [Deploy](docs/HOW-TO-DEPLOY.md), [Pi setup](deploy/README.md), [Database](docs/HOW-TO-VIEW-DATABASE.md)                                                                                                             |
 
 Update the appropriate documentation when changing architecture, operating steps or user-facing capabilities. Record verified results with dates/commit IDs; keep unverified assumptions clearly marked.

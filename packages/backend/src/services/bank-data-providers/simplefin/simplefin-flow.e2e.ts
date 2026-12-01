@@ -14,6 +14,7 @@ import { ERROR_CODES } from '@js/errors';
 import { logger } from '@js/utils/logger';
 import Accounts from '@models/accounts.model';
 import Balances from '@models/balances.model';
+import TransactionTags from '@models/transaction-tags.model';
 import Transactions from '@models/transactions.model';
 import { redisClient } from '@root/redis-client';
 import { buildLockKey } from '@services/currencies/base-currency-lock';
@@ -339,6 +340,70 @@ describe('SimpleFIN Data Provider E2E', () => {
 
       const transactions = await Transactions.findAll({ where: { accountId }, raw: true });
       expect(transactions.length).toBe(MOCK_AMOUNT - 1);
+    });
+
+    it('imports pending transactions when enabled and upgrades them in place on settlement', async () => {
+      await helpers.patchUserSettings({ patch: { importPendingBankTransactions: true }, raw: true });
+      const transactedAt = toEpochSeconds({ date: subDays(new Date(), 1) });
+      const pending: SimplefinTransaction = {
+        id: 'sf-pending-id',
+        posted: 0,
+        transacted_at: transactedAt,
+        amount: '-35.00',
+        description: 'Coffee Shop pending',
+        payee: 'Coffee Shop',
+        pending: true,
+      };
+      const { connectionId, accountId } = await connectAndImport([pending]);
+      const [pendingRow] = await helpers.getTransactions({ accountIds: [accountId], raw: true });
+      expect(pendingRow).toBeDefined();
+      expect((pendingRow as unknown as { isPending: boolean }).isPending).toBe(true);
+
+      const categories = (await helpers.getCategoriesList()) as { id: RecordId }[];
+      const selectedCategory = categories.find((category) => category.id !== pendingRow!.categoryId);
+      expect(selectedCategory).toBeDefined();
+      await helpers.updateTransaction({
+        id: pendingRow!.id,
+        payload: { categoryId: selectedCategory!.id },
+        raw: true,
+      });
+      const tag = await helpers.createTag({
+        payload: { name: `simplefin-${Date.now()}`, color: '#3b82f6' },
+        raw: true,
+      });
+      await helpers.addTransactionsToTag({ tagId: tag.id, transactionIds: [pendingRow!.id], raw: true });
+
+      const booked: SimplefinTransaction = {
+        ...pending,
+        id: 'sf-booked-id',
+        posted: toEpochSeconds({ date: new Date() }),
+        description: 'Coffee Shop',
+        pending: false,
+      };
+      global.mswMockServer.use(
+        getSimplefinAccountsMock({ response: getMockedSimplefinAccountSet({ account1Transactions: [booked] }) }),
+      );
+      await helpers.bankDataProviders.syncTransactionsForAccount({ connectionId, accountId, raw: true });
+
+      const rowsAfterSettlement = await Transactions.findAll({ where: { accountId }, raw: true });
+      expect(rowsAfterSettlement).toHaveLength(1);
+      expect(rowsAfterSettlement[0]!.id).toBe(pendingRow!.id);
+      expect(rowsAfterSettlement[0]!.originalId).toBe('sf-booked-id');
+      expect(rowsAfterSettlement[0]!.categoryId).toBe(selectedCategory!.id);
+      expect((rowsAfterSettlement[0]!.externalData as Record<string, unknown>).pendingHash).toBe('sf-pending-id');
+      expect(await TransactionTags.findOne({ where: { transactionId: pendingRow!.id, tagId: tag.id } })).not.toBeNull();
+      const [settledApiRow] = await helpers.getTransactions({ accountIds: [accountId], raw: true });
+      expect((settledApiRow as unknown as { isPending: boolean }).isPending).toBe(false);
+
+      // A bridge that continues echoing the pending copy must not downgrade or duplicate the booked row.
+      global.mswMockServer.use(
+        getSimplefinAccountsMock({ response: getMockedSimplefinAccountSet({ account1Transactions: [pending] }) }),
+      );
+      await helpers.bankDataProviders.syncTransactionsForAccount({ connectionId, accountId, raw: true });
+      const rowsAfterPendingEcho = await Transactions.findAll({ where: { accountId }, raw: true });
+      expect(rowsAfterPendingEcho).toHaveLength(1);
+      expect(rowsAfterPendingEcho[0]!.originalId).toBe('sf-booked-id');
+      expect((rowsAfterPendingEcho[0]!.externalData as Record<string, unknown>).settlementStatus).toBe('BOOK');
     });
 
     it('does not duplicate transactions on re-sync', async () => {

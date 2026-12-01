@@ -127,6 +127,14 @@ describe('getRawTransaction / getRawTransactionStatus', () => {
     expect(getRawTransactionStatus({ externalData: { rawTransaction } })).toBe(TransactionStatus.PDNG);
   });
 
+  it('reads normalized settlement status used by SimpleFIN without inventing a raw payload', () => {
+    expect(getRawTransaction({ externalData: { settlementStatus: TransactionStatus.PDNG } })).toBeNull();
+    expect(getRawTransactionStatus({ externalData: { settlementStatus: TransactionStatus.PDNG } })).toBe(
+      TransactionStatus.PDNG,
+    );
+    expect(isPreBookingRow({ tx: { externalData: { settlementStatus: TransactionStatus.PDNG } } })).toBe(true);
+  });
+
   it('returns null for rows that were not synced from Enable Banking', () => {
     expect(getRawTransaction({ externalData: {} })).toBeNull();
     expect(getRawTransaction({ externalData: null })).toBeNull();

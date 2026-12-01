@@ -24,7 +24,7 @@ The send timer is not persistent: it does not send an unexpected old report afte
 
 Install owner API credentials at `/etc/finance-operations/owner.json` and SMTP configuration at `/etc/finance-operations/email.json`, root-owned mode 0600, inside a mode-0700 directory. Use a dedicated Gmail app password or SMTP credentials, not the normal account password. Do not commit either file. The authorized recipient is `tiggerdodd3@gmail.com`. Changing that recipient requires an explicit configuration/code change.
 
-State, before-images, predictions and reports live in `/var/lib/finance-reports` with root-only access. `applied.json` excludes the classifier's own unchanged labels from future training. A changed category or later manual correction can become new evidence. Before-images are saved before writes and each update is re-read. A shared flock prevents nightly/report jobs from overlapping.
+State, before-images, predictions and reports live in `/var/lib/finance-reports` with root-only access. `applied.json` excludes the classifier's own unchanged labels from future training. A changed category or later manual correction can become new evidence. Before-images are saved before writes and each update is re-read. A shared flock prevents nightly/report jobs from overlapping; report preparation waits up to 15 minutes for the lock and then has a bounded 30-minute service timeout.
 
 Explicit corrections can be stored in `confirmed-merchants.json` under the state directory as an array of `{ "merchant": "merchant name", "category": "existing category name" }`. They affect production prediction only; the historical blind evaluation disables these current overrides. All categories must already exist; this system does not split, merge or invent categories.
 
