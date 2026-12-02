@@ -37,6 +37,11 @@ import {
 import getUserSettings from '@controllers/user-settings/get-settings';
 import { getOnboarding, updateOnboarding } from '@controllers/user-settings/onboarding';
 import patchUserSettings from '@controllers/user-settings/patch-settings';
+import {
+  confirmReportVerification,
+  reportVerificationStatus,
+  sendReportVerification,
+} from '@controllers/user-settings/report-verification';
 import updateUserSettings from '@controllers/user-settings/update-settings';
 import {
   deleteUser,
@@ -112,6 +117,11 @@ router.delete('/currency/rates', checkBaseCurrencyLock, removeUserCurrencyExchan
 router.get('/settings', getUserSettings);
 router.put('/settings', updateUserSettings);
 router.patch('/settings', requireFireSettingsAccess, patchUserSettings);
+
+// The controller derives the account from the authenticated session.
+router.get('/settings/report-verification', blockDemoUsers, reportVerificationStatus);
+router.post('/settings/report-verification/send', blockDemoUsers, sendReportVerification);
+router.post('/settings/report-verification/confirm', blockDemoUsers, confirmReportVerification);
 
 // Onboarding (Quick Start)
 router.get('/settings/onboarding', getOnboarding);

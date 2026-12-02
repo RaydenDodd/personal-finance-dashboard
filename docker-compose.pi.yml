@@ -26,7 +26,11 @@ services:
       DB_QUERY_LOGGING: 'false'
       INVESTMENT_WORKER_EXTERNAL: 'true'
       INVESTMENT_HTTP_PERF_LOG: 'true'
-    volumes: [attachments:/app/packages/backend/data/attachments]
+      FINANCE_REPORT_SOCKET: /run/finance-report-bridge/verification.sock
+    group_add: ['29317']
+    volumes:
+      - attachments:/app/packages/backend/data/attachments
+      - /var/lib/finance-report-bridge:/run/finance-report-bridge:ro
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -60,7 +64,13 @@ services:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
     healthcheck:
-      test: [CMD, node, -e, "if(Date.now()-require('fs').statSync('/tmp/investment-worker-heartbeat').mtimeMs>180000)process.exit(1)"]
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "if(Date.now()-require('fs').statSync('/tmp/investment-worker-heartbeat').mtimeMs>180000)process.exit(1)",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3

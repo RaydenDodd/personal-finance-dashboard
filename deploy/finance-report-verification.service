@@ -1,0 +1,17 @@
+[Unit]
+Description=Private MoneyMatter report-recipient verification bridge
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 /home/rayden/personal-finance-dashboard/deploy/local-finance/report_verification_bridge.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

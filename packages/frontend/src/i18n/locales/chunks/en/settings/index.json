@@ -35,6 +35,28 @@
         "description": "Leave blank to use your account email: {email}",
         "placeholder": "you@example.com"
       },
+      "verification": {
+        "label": "Report email verification",
+        "description": "Verify the inbox that will receive your financial reports. This does not change your MoneyMatter login.",
+        "verified": "Verified",
+        "unverified": "Verify this address before reports can be sent.",
+        "saveAddress": "Save address",
+        "saveFirst": "Save the new report address before verifying it.",
+        "loading": "Checking verification status…",
+        "send": "Send verification email",
+        "resend": "Resend verification email",
+        "code": "Eight-digit verification code",
+        "confirm": "Verify email",
+        "retry": "Retry status check",
+        "sent": "Check the destination inbox for your eight-digit code. It expires in 10 minutes.",
+        "confirmed": "Email verified. Your reports can now be delivered to this address.",
+        "rateLimited": "Please wait {seconds} seconds before requesting another code.",
+        "invalidCode": "Incorrect code. Check your inbox and try again.",
+        "expired": "This code expired or has no attempts remaining. Request a new code.",
+        "sendFailed": "The local email service could not send the code. Try again later.",
+        "notEnabled": "Enable Tuesday reports before verifying the destination.",
+        "unavailable": "The local verification service is unavailable. Check the Pi service or try again."
+      },
       "saved": "Your preference was saved.",
       "error": "We couldn’t save this preference. Try again."
     }

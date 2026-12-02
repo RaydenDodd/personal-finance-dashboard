@@ -98,7 +98,7 @@ class LocalClassifierTests(unittest.TestCase):
     def test_prepare_all_keeps_each_users_transaction_rows_separate(self):
         users=[{'userId':101,'email':'first@example.test'},{'userId':202,'email':'second@example.test'}]
         class FakeApi:
-            def __init__(self,email):
+            def __init__(self,email,report_user_id=None):
                 self.email=email
                 self.user_id=next(user['userId'] for user in users if user['email']==email)
             def __enter__(self):return self

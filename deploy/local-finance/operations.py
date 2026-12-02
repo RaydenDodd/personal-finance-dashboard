@@ -86,10 +86,10 @@ class Api:
         raise RuntimeError('Unexpected transaction count; pagination incomplete')
 
 class ScopedApi(Api):
-    def __init__(self, email):
-        super().__init__(); self.email=email; self.session=None
+    def __init__(self, email, report_user_id=None):
+        super().__init__(); self.email=email; self.session=None; self.report_user_id=report_user_id
     def __enter__(self):
-        self.user_id,self.session,cookie=create_session(self.email)
+        self.user_id,self.session,cookie=create_session(self.email, report_user_id=self.report_user_id)
         self.opener.addheaders=[('Cookie',cookie)]
         session=self.request('/auth/get-session')
         if self.email.lower() not in json.dumps(session).lower():
@@ -265,7 +265,7 @@ def prepare_all(refresh_banks=True):
     for user in report_users():
         user_id=int(user['userId'])
         try:
-            with ScopedApi(user['email']) as api:
+            with ScopedApi(user['email'], report_user_id=user_id) as api:
                 if int(api.user_id) != user_id:
                     raise RuntimeError('Scoped session user does not match the report recipient')
                 with user_scope(user_id):
@@ -323,6 +323,29 @@ def deliver(text,subject,key,html=None,recipient=None,recipient_verified=False):
         # Retain pending marker rather than risk duplicate delivery.
         raise RuntimeError('SMTP delivery failed or outcome uncertain; inspect credentials and send state') from None
     return {'smtpAccepted':True}
+
+def send_test_report(user_id):
+    """Send a read-only preview to one approved report destination; separate delivery markers."""
+    import uuid
+    from report_visuals import render_report
+    user=next((u for u in report_users() if int(u['userId'])==user_id), None)
+    if not user:raise RuntimeError('Report account or destination is not approved')
+    with ScopedApi(user['email'], report_user_id=user_id) as api:
+        if int(api.user_id)!=user_id:raise RuntimeError('Report account identity mismatch')
+        rows=api.transactions();categories=api.request('/categories')
+        names={c['id']:c['name'] for c in categories}
+        start,end=previous_week(dt.datetime.now(ZONE).date())
+        report={'week':summarize(rows,start,end,names),
+                'weekend':summarize(rows,end-dt.timedelta(days=3),end,names),
+                'sync':{'complete':False,'warning':'Test report using currently available data; no fresh bank sync.'},
+                'categoryStyles':{c['name']:{'color':c.get('color'),'icon':c.get('icon')} for c in categories}}
+    current=next((u for u in report_users() if int(u['userId'])==user_id),None)
+    if not current or current['email']!=user['email'] or current['recipient']!=user['recipient']:
+        raise RuntimeError('Report approval or destination changed')
+    with user_scope(user_id):
+        return deliver(report_text(report),'TEST - MoneyMatter weekly report','test-'+uuid.uuid4().hex,
+                       html=render_report(report),recipient=user['recipient'],recipient_verified=True)
+
 
 def send():
     now=dt.datetime.now(ZONE)
@@ -384,10 +407,14 @@ def evaluate(api,start,end):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('mode',choices=['classify','prepare','preview','send','evaluate','test-email'])
+    parser.add_argument('mode',choices=['classify','prepare','preview','send','evaluate','test-email','test-report'])
     parser.add_argument('--start',default='2026-11-09');parser.add_argument('--end',default='2026-11-16')
+    parser.add_argument('--user-id',type=int)
     args=parser.parse_args()
-    if args.mode=='send':result=send()
+    if args.mode=='test-report':
+        if args.user_id is None:parser.error('test-report requires --user-id')
+        result=send_test_report(args.user_id)
+    elif args.mode=='send':result=send()
     elif args.mode=='test-email':result=deliver('MoneyMatter report delivery is configured. Weekly and Friday–Sunday spending reports will be sent Tuesdays at 9 AM Eastern. Classification runs locally on the Pi; no cloud AI service is used.','MoneyMatter reporting — delivery check','setup-2026-11-18')
     elif args.mode=='classify':result=classify_all()
     elif args.mode in ('prepare','preview'):result=prepare_all(refresh_banks=args.mode=='prepare')
