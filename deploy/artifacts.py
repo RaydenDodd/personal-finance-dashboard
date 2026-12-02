@@ -44,7 +44,7 @@ def payload(directory):
 @lru_cache(maxsize=4)
 def build_context(root, component="frontend"):
     # Local build inputs absent from Git. Only their digest is persisted (never secrets).
-    values = {k: v for k, v in os.environ.items() if (component == "frontend" and k.startswith(("VITE_", "SENTRY_"))) or k == "NODE_ENV"}
+    values = {k: v for k, v in os.environ.items() if (component == "frontend" and k.startswith(("VITE_", "SENTRY_"))) or k in ("NODE_ENV", "NODE_OPTIONS", "TZ", "CI")}
     env_root = "" if component == "frontend" else "packages/backend/"
     names = [env_root + name for name in [".env", ".env.local", ".env.production", ".env.production.local"]]
     for name in [*names, "node_modules/.package-lock.json"]:

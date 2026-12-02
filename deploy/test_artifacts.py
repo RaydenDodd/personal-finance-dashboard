@@ -156,6 +156,15 @@ class ArtifactTests(unittest.TestCase):
             a.check_inputs(self.root, "frontend")
         a.check_inputs(self.root, "backend")
 
+    def test_concise_output_preserves_errors_and_progress(self):
+        spec = importlib.util.spec_from_file_location("concise", Path(__file__).with_name("concise-output.py"))
+        output = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(output)
+        for line in ["STEP: Backing up database", "PASS: healthy", "ERROR build failed", "Total deployment elapsed: 5s"]:
+            self.assertTrue(output.significant(line), line)
+        for line in ["+ docker inspect secret-free-command", "ordinary verbose compiler output", "+ echo 'failed'"]:
+            self.assertFalse(output.significant(line), line)
+
     def test_uncommitted_checkout_line_endings_do_not_affect_git_fingerprint(self):
         fp = a.fingerprint(self.root, "frontend")
         self.write("packages/frontend/src/a.ts", "initial\r\n")

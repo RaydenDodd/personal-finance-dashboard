@@ -32,7 +32,7 @@ try {
             }
             while (@($jobs | Where-Object State -in @('Running','NotStarted')).Count) {
                 $jobs | Receive-Job -ErrorAction Stop
-                $jobs | Where-Object State -in @('Running','NotStarted') | Wait-Job -Any -Timeout 1 | Out-Null
+                $jobs | Where-Object State -in @('Running','NotStarted') | Wait-Job -Any -Timeout 5 | Out-Null
             }
             $jobs | Receive-Job -ErrorAction Stop
             if (@($jobs | Where-Object State -ne Completed).Count) { throw 'Component build failed.' }

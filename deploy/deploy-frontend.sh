@@ -5,18 +5,19 @@ set -euo pipefail
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 umask 077
 mkdir -p private/deploy-logs
-log="private/deploy-logs/deploy-frontend-$(date -u +%Y%m%dT%H%M%SZ)-$.log"
+log="private/deploy-logs/deploy-frontend-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
 # Outer process owns the pipeline and preserves both command and logging failures.
 if [ "${1:-}" != "--logged" ]; then
   set +e
-  bash "deploy/deploy-frontend.sh" --logged 2>&1 | tee "$log"
+  bash "deploy/deploy-frontend.sh" --logged 2>&1 | tee "$log" | python3 deploy/concise-output.py
   statuses=("${PIPESTATUS[@]}")
-  if [ "${statuses[0]}" -eq 0 ] && [ "${statuses[1]}" -eq 0 ]; then
+  if [ "${statuses[0]}" -eq 0 ] && [ "${statuses[1]}" -eq 0 ] && [ "${statuses[2]}" -eq 0 ]; then
     printf '\033[32mPASS: frontend deployed and healthy.\033[0m\n' | tee -a "$log"
     printf 'Log: %s\n' "$log"
     exit 0
   fi
   printf '\033[31mFAIL: frontend deployment did not complete successfully. DO NOT PROCEED.\033[0m\n' | tee -a "$log"
+  tail -n 20 "$log"
   printf 'Log: %s\n' "$log"
   exit 1
 fi
@@ -30,6 +31,7 @@ git diff --quiet && git diff --cached --quiet || {
   exit 1
 }
 previous_head=$(git rev-parse HEAD)
+echo 'STEP: Checking release source and artifact'
 git fetch origin dev
 git merge --ff-only origin/dev
 commit=$(git rev-parse HEAD)
@@ -57,7 +59,9 @@ if [ "$installed" = "$fingerprint" ]; then
   exit 0
 fi
 docker tag "$previous" "$image:previous"
+echo 'STEP: Building replacement image from verified artifact'
 time sh deploy/build-prebuilt-frontend.sh "$artifact"
+echo 'STEP: Restarting affected service and checking health'
 if ! time compose up -d --no-deps --no-build --wait --wait-timeout 300 "$service"; then
   echo "Deployment failed. Previous image retained as $image:previous." >&2
   echo 'Inspect logs before rollback; an image rollback cannot reverse database migrations.' >&2

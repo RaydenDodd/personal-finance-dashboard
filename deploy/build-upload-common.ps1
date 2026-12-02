@@ -2,6 +2,7 @@
 function Invoke-PrebuiltUpload {
     param([Parameter(Mandatory)][ValidateSet('frontend','backend')][string]$Component, [string]$SshHost = 'raspberrypi5', [switch]$NoUpload, [switch]$Test, [switch]$FullTests, [switch]$TraceCommands, [string]$TestPattern, [string]$TestBase)
     $ErrorActionPreference = 'Stop'
+    . (Join-Path $PSScriptRoot 'test-selection.ps1')
     $root = Split-Path -Parent $PSScriptRoot
     Push-Location -LiteralPath $root
     $transcriptStarted = $false
@@ -10,23 +11,69 @@ function Invoke-PrebuiltUpload {
     try {
         $logDir = Join-Path $root 'private/deploy-logs'
         New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-        $log = Join-Path $logDir ("build-$Component-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID + '.log')
+        $log = Join-Path $logDir ("build-$Component-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8) + '.log')
         Start-Transcript -Path $log | Out-Null
         $transcriptStarted = $true
         Write-Host "Build log: $log"
         if ($TraceCommands) { Set-PSDebug -Trace 1 }
+        $script:commandNumber = 0
         function Invoke-Checked {
-            param([string]$Command, [string[]]$Arguments)
-            Write-Host ("> " + $Command + " " + ($Arguments -join ' ')) -ForegroundColor Cyan
+            param([string]$Command, [string[]]$Arguments, [switch]$CacheValidation)
+            $script:commandNumber++
+            $commandLog = "$log.command-$($script:commandNumber).log"
+            $label = $Command + ' ' + ($Arguments -join ' ')
+            $displayLabel = if ($label.Length -gt 180) { $label.Substring(0,180) + ' ...' } else { $label }
+            [IO.File]::WriteAllText("$commandLog.command.txt", $label)
+            $cacheFile = $null
+            if ($CacheValidation) {
+                $inputText = @($plan.fingerprint,$plan.buildContext,$Command) + $Arguments
+                $hasher = [Security.Cryptography.SHA256]::Create()
+                try { $key = ([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes(($inputText | ConvertTo-Json -Compress))))).Replace('-','').ToLowerInvariant() }
+                finally { $hasher.Dispose() }
+                $cacheFile = Join-Path $root "private/validated-checks/$Component-$key.json"
+                if (Test-Path -LiteralPath $cacheFile) {
+                    try { $cached = Get-Content -LiteralPath $cacheFile -Raw | ConvertFrom-Json } catch { $cached = $null }
+                    if ($cached -and $cached.key -eq $key -and $cached.status -eq 'passed') {
+                        Write-Host "CACHED PASS: $displayLabel" -ForegroundColor Green
+                        foreach ($line in $cached.summary) { Write-Host $line }
+                        return
+                    }
+                }
+            }
+            Get-Command $Command -ErrorAction Stop | Out-Null
+            Write-Host "Running: $displayLabel" -ForegroundColor Cyan
             $commandTimer = [Diagnostics.Stopwatch]::StartNew()
-            if ($Command -eq 'python' -and $Arguments[0] -eq 'deploy/artifacts.py') {
-                $result = & $Command @Arguments
-                if ($LASTEXITCODE -eq 0) { Write-Host "Artifact $($Arguments[1]): verified" }
-                else { Write-Host $result }
-            } else { & $Command @Arguments }
-            $exitCode = $LASTEXITCODE
-            Write-Host ("Elapsed: {0:N1}s ({1})" -f $commandTimer.Elapsed.TotalSeconds, $Command) -ForegroundColor DarkCyan
-            if ($exitCode -ne 0) { throw "$Command failed (exit $exitCode)." }
+            $priorPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue' # Native stderr belongs in the log; exit code remains mandatory.
+                & $Command @Arguments *> $commandLog
+                $exitCode = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $priorPreference }
+            $lines = @(Get-Content -LiteralPath $commandLog)
+            $summary = @($lines | Where-Object { $_ -match 'Test Suites:|Tests:\s|Test Files\s|Tests\s+\d|Duration\s' } | Select-Object -Last 6)
+            foreach ($line in $summary) { Write-Host $line }
+            Write-Host ("{0}: {1} ({2:N1}s); log: {3}" -f $(if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }),$Command,$commandTimer.Elapsed.TotalSeconds,$commandLog)
+            if ($exitCode -ne 0) {
+                $lines | Select-Object -Last 20 | ForEach-Object { Write-Host $_ -ForegroundColor Red }
+                throw "$Command failed (exit $exitCode). Full output: $commandLog"
+            }
+            if ($cacheFile) {
+                $checkedHead = & git rev-parse HEAD
+                $checkedChanges = & git status --porcelain --untracked-files=no
+                if ($LASTEXITCODE -ne 0 -or $checkedHead -ne $commit -or $checkedChanges) { throw 'Source changed during validation; result was not cached.' }
+                New-Item -ItemType Directory -Path (Split-Path -Parent $cacheFile) -Force | Out-Null
+                @{ key = $key; status = 'passed'; sourceCommit = $commit; log = $commandLog; summary = $summary } | ConvertTo-Json | Set-Content -LiteralPath $cacheFile
+            }
+        }
+        function Use-ValidatedArtifact {
+            Invoke-Checked python @('deploy/artifacts.py','verify',$Component,$plan.reuse,'--local')
+            Write-Host "Reusing verified $Component artifact from $($plan.builtCommit)" -ForegroundColor Green
+            if ([IO.Path]::GetFullPath($plan.reuse) -ne [IO.Path]::GetFullPath($artifact)) {
+                if (Test-Path -LiteralPath $artifact) { throw "Invalid existing artifact: $artifact. Move it aside before retrying." }
+                Copy-Item -LiteralPath $plan.reuse -Destination $artifact -Recurse
+            }
+            [IO.File]::WriteAllText((Join-Path $artifact 'source-commit.txt'), $commit, [Text.UTF8Encoding]::new($false))
+            Invoke-Checked python @('deploy/artifacts.py','seal',$Component,$artifact,'--built-commit',$plan.builtCommit,'--validation',$plan.validation)
         }
         $changes = & git status --porcelain --untracked-files=no
         if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Commit or stash tracked changes before building.' }
@@ -49,98 +96,81 @@ function Invoke-PrebuiltUpload {
         $name = "$Component-$commit"
         $artifact = Join-Path $root "private/$name"
         if ($reuse) {
-            Write-Host "Reusing verified $Component artifact from $($plan.builtCommit)" -ForegroundColor Green
-            if ([IO.Path]::GetFullPath($plan.reuse) -ne [IO.Path]::GetFullPath($artifact)) {
-                if (Test-Path -LiteralPath $artifact) { throw "Invalid existing artifact: $artifact. Move it aside before retrying." }
-                Copy-Item -LiteralPath $plan.reuse -Destination $artifact -Recurse
-            }
-            [IO.File]::WriteAllText((Join-Path $artifact 'source-commit.txt'), $commit, [Text.UTF8Encoding]::new($false))
-            Invoke-Checked python @('deploy/artifacts.py','seal',$Component,$artifact,'--built-commit',$plan.builtCommit,'--validation',$plan.validation)
+            Use-ValidatedArtifact
             $testMode = 'reused validated artifact'
             $testFiles = @()
         } else {
             if (-not (Test-Path -LiteralPath 'node_modules')) { throw 'Run npm ci at the repository root first.' }
             if ($FullTests -and ($Test -or $TestPattern -or $TestBase)) { throw 'Use -FullTests alone, or choose a focused test selection.' }
             if ($TestPattern -and $TestBase) { throw 'Use either -TestPattern or -TestBase, not both.' }
-            $runTests = $true # Focused dependency-aware tests are the default.
-            # Focused mode follows source dependencies since the last validated component.
-            # Establish a full unit baseline when no previous test marker exists.
             $testState = Join-Path $root "private/last-tested-$Component.txt"
             $testContext = Join-Path $root "private/last-tested-$Component-context.txt"
-            if (-not (Test-Path -LiteralPath $testContext) -or (Get-Content -LiteralPath $testContext -Raw).Trim() -ne $plan.buildContext) { $FullTests = -not [bool]$TestPattern }
-            $testMode = 'focused related tests'
-            $testFiles = @()
-            if ($runTests -and -not $FullTests -and -not $TestPattern) {
-                $testMode = 'focused related tests'
-                $baseRef = $TestBase
-                if (-not $baseRef -and (Test-Path -LiteralPath $testState)) {
-                    $baseRef = (Get-Content -LiteralPath $testState -Raw).Trim()
-                }
-                if (-not $baseRef) { $baseRef = 'HEAD^'; $FullTests = $true; $testMode = 'first build: full unit baseline' }
-                & git merge-base --is-ancestor $baseRef $commit
-                if ($LASTEXITCODE -ne 0) { throw "Test base '$baseRef' is not an ancestor of HEAD. Supply -TestBase with a valid earlier commit or use -FullTests." }
-                $changed = @( & git diff --name-only --diff-filter=ACMRD "$baseRef" "$commit" )
-                if ($LASTEXITCODE -ne 0) { throw 'Could not determine changed tests.' }
-                $changed = @($changed | Where-Object { $_ -like "packages/$Component/*" -or $_ -like 'packages/shared/*' -or $_ -in @('package.json','package-lock.json','tsconfig.json') })
-                if (@($changed | Where-Object { $_ -notmatch '/src/' -and $_ -notmatch '\.md$' }).Count -gt 0) { $FullTests = $true; $testMode = 'dependency/configuration change: full unit suite' }
-                $testFiles = @($changed | Where-Object { $_ -match '\.[cm]?[jt]sx?$|\.vue$' } | ForEach-Object { $_ -replace "^packages/$Component/", '' -replace '^packages/shared/', '../shared/' })
-                if (($testFiles -join ' ').Length -gt 5000) { $FullTests = $true; $testMode = 'large dependency selection: full unit suite' }
-                Write-Host "Test comparison: $baseRef -> $commit; changed source/test files: $($testFiles.Count)"
-            } elseif ($FullTests) { $testMode = 'full unit suite' }
-            elseif ($TestPattern) { $testMode = "explicit pattern: $TestPattern" }
-            Write-Host "Test mode: $testMode" -ForegroundColor Cyan
+            $baseline = $null
+            if (Test-Path -LiteralPath $testState) { $baseline = ([string](Get-Content -LiteralPath $testState -Raw)).Trim() }
+            # Missing/mismatched context markers are not evidence of a configuration change.
+            # Re-test a focused previous-commit range if context changed at the same commit.
+            if (-not $TestBase -and $baseline -eq $commit -and ((-not (Test-Path -LiteralPath $testContext)) -or ([string](Get-Content -LiteralPath $testContext -Raw)).Trim() -ne $plan.buildContext)) { $baseline = $null }
+            $selection = Get-ComponentTestSelection -Component $Component -Commit $commit -Baseline $baseline -TestBase $TestBase -TestPattern $TestPattern -FullTests:$FullTests
+            $runFullSuite = $selection.Mode -eq 'full'
+            $testMode = $selection.Reason
+            $testFiles = @($selection.Files)
+            $selection | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$log.selection.json"
+            $reasonPreview = if ($testMode.Length -gt 180) { $testMode.Substring(0,180) + ' ...' } else { $testMode }
+            Write-Host "Test mode: $($selection.Mode): $reasonPreview; base: $($selection.Base); affected files: $($testFiles.Count)" -ForegroundColor Cyan
             if ($Component -eq 'backend') {
                 # Vite transpiles TypeScript without checking it; preserve this gate in every mode.
-                Invoke-Checked npm.cmd @('run','typecheck','-w','packages/backend','--','--incremental','--tsBuildInfoFile','../../private/backend.tsbuildinfo')
-                if ($FullTests) { Invoke-Checked npm.cmd @('run','test:lint-rules','-w','packages/backend') }
+                Invoke-Checked -CacheValidation npm.cmd @('run','typecheck','-w','packages/backend','--','--incremental','--tsBuildInfoFile','../../private/backend.tsbuildinfo')
+                if ($runFullSuite) { Invoke-Checked -CacheValidation npm.cmd @('run','test:lint-rules','-w','packages/backend') }
                 $argsForTests = @('run','test:unit','-w','packages/backend','--','--testMatch','**/*.unit.ts','--passWithNoTests=false','--runInBand')
-                if ($FullTests) { Invoke-Checked npm.cmd $argsForTests }
-                elseif ($TestPattern) { Invoke-Checked npm.cmd ($argsForTests + @("--testPathPattern=$TestPattern")) }
+                if ($runFullSuite) { Invoke-Checked -CacheValidation npm.cmd $argsForTests }
+                elseif ($TestPattern) { Invoke-Checked -CacheValidation npm.cmd ($argsForTests + @("--testPathPattern=$TestPattern")) }
                 elseif ($testFiles.Count -gt 0) {
                     # npm.cmd runs through cmd.exe on Windows. Regex alternation pipes
                     # can be interpreted as shell operators instead of Jest arguments.
                     # Exact workspace-relative paths also avoid basename collisions.
-                    Invoke-Checked npm.cmd ($argsForTests + @('--findRelatedTests') + $testFiles)
-                } elseif ($runTests) { Write-Host 'No changed testable sources; backend typecheck still ran.' -ForegroundColor Yellow }
-                else { Write-Host 'Fast mode: unit and lint-rule tests skipped.' -ForegroundColor Yellow }
+                    foreach ($chunk in (Split-RelatedTestFiles -Files $testFiles)) { Invoke-Checked -CacheValidation npm.cmd ($argsForTests + @('--findRelatedTests') + $chunk.Files) }
+                } else { Write-Host 'No changed testable sources; backend typecheck passed or was reused.' -ForegroundColor Yellow }
             } else {
                 $argsForTests = @('run','test:unit','-w','packages/frontend','--','--run')
-                if ($FullTests) { Invoke-Checked npm.cmd $argsForTests }
-                elseif ($TestPattern) { Invoke-Checked npm.cmd ($argsForTests + @($TestPattern)) }
-                elseif ($testFiles.Count -gt 0) { Invoke-Checked npm.cmd (@('run','test:unit','-w','packages/frontend','--','related','--run') + $testFiles) }
-                elseif ($runTests) { Write-Host 'No changed testable sources; production build includes Vue type checking.' -ForegroundColor Yellow }
-                else { Write-Host 'Fast mode: unit tests skipped; production build includes Vue type checking.' -ForegroundColor Yellow }
+                if ($runFullSuite) { Invoke-Checked -CacheValidation npm.cmd $argsForTests }
+                elseif ($TestPattern) { Invoke-Checked -CacheValidation npm.cmd ($argsForTests + @($TestPattern)) }
+                elseif ($testFiles.Count -gt 0) { foreach ($chunk in (Split-RelatedTestFiles -Files $testFiles)) { Invoke-Checked -CacheValidation npm.cmd (@('run','test:unit','-w','packages/frontend','--','related','--run') + $chunk.Files) } }
+                else { Write-Host 'No changed testable sources; production build includes Vue type checking.' -ForegroundColor Yellow }
             }
-            Invoke-Checked npm.cmd @('run','build','-w',"packages/$Component")
-            $after = & git status --porcelain --untracked-files=no
-            if ($LASTEXITCODE -ne 0 -or $after) { throw 'Tracked files changed during build; review before packaging.' }
-            $afterCommit = & git rev-parse HEAD
-            if ($LASTEXITCODE -ne 0 -or $afterCommit -ne $commit) { throw 'HEAD changed during build.' }
-            $packageTimer = [Diagnostics.Stopwatch]::StartNew()
-            $name = "$Component-$commit"
-            $artifact = Join-Path $root "private/$name"
-            if ([IO.Path]::GetFullPath($artifact) -ne [IO.Path]::GetFullPath((Join-Path $root "private/$Component-$commit"))) { throw 'Unsafe artifact path.' }
-            if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact -Recurse -Force }
-            $dist = Join-Path $artifact "$Component-dist"
-            New-Item -ItemType Directory -Path $dist -Force | Out-Null
-            $required = if ($Component -eq 'backend') { @('app.js', 'investment-worker.js') } else { @('index.html') }
-            foreach ($file in $required) {
-                if (-not (Test-Path -LiteralPath "packages/$Component/dist/$file" -PathType Leaf)) { throw "Build output missing $file." }
-            }
-            Copy-Item "packages/$Component/dist/*" $dist -Recurse -Force
-            if ($Component -eq 'backend') {
-                $migrations = Join-Path $artifact 'migrations'
-                New-Item -ItemType Directory -Path $migrations -Force | Out-Null
-                Copy-Item 'packages/backend/src/migrations/*' $migrations -Recurse -Force
-                Copy-Item 'package-lock.json' (Join-Path $artifact 'package-lock.json') -Force
+            if ($plan.reuse) {
+                Use-ValidatedArtifact
             } else {
-                Copy-Item 'packages/frontend/nginx.conf' (Join-Path $artifact 'nginx.conf') -Force
-                $entry = Get-Content 'self-hosting/frontend/docker-entrypoint.sh' -Raw
-                [IO.File]::WriteAllText((Join-Path $artifact 'docker-entrypoint.sh'), $entry.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+                Invoke-Checked npm.cmd @('run','build','-w',"packages/$Component")
+                $after = & git status --porcelain --untracked-files=no
+                if ($LASTEXITCODE -ne 0 -or $after) { throw 'Tracked files changed during build; review before packaging.' }
+                $afterCommit = & git rev-parse HEAD
+                if ($LASTEXITCODE -ne 0 -or $afterCommit -ne $commit) { throw 'HEAD changed during build.' }
+                $packageTimer = [Diagnostics.Stopwatch]::StartNew()
+                $name = "$Component-$commit"
+                $artifact = Join-Path $root "private/$name"
+                if ([IO.Path]::GetFullPath($artifact) -ne [IO.Path]::GetFullPath((Join-Path $root "private/$Component-$commit"))) { throw 'Unsafe artifact path.' }
+                if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact -Recurse -Force }
+                $dist = Join-Path $artifact "$Component-dist"
+                New-Item -ItemType Directory -Path $dist -Force | Out-Null
+                $required = if ($Component -eq 'backend') { @('app.js', 'investment-worker.js') } else { @('index.html') }
+                foreach ($file in $required) {
+                    if (-not (Test-Path -LiteralPath "packages/$Component/dist/$file" -PathType Leaf)) { throw "Build output missing $file." }
+                }
+                Copy-Item "packages/$Component/dist/*" $dist -Recurse -Force
+                if ($Component -eq 'backend') {
+                    $migrations = Join-Path $artifact 'migrations'
+                    New-Item -ItemType Directory -Path $migrations -Force | Out-Null
+                    Copy-Item 'packages/backend/src/migrations/*' $migrations -Recurse -Force
+                    Copy-Item 'package-lock.json' (Join-Path $artifact 'package-lock.json') -Force
+                } else {
+                    Copy-Item 'packages/frontend/nginx.conf' (Join-Path $artifact 'nginx.conf') -Force
+                    $entry = Get-Content 'self-hosting/frontend/docker-entrypoint.sh' -Raw
+                    [IO.File]::WriteAllText((Join-Path $artifact 'docker-entrypoint.sh'), $entry.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+                }
+                [IO.File]::WriteAllText((Join-Path $artifact 'source-commit.txt'), $commit, [Text.UTF8Encoding]::new($false))
+                Write-Host ("Packaging elapsed: {0:N1}s" -f $packageTimer.Elapsed.TotalSeconds)
+                Invoke-Checked python @('deploy/artifacts.py','seal',$Component,$artifact,'--validation',$(if ($runFullSuite) { 'full' } else { 'focused' }))
             }
-            [IO.File]::WriteAllText((Join-Path $artifact 'source-commit.txt'), $commit, [Text.UTF8Encoding]::new($false))
-            Write-Host ("Packaging elapsed: {0:N1}s" -f $packageTimer.Elapsed.TotalSeconds)
-            Invoke-Checked python @('deploy/artifacts.py','seal',$Component,$artifact,'--validation',$(if ($FullTests) { 'full' } else { 'focused' }))
             if (-not $TestPattern) {
                 [IO.File]::WriteAllText($testState, $commit, [Text.UTF8Encoding]::new($false))
                 [IO.File]::WriteAllText($testContext, $plan.buildContext, [Text.UTF8Encoding]::new($false))

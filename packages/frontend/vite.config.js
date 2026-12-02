@@ -128,6 +128,7 @@ export default async ({ mode }) => {
       globals: true,
       include: ['src/**/?(*.)+(spec|test).[jt]s?(x)'],
       environment: 'jsdom',
+      setupFiles: ['./tests/browser-storage-setup.ts'],
       watch: false,
     },
     css: {
