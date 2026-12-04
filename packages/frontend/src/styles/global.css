@@ -808,6 +808,7 @@ select:focus-visible,
   [data-chart-period-controls] button {
     min-height: 44px;
     min-width: 44px;
+    touch-action: manipulation;
   }
   [data-chart-controls] button:has(> svg:only-child) {
     min-width: 32px;

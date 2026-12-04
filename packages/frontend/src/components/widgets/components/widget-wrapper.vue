@@ -9,13 +9,25 @@
       <slot name="header">
         <div
           class="grid grid-cols-[minmax(0,1fr)_max-content] items-center justify-between gap-1"
-          :class="compactHeader ? 'max-sm:grid-cols-[minmax(0,1fr)_auto_auto]' : ''"
+          :class="[
+            compactHeader ? 'max-sm:grid-cols-[minmax(0,1fr)_auto_auto]' : '',
+            mobileStackHeader ? 'max-sm:flex max-sm:flex-col max-sm:items-stretch max-sm:gap-2' : '',
+          ]"
         >
           <div
             class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-            :class="compactHeader ? 'max-sm:contents' : ''"
+            :class="[compactHeader ? 'max-sm:contents' : '', mobileStackHeader ? 'max-sm:w-full max-sm:flex-none' : '']"
           >
-            <h3 class="min-w-0 font-semibold tracking-tight max-sm:truncate">
+            <h3
+              class="min-w-0 font-semibold tracking-tight"
+              :class="
+                mobileStackHeader
+                  ? 'max-sm:break-words max-sm:whitespace-normal'
+                  : compactHeader
+                    ? 'max-sm:truncate'
+                    : ''
+              "
+            >
               <slot name="title" />
             </h3>
             <div ref="headerControls" class="flex min-w-0 flex-wrap items-center gap-1" data-widget-header-controls />
@@ -24,6 +36,7 @@
 
           <div
             class="relative z-10 flex shrink-0 items-center gap-1"
+            :class="mobileStackHeader ? 'max-sm:w-full max-sm:min-w-0 max-sm:flex-wrap max-sm:justify-end' : ''"
             :data-chart-controls="compactHeader ? '' : undefined"
           >
             <slot name="action" />
@@ -61,11 +74,13 @@ withDefaults(
   defineProps<{
     higher?: boolean;
     compactHeader?: boolean;
+    mobileStackHeader?: boolean;
     contentClass?: string;
     isFetching?: boolean;
   }>(),
   {
     isFetching: false,
+    mobileStackHeader: false,
   },
 );
 

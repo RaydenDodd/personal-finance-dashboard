@@ -222,13 +222,14 @@ const page = computed(() => pageByKind[kind.value] ?? 'overview');
 
 let queuedSettings: Record<string, unknown> | null = null;
 let closeAfterSave = false;
-const saveSettings = async (patch: Record<string, unknown>, close = false) => {
+const saveSettings = async (patch: Record<string, unknown>, close = false, saveDashboardPreset = false) => {
   if (!persist) return;
   if (dashboardRange.value) {
     patch = Object.fromEntries(
-      Object.entries(patch).filter(
-        ([key]) => !['dashboardPeriod', 'dateRange', 'from', 'through', 'colorBy', 'performerPeriod'].includes(key),
-      ),
+      Object.entries(patch).filter(([key]) => {
+        if (['dateRange', 'from', 'through', 'colorBy', 'performerPeriod'].includes(key)) return false;
+        return key !== 'dashboardPeriod' || saveDashboardPreset;
+      }),
     );
     if (!Object.keys(patch).length) return;
   }
@@ -269,7 +270,11 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
 </script>
 
 <template>
-  <WidgetWrapper :is-fetching="isFetching || isPending" :data-investment-widget="kind">
+  <WidgetWrapper
+    :is-fetching="isFetching || isPending"
+    :mobile-stack-header="hasDashboardPresets"
+    :data-investment-widget="kind"
+  >
     <template #title
       >{{ definition?.name ?? 'Investment analytics'
       }}<span
@@ -310,7 +315,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
           class="px-2 text-xs"
           :variant="dashboardPreset === period ? 'secondary' : 'ghost'"
           :aria-pressed="dashboardPreset === period"
-          @click="saveSettings({ dashboardPeriod: period })"
+          @click="saveSettings({ dashboardPeriod: period }, false, true)"
           >{{ period }}</Button
         >
       </div>

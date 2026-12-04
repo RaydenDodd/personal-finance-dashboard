@@ -349,6 +349,39 @@ it('shows signed Dashboard period returns and persists the header chart mode', a
   wrapper.unmount();
 });
 
+it('persists the 1D dashboard period from its header button', async () => {
+  const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
+  const widget = ref<DashboardWidgetConfig>({
+    widgetId: 'investment-performance',
+    instanceId: 'performance-period',
+    colSpan: 2,
+    config: { dashboardPeriod: '1M' },
+  });
+  const persist = vi.fn(async ({ config }) => {
+    widget.value.config = { ...widget.value.config, ...config };
+  });
+  const wrapper = mount(InvestmentWidget, {
+    global: {
+      provide: {
+        'dashboard-widget-config': widget,
+        'dashboard-save-widget-config': persist,
+        'dashboard-period': period,
+      },
+      stubs: { 'router-link': { template: '<a><slot/></a>' } },
+    },
+  });
+
+  const periodControls = wrapper.get('[aria-label="Investment period"]');
+  await periodControls.findAll('button')[0]!.trigger('click');
+
+  expect(persist).toHaveBeenCalledWith({
+    widgetId: 'performance-period',
+    config: { dashboardPeriod: '1D' },
+  });
+  expect(periodControls.findAll('button')[0]!.attributes('aria-pressed')).toBe('true');
+  wrapper.unmount();
+});
+
 it.each(['today', 'month'])('ignores legacy %s overrides and follows both Dashboard range boundaries', async (dashboardPeriod) => {
   const period = ref({ from: new Date(2025, 8, 1), to: new Date(2025, 8, 30) });
   const persist = vi.fn();
