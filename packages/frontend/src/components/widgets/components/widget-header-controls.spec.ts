@@ -17,13 +17,14 @@ it('keeps controls beside the title instead of consuming chart-body rows', async
   w.unmount();
 });
 
-it('stacks investment titles and actions on narrow screens without truncating the title', () => {
+it('keeps investment title and navigation actions in the top row with chart controls underneath', () => {
   const title = 'Investment performance across the selected dashboard period';
   const w = mount(Wrapper, {
     props: { mobileStackHeader: true },
     slots: {
       title,
-      action: () => h('div', { 'aria-label': 'Investment period' }, h('button', {}, '1D')),
+      action: () => h('button', { 'aria-label': 'Open Investments page' }, '↗'),
+      'header-bottom': () => h('div', { 'aria-label': 'Investment period' }, h('button', {}, '1D')),
     },
   });
 
@@ -31,7 +32,9 @@ it('stacks investment titles and actions on narrow screens without truncating th
   expect(heading.text()).toBe(title);
   expect(heading.classes()).toContain('max-sm:whitespace-normal');
   expect(heading.classes()).toContain('max-sm:break-words');
-  expect(heading.element.parentElement?.parentElement?.className).toContain('max-sm:flex-col');
-  expect(w.get('[aria-label="Investment period"]').element.parentElement?.className).toContain('max-sm:w-full');
+  expect(
+    w.get('[aria-label="Open Investments page"]').element.parentElement?.parentElement?.contains(heading.element),
+  ).toBe(true);
+  expect(w.get('[aria-label="Investment period"]').element.parentElement?.className).toContain('mt-2');
   w.unmount();
 });

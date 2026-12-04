@@ -1,4 +1,5 @@
 import { getFinanceDashboard } from '@services/personal-finance';
+import { isFinanceOwner } from '@services/personal-finance/is-finance-owner';
 import { z } from 'zod';
 
 import { defineTool } from '../define-tool';
@@ -21,8 +22,7 @@ export const getPersonalNetWorthTool = defineTool({
     granularity: z.enum(['monthly', 'daily']).optional(),
   },
   run: async ({ userId, args }) => {
-    if (userId !== Number(process.env.FINANCE_OWNER_USER_ID || '1'))
-      throw new Error('Personal Net Worth is available only to the owner.');
+    if (!isFinanceOwner(userId)) throw new Error('Personal Net Worth is available only to the owner.');
     return { data: await getFinanceDashboard(userId, args) };
   },
 });

@@ -95,7 +95,7 @@ interface RailNavItem {
 
 const navItems = computed<RailNavItem[]>(() => [
   { routeName: ROUTES_NAMES.home, icon: LayoutDashboardIcon, label: t('navigation.dashboard') },
-  ...(useUserStore().user?.id === 1
+  ...(useUserStore().user?.canAccessPersonalFinance === true
     ? [{ routeName: ROUTES_NAMES.personalFinance, icon: WalletIcon, label: t('navigation.personalNetWorth') }]
     : []),
   {

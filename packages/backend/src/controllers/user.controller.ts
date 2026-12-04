@@ -12,6 +12,7 @@ import { isAdminUsername } from '@middlewares/admin-only';
 import { invalidateAppUserCache } from '@middlewares/better-auth';
 import { resolveEntitlements } from '@services/entitlements/resolve-entitlements.service';
 import { startFeatureTrial as startFeatureTrialService } from '@services/entitlements/start-feature-trial.service';
+import { isFinanceOwner } from '@services/personal-finance/is-finance-owner';
 import { getEmailForUser } from '@services/sharing/find-user-by-email.service';
 import * as userExchangeRates from '@services/user-exchange-rate';
 import * as userService from '@services/user.service';
@@ -36,6 +37,7 @@ export const getUser = createController(z.object({}), async ({ user }) => {
     data: {
       ...userData,
       email,
+      canAccessPersonalFinance: isFinanceOwner(user.id),
       entitlements,
       isAdmin: isAdminUsername({ username: user.username }),
     } satisfies UserInfoResponse,

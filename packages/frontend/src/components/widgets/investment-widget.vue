@@ -300,6 +300,21 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       ></template
     >
     <template #action>
+      <Button as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
+        ><router-link :to="`/finances/investments/${page}`"
+          ><ArrowUpRightIcon class="text-muted-foreground size-4" /></router-link
+      ></Button>
+      <InvestmentWidgetSettings
+        v-model:open="settingsOpen"
+        :kind="kind"
+        :settings="settings"
+        :portfolios="portfolios ?? []"
+        :saving="saving"
+        :save-error="saveError"
+        @save="saveSettings($event, true)"
+      />
+    </template>
+    <template #header-bottom>
       <div
         v-if="hasDashboardPresets"
         class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
@@ -339,19 +354,6 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
           >{{ mode.label }}</Button
         >
       </div>
-      <Button as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
-        ><router-link :to="`/finances/investments/${page}`"
-          ><ArrowUpRightIcon class="text-muted-foreground size-4" /></router-link
-      ></Button>
-      <InvestmentWidgetSettings
-        v-model:open="settingsOpen"
-        :kind="kind"
-        :settings="settings"
-        :portfolios="portfolios ?? []"
-        :saving="saving"
-        :save-error="saveError"
-        @save="saveSettings($event, true)"
-      />
     </template>
     <div v-if="inlinePerformanceHeader" class="mb-2 flex min-w-0 items-center gap-x-3">
       <PerformanceSummary

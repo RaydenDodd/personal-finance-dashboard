@@ -45,7 +45,7 @@ vi.mock('./investment-widget-settings.vue', () => ({
   },
 }));
 vi.mock('./components/widget-wrapper.vue', () => ({
-  default: { template: '<div><slot name="title" /><slot name="action" /><slot /></div>' },
+  default: { template: '<div><slot name="title" /><slot name="action" /><slot name="header-bottom" /><slot /></div>' },
 }));
 vi.mock('./components/loading-state.vue', () => ({
   default: { template: '<div data-testid="loading">Loading</div>' },
@@ -340,7 +340,8 @@ it('shows signed Dashboard period returns and persists the header chart mode', a
   expect(wrapper.find('[aria-label="Widget period"]').exists()).toBe(false);
   const modes = wrapper.get('[aria-label="Portfolio performance chart mode"]');
   expect(modes.findAll('button').map((button) => button.text())).toEqual(['$', '+/-', '%']);
-  expect(modes.element.nextElementSibling).toBe(wrapper.get('[aria-label="Open Investments page"]').element);
+  expect(wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(true);
+  expect(wrapper.find('[data-testid="settings"]').exists()).toBe(true);
   expect(wrapper.findComponent({ name: 'AnalyticsPanel' }).props('inlinePerformanceHeader')).toBe(true);
   await modes.get('[aria-label="Dollar gain / loss"]').trigger('click');
   expect(persist).toHaveBeenCalledWith({ widgetId: 'performance-header', config: { unit: 'gains', series: undefined } });

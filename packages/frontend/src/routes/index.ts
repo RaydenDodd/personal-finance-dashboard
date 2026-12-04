@@ -77,7 +77,8 @@ const routes: RouteRecordRaw[] = [
       {
         path: '/personal-finance',
         name: ROUTES_NAMES.personalFinance,
-        beforeEnter: () => (useUserStore().user?.id === 1 ? true : { name: ROUTES_NAMES.home }),
+        beforeEnter: () =>
+          useUserStore().user?.canAccessPersonalFinance === true ? true : { name: ROUTES_NAMES.home },
         component: () => import('@/pages/personal-finance/index.vue'),
         meta: { i18nChunks: ['pages/dashboard'] },
       },

@@ -64,7 +64,7 @@ export interface UserModel {
 }
 
 /** `GET /user` payload. Email comes from better-auth's ba_user, not the Users table. */
-export type UserInfoResponse = UserModel & { email: string | null };
+export type UserInfoResponse = UserModel & { email: string | null; canAccessPersonalFinance?: boolean };
 
 /** One entry of `GET /user/sessions`: a login session of the signed-in user, as better-auth stores it. */
 export interface AuthSessionInfo {

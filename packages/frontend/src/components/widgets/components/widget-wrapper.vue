@@ -7,16 +7,13 @@
   >
     <CardHeader :class="isDashboard ? 'sm:py-3' : ''">
       <slot name="header">
-        <div
-          class="grid grid-cols-[minmax(0,1fr)_max-content] items-center justify-between gap-1"
-          :class="[
-            compactHeader ? 'max-sm:grid-cols-[minmax(0,1fr)_auto_auto]' : '',
-            mobileStackHeader ? 'max-sm:flex max-sm:flex-col max-sm:items-stretch max-sm:gap-2' : '',
-          ]"
-        >
+        <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
           <div
             class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-            :class="[compactHeader ? 'max-sm:contents' : '', mobileStackHeader ? 'max-sm:w-full max-sm:flex-none' : '']"
+            :class="[
+              compactHeader ? 'max-sm:contents' : '',
+              mobileStackHeader ? 'max-sm:w-full max-sm:flex-none max-sm:items-start' : '',
+            ]"
           >
             <h3
               class="min-w-0 font-semibold tracking-tight"
@@ -36,11 +33,14 @@
 
           <div
             class="relative z-10 flex shrink-0 items-center gap-1"
-            :class="mobileStackHeader ? 'max-sm:w-full max-sm:min-w-0 max-sm:flex-wrap max-sm:justify-end' : ''"
+            :class="mobileStackHeader ? 'max-sm:justify-end' : ''"
             :data-chart-controls="compactHeader ? '' : undefined"
           >
             <slot name="action" />
           </div>
+        </div>
+        <div v-if="$slots['header-bottom']" class="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+          <slot name="header-bottom" />
         </div>
       </slot>
     </CardHeader>

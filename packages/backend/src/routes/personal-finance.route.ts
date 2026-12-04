@@ -3,6 +3,7 @@ import { authenticateSession } from '@middlewares/better-auth';
 import { checkBaseCurrencyLock } from '@middlewares/check-base-currency-lock';
 import * as finance from '@services/personal-finance';
 import { configureBankHistory, getBankAccountHistory } from '@services/personal-finance/bank-history';
+import { isFinanceOwner } from '@services/personal-finance/is-finance-owner';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -15,14 +16,11 @@ router.use(authenticateSession);
 // Income is available to every user; the owner's Sheet/manual net-worth workspace is not.
 router.use('/income', incomeRouter);
 router.use((req, res, next) => {
-  const ownerId = Number(process.env.FINANCE_OWNER_USER_ID || '1');
-  if (req.user?.id !== ownerId)
-    return res
-      .status(403)
-      .json({
-        status: 'error',
-        response: { message: 'Personal Net Worth and Google Sheets are available only to the owner.' },
-      });
+  if (!req.user || !isFinanceOwner(req.user.id))
+    return res.status(403).json({
+      status: 'error',
+      response: { message: 'Personal Net Worth and Google Sheets are available only to the owner.' },
+    });
   next();
 });
 router.use('/sheets-sync', personalFinanceSheetsRoutes);
