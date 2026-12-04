@@ -5,7 +5,7 @@
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="isDashboard ? 'sm:py-3' : ''">
+    <CardHeader :class="[isDashboard ? 'sm:py-3' : '', $slots['header-bottom'] ? 'space-y-0' : '']">
       <slot name="header">
         <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
           <div
@@ -39,7 +39,7 @@
             <slot name="action" />
           </div>
         </div>
-        <div v-if="$slots['header-bottom']" class="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+        <div v-if="$slots['header-bottom']" class="mt-1 flex min-w-0 flex-wrap items-center gap-2">
           <slot name="header-bottom" />
         </div>
       </slot>
