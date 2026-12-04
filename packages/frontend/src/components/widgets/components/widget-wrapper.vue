@@ -15,14 +15,17 @@
             class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
             :class="compactHeader ? 'max-sm:contents' : ''"
           >
-            <h3 class="min-w-0 font-semibold tracking-tight" :class="compactHeader ? 'max-sm:truncate' : ''">
+            <h3 class="min-w-0 font-semibold tracking-tight max-sm:truncate">
               <slot name="title" />
             </h3>
             <div ref="headerControls" class="flex min-w-0 flex-wrap items-center gap-1" data-widget-header-controls />
             <Loader2Icon v-if="isFetching" class="text-muted-foreground size-4 shrink-0 animate-spin" />
           </div>
 
-          <div class="flex items-center gap-1" :data-chart-controls="compactHeader ? '' : undefined">
+          <div
+            class="relative z-10 flex shrink-0 items-center gap-1"
+            :data-chart-controls="compactHeader ? '' : undefined"
+          >
             <slot name="action" />
           </div>
         </div>

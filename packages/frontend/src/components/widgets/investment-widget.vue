@@ -301,6 +301,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false) => {
         role="group"
         aria-label="Investment period"
         data-chart-controls
+        data-chart-period-controls
       >
         <Button
           v-for="period in ['1D', '1M']"
