@@ -5,30 +5,35 @@
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="[isDashboard ? 'sm:py-3' : '', $slots['header-bottom'] ? 'space-y-0' : '']">
+    <CardHeader :class="isDashboard ? 'sm:py-3' : ''">
       <slot name="header">
         <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
-          <div
-            class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-            :class="[
-              compactHeader ? 'max-sm:contents' : '',
-              mobileStackHeader ? 'max-sm:w-full max-sm:flex-none max-sm:items-start' : '',
-            ]"
-          >
-            <h3
-              class="min-w-0 font-semibold tracking-tight"
-              :class="
-                mobileStackHeader
-                  ? 'max-sm:break-words max-sm:whitespace-normal'
-                  : compactHeader
-                    ? 'max-sm:truncate'
-                    : ''
-              "
+          <div class="min-w-0">
+            <div
+              class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+              :class="[
+                compactHeader ? 'max-sm:contents' : '',
+                mobileStackHeader ? 'max-sm:w-full max-sm:flex-none max-sm:items-start' : '',
+              ]"
             >
-              <slot name="title" />
-            </h3>
-            <div ref="headerControls" class="flex min-w-0 flex-wrap items-center gap-1" data-widget-header-controls />
-            <Loader2Icon v-if="isFetching" class="text-muted-foreground size-4 shrink-0 animate-spin" />
+              <h3
+                class="min-w-0 font-semibold tracking-tight"
+                :class="
+                  mobileStackHeader
+                    ? 'max-sm:break-words max-sm:whitespace-normal'
+                    : compactHeader
+                      ? 'max-sm:truncate'
+                      : ''
+                "
+              >
+                <slot name="title" />
+              </h3>
+              <div ref="headerControls" class="flex min-w-0 flex-wrap items-center gap-1" data-widget-header-controls />
+              <Loader2Icon v-if="isFetching" class="text-muted-foreground size-4 shrink-0 animate-spin" />
+            </div>
+            <div v-if="$slots['header-bottom']" class="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+              <slot name="header-bottom" />
+            </div>
           </div>
 
           <div
@@ -38,9 +43,6 @@
           >
             <slot name="action" />
           </div>
-        </div>
-        <div v-if="$slots['header-bottom']" class="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-          <slot name="header-bottom" />
         </div>
       </slot>
     </CardHeader>

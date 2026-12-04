@@ -35,6 +35,8 @@ it('keeps investment title and navigation actions in the top row with chart cont
   expect(
     w.get('[aria-label="Open Investments page"]').element.parentElement?.parentElement?.contains(heading.element),
   ).toBe(true);
-  expect(w.get('[aria-label="Investment period"]').element.parentElement?.className).toContain('mt-1');
+  const controls = w.get('[aria-label="Investment period"]');
+  expect(heading.element.parentElement?.parentElement?.contains(controls.element)).toBe(true);
+  expect(controls.element.parentElement?.className).toContain('mt-1');
   w.unmount();
 });
