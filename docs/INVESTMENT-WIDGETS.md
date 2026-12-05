@@ -6,6 +6,8 @@ Adapters use the shared `AnalyticsPanel` and either `useInvestmentAnalytics` or 
 
 Date-aware widgets on the Investments pages and their security history dialogs share the Cash Flow calendar. Quick Select includes 1D, 1W, 1M, 3M, 6M, YTD, 1Y, 2Y, 5Y and MAX. Investment-page widgets also place 1D, 1W, 1M, YTD and MAX beside the gear, and the shortcuts update the same range as the calendar. The open-page link remains available on the Dashboard. Existing widget settings and investment query hooks continue to handle persistence and caching.
 
+Portfolio Performance on the Investments page shows the selected period's signed gain and return below the title. The same `$`, `+/-` and `%` controls as the Dashboard switch between account value, dollar gain or loss, and percentage return. The widget gear contains the transaction marker toggle.
+
 Every type supports multiple instances identified by the existing `instanceId`,
 with separate portfolio selections, saved date ranges and chart settings. The
 existing editor handles adding, removing, moving, resizing and layout persistence.

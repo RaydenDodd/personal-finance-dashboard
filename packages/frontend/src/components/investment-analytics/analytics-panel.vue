@@ -977,7 +977,7 @@ const health = computed(() =>
       />
       <InvestmentDateRange v-model="range" :earliest="earliest" :compact="compact" widget>
         <template #actions
-          ><Popover v-if="['performance', 'portfolio-comparison'].includes(kind)"
+          ><Popover v-if="kind === 'portfolio-comparison' || (kind === 'performance' && !inlinePerformanceHeader)"
             ><PopoverTrigger as-child
               ><Button size="icon" variant="ghost" class="size-7" aria-label="Investment chart settings"
                 ><SettingsIcon class="size-3.5" /></Button></PopoverTrigger

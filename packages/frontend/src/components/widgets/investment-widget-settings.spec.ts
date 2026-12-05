@@ -9,7 +9,7 @@ const stubs = {
   PopoverContent: { template: '<div><slot /></div>' },
   Button: { template: '<button><slot /></button>' },
 };
-const create = (kind: 'allocation' | 'benchmark' | 'heatmap' = 'allocation', settings = {}) =>
+const create = (kind: 'allocation' | 'benchmark' | 'heatmap' | 'performance' = 'allocation', settings = {}) =>
   mount(InvestmentWidgetSettings, {
     props: {
       open: true,
@@ -24,6 +24,14 @@ const create = (kind: 'allocation' | 'benchmark' | 'heatmap' = 'allocation', set
   });
 
 describe('investment widget settings controls', () => {
+  it('saves performance transaction markers and leaves chart mode to the header', async () => {
+    const wrapper = create('performance', { unit: 'gains', showEvents: false });
+    expect(wrapper.find('select[aria-label="Investment display unit"]').exists()).toBe(false);
+    await wrapper.get('[role="checkbox"]').trigger('click');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ unit: 'gains', showEvents: true });
+    wrapper.unmount();
+  });
   it('saves portfolios without repeating the allocation selector from the header', async () => {
     const original = { portfolioIds: ['a'], allocationMode: 'sector' };
     const wrapper = create('allocation', original);

@@ -45,7 +45,7 @@ const effectiveDashboardRange = computed(() =>
     ? dashboardInvestmentRange(dashboardRange.value, dashboardPreset.value, payrollToday())
     : dashboardRange.value,
 );
-const inlinePerformanceHeader = computed(() => Boolean(dashboardRange.value) && kind.value === 'performance');
+const inlinePerformanceHeader = computed(() => kind.value === 'performance');
 const chartModes = [
   { value: 'dollars', label: '$', title: 'Account value' },
   { value: 'gains', label: '+/-', title: 'Dollar gain / loss' },
@@ -324,6 +324,12 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       />
     </template>
     <template #header-bottom>
+      <PerformanceSummary
+        v-if="inlinePerformanceHeader && fullPage"
+        :summary="summary"
+        :currency="data?.currencyCode ?? 'USD'"
+        :loading="isFetching || isPending"
+      />
       <div
         v-if="hasDashboardPresets"
         class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
@@ -364,7 +370,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
         >
       </div>
     </template>
-    <div v-if="inlinePerformanceHeader" class="mb-2 flex min-w-0 items-center gap-x-3">
+    <div v-if="inlinePerformanceHeader && !fullPage" class="mb-2 flex min-w-0 items-center gap-x-3">
       <PerformanceSummary
         :summary="summary"
         :currency="data?.currencyCode ?? 'USD'"

@@ -500,6 +500,9 @@ it('shows signed gains and returns for a selected value-chart period and does no
   const summary = wrapper.get('[data-testid="investment-performance-summary"]');
   expect(summary.text()).toContain('+$50.00');
   expect(summary.text()).toContain('+5.00%');
+  await wrapper.setProps({ inlinePerformanceHeader: true });
+  expect(wrapper.find('[data-testid="investment-performance-summary"]').exists()).toBe(false);
+  await wrapper.setProps({ inlinePerformanceHeader: false });
   await wrapper.setProps({ settings: { dateRange: '1M', from: '2026-11-01', through: '2026-11-20', unit: 'dollars' } });
   expect(wrapper.find('[data-testid="investment-performance-summary"]').exists()).toBe(false);
 });

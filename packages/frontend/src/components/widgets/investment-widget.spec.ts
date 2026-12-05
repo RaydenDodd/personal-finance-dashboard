@@ -49,7 +49,10 @@ vi.mock('./investment-widget-settings.vue', () => ({
   },
 }));
 vi.mock('./components/widget-wrapper.vue', () => ({
-  default: { template: '<div><slot name="title" /><slot name="action" /><slot name="header-bottom" /><slot /></div>' },
+  default: {
+    template:
+      '<div><slot name="title" /><slot name="action" /><div data-testid="widget-header-bottom"><slot name="header-bottom" /></div><slot /></div>',
+  },
 }));
 vi.mock('./components/loading-state.vue', () => ({
   default: { template: '<div data-testid="loading">Loading</div>' },
@@ -341,7 +344,10 @@ it('keeps benchmark and custom range requests out of unrelated Dashboard tile ki
   second.unmount();
 });
 
-it('shows signed Dashboard period returns and persists the header chart mode', async () => {
+it.each([
+  { page: 'Dashboard', fullPage: false },
+  { page: 'Investments', fullPage: true },
+])('shows signed period returns and persists the header chart mode on $page', async ({ fullPage }) => {
   const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
   analytics.value = {
     currencyCode: 'USD',
@@ -357,7 +363,10 @@ it('shows signed Dashboard period returns and persists the header chart mode', a
     widgetId: 'investment-performance',
     instanceId: 'performance-header',
     colSpan: 2,
-    config: { unit: 'dollars' },
+    config: {
+      unit: 'dollars',
+      ...(fullPage && { dateRange: 'custom', from: '2026-10-01', through: '2026-10-31' }),
+    },
   });
   const persist = vi.fn(async ({ config }) => {
     widget.value.config = { ...widget.value.config, ...config };
@@ -367,7 +376,8 @@ it('shows signed Dashboard period returns and persists the header chart mode', a
       provide: {
         'dashboard-widget-config': widget,
         'dashboard-save-widget-config': persist,
-        'dashboard-period': period,
+        'investment-full-page': fullPage,
+        ...(!fullPage && { 'dashboard-period': period }),
       },
       stubs: { 'router-link': { template: '<a><slot/></a>' } },
     },
@@ -378,7 +388,10 @@ it('shows signed Dashboard period returns and persists the header chart mode', a
   expect(wrapper.find('[aria-label="Widget period"]').exists()).toBe(false);
   const modes = wrapper.get('[aria-label="Portfolio performance chart mode"]');
   expect(modes.findAll('button').map((button) => button.text())).toEqual(['$', '+/-', '%']);
-  expect(wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(true);
+  expect(wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(!fullPage);
+  expect(
+    wrapper.get('[data-testid="widget-header-bottom"]').find('[data-testid="investment-performance-summary"]').exists(),
+  ).toBe(fullPage);
   expect(wrapper.find('[data-testid="settings"]').exists()).toBe(true);
   expect(wrapper.findComponent({ name: 'AnalyticsPanel' }).props('inlinePerformanceHeader')).toBe(true);
   await modes.get('[aria-label="Dollar gain / loss"]').trigger('click');

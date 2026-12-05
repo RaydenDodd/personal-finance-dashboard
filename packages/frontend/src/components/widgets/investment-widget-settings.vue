@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useDashboardPeriod } from './composables/use-dashboard-period';
 import { Button } from '@/components/lib/ui/button';
+import { Checkbox } from '@/components/lib/ui/checkbox';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/lib/ui/popover';
 import { SettingsIcon } from '@lucide/vue';
@@ -29,7 +30,6 @@ const emit = defineEmits<{
 const draft = ref<Record<string, unknown>>({});
 const customBenchmarks = ref('');
 const selectedPortfolios = computed(() => (draft.value.portfolioIds as string[]) ?? []);
-const hasUnit = computed(() => ['performance', 'portfolio-comparison'].includes(props.kind));
 const isDividend = computed(() => ['dividends', 'dividend-calendar'].includes(props.kind));
 const hasLimit = computed(() => ['exposure', 'performers', 'concentration', 'dividend-calendar'].includes(props.kind));
 
@@ -93,6 +93,13 @@ const fieldClass = 'bg-background border-input min-h-9 w-full rounded-md border 
         </header>
         <ScrollArea class="min-h-0 flex-1" viewport-class="max-h-[min(55dvh,28rem)]"
           ><div class="space-y-4 p-4">
+            <label v-if="kind === 'performance'" class="flex items-center gap-2 text-sm">
+              <Checkbox
+                :model-value="Boolean(draft.showEvents)"
+                @update:model-value="draft.showEvents = $event === true"
+              />
+              Transaction markers
+            </label>
             <fieldset v-if="kind !== 'performance'" class="space-y-2">
               <legend class="mb-1 text-sm font-medium">Portfolios</legend>
               <label class="flex items-center gap-2 text-sm">
@@ -203,7 +210,7 @@ const fieldClass = 'bg-background border-input min-h-9 w-full rounded-md border 
                 placeholder="All securities"
                 aria-label="Widget security filter"
             /></label>
-            <label v-if="hasUnit && !dashboardRange" class="block space-y-1 text-sm"
+            <label v-if="kind === 'portfolio-comparison' && !dashboardRange" class="block space-y-1 text-sm"
               ><span>Display</span
               ><select v-model="draft.unit" :class="fieldClass" aria-label="Investment display unit">
                 <option value="dollars">Account value ($)</option>
