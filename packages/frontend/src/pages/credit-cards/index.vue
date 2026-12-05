@@ -377,12 +377,14 @@ function viewRewardPurchases({
 <template>
   <PageWrapper>
     <main class="@container/wallet mx-auto max-w-6xl space-y-7 pb-8">
-      <header>
-        <h1 class="text-3xl font-semibold tracking-tight">{{ $t('navigation.creditCards') }}</h1>
+      <header class="flex items-center justify-between gap-2 @sm/wallet:gap-4">
+        <h1 class="min-w-0 text-lg font-semibold tracking-tight @xs/wallet:text-2xl @sm/wallet:text-3xl">
+          {{ $t('navigation.creditCards') }}
+        </h1>
+        <div v-if="cards.length" role="group" aria-label="Rewards period" class="w-1/2 max-w-72 min-w-44 shrink-0">
+          <PeriodSelector v-model="selectedPeriod" :payday="settings?.payday ?? 1" fluid />
+        </div>
       </header>
-      <div v-if="cards.length" role="group" aria-label="Rewards period" class="w-full max-w-72">
-        <PeriodSelector v-model="selectedPeriod" :payday="settings?.payday ?? 1" fluid />
-      </div>
 
       <Card v-if="!isAccountsFetched || isAccountsError || !cards.length">
         <CardContent class="p-6 text-sm" role="status">
