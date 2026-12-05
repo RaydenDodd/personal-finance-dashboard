@@ -82,7 +82,7 @@ export function estimatePurchase({
 }
 
 const REWARDS_CREDIT =
-  /\b(?:cash\s?back(?: bonus)? (?:redemption|reward(?:s)? credit|statement credit)|rewards? (?:redemption|statement credit)|redeem(?:ed)? (?:cash|rewards?))\b/i;
+  /\b(?:cash\s?back(?: bonus)? (?:redemption|reward(?:s)? credit|statement credit)|rewards? (?:redemption|statement credit)|redeem(?:ed)? (?:cash|rewards?))\b|^your cash reward\/refund is\b|^my deals cash back for\b/i;
 const NON_PURCHASE =
   /^(?:interest(?: charge| charged)?|fees?|annual (?:membership )?fee|late (?:payment )?fee|balance transfer|cash advance|credit card (?:payment|interest|fees?))$/i;
 
@@ -128,7 +128,7 @@ export function summarizeRewards({
     const totals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0 };
     byCard.set(card.id, totals);
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
-      if (visible && REWARDS_CREDIT.test(transaction.note ?? '')) {
+      if (visible && REWARDS_CREDIT.test(transaction.note?.trim() ?? '')) {
         totals.posted += Math.abs(transaction.refAmount);
         posted += Math.abs(transaction.refAmount);
       }

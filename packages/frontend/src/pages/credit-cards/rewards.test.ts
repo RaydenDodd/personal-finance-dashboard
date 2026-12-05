@@ -72,6 +72,13 @@ describe('credit card rewards', () => {
       row({ isPending: true }),
       row({ note: 'Annual fee' }),
       row({ amount: 9, refAmount: 9, transactionType: TRANSACTION_TYPES.income, note: 'CASHBACK BONUS REDEMPTION' }),
+      row({ amount: 5, refAmount: 5, transactionType: TRANSACTION_TYPES.income, note: 'YOUR CASH REWARD/REFUND IS' }),
+      row({
+        amount: 2,
+        refAmount: 2,
+        transactionType: TRANSACTION_TYPES.income,
+        note: 'MY DEALS CASH BACK FOR EXAMPLE',
+      }),
       row({ transactionType: TRANSACTION_TYPES.income, note: 'Payment received' }),
     ];
     const result = summarizeRewards({
@@ -81,6 +88,6 @@ describe('credit card rewards', () => {
       from: '2026-11-01',
       to: '2026-11-30',
     });
-    expect(result).toMatchObject({ spend: 75, earned: 1.75, posted: 9, purchases: 1, captured: 1 });
+    expect(result).toMatchObject({ spend: 75, earned: 1.75, posted: 16, purchases: 1, captured: 1 });
   });
 });
