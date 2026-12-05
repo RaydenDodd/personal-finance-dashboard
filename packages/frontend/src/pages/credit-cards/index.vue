@@ -452,11 +452,17 @@ function viewRewardPurchases({
                     :aria-controls="expanded === card.id ? `wallet-${card.id}` : undefined"
                     @click="expanded = expanded === card.id ? undefined : card.id"
                   >
+                    <!-- The Attune photo includes a white edge outside the card artwork. -->
                     <img
                       v-if="card.product?.art"
                       :src="`/card-art/${card.product.art}`"
                       alt=""
-                      class="pointer-events-none absolute inset-x-0 top-0 aspect-[1.586] w-full object-cover"
+                      :class="
+                        cn(
+                          'pointer-events-none absolute inset-x-0 top-0 aspect-[1.586] w-full object-cover',
+                          card.product.art === 'attune.jpg' && 'scale-105',
+                        )
+                      "
                     />
                     <span
                       v-else
