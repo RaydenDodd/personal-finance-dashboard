@@ -2,7 +2,11 @@ export const purchaseCategories = {
   groceries: { label: 'Groceries', mcc: ['5411'], names: /^(groceries|grocery stores?|supermarkets?)$/i },
   gas: { label: 'Gas stations', mcc: ['5541', '5542'], names: /^(gas|fuel|gas stations?)$/i },
   onlineRetail: { label: 'Online retail', mcc: [], names: /^online retail$/i },
-  dining: { label: 'Dining', mcc: ['5812', '5813', '5814'], names: /^(dining|restaurants?|fast food|eating out)$/i },
+  dining: {
+    label: 'Dining',
+    mcc: ['5812', '5813', '5814'],
+    names: /^(dining|restaurants?(?:,\s*fast[- ]food)?|fast[- ]food|caf[eé]s?|bars?|pubs?|eating out)$/i,
+  },
   transit: {
     label: 'Public transit',
     mcc: ['4111', '4112', '4131'],

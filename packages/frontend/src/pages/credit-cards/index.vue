@@ -740,8 +740,8 @@ function viewRewardPurchases({
                                     : 'Cap reached'
                                 }}
                               </span>
-                              <span v-if="cap.atBaseRate" class="text-muted-foreground">
-                                {{ formatAmountByCurrencyCode(cap.atBaseRate, 'USD') }} at
+                              <span v-if="cap.overCap" class="text-muted-foreground">
+                                {{ formatAmountByCurrencyCode(cap.overCap, 'USD') }} over cap ·
                                 {{ earnRate(card.product, card.product.baseRate) }}
                               </span>
                             </div>

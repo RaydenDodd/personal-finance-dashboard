@@ -31,6 +31,18 @@ describe('credit card rewards', () => {
     expect(classifyPurchase({ name: 'Transport' })).toBe('other');
   });
 
+  it('uses specific dining categories when merchant codes are missing and honors a supplied code', () => {
+    expect(classifyPurchase({ name: 'Restaurant, fast-food' })).toBe('dining');
+    expect(classifyPurchase({ name: 'Cafe' })).toBe('dining');
+    expect(classifyPurchase({ name: 'Café' })).toBe('dining');
+    expect(classifyPurchase({ name: 'Bars' })).toBe('dining');
+    expect(classifyPurchase({ name: 'Food & Drinks' })).toBe('other');
+    expect(classifyPurchase({ name: 'Bars, alcohol' })).toBe('other');
+    expect(classifyPurchase({ mcc: '5813', name: 'Bars, alcohol' })).toBe('dining');
+    expect(classifyPurchase({ mcc: '5411', name: 'Cafe' })).toBe('groceries');
+    expect(classifyPurchase({ mcc: '5921', name: 'Bars' })).toBe('other');
+  });
+
   it('uses the activation date and the shared quarterly Discover cap', () => {
     const card = { id: 'd', product: cardProducts.discover, activations: { '2026-10': '2026-10-10' } };
     const input = {
@@ -99,42 +111,51 @@ describe('credit card rewards', () => {
     expect(result.byCard.get('go')?.pointCategories?.get('dining')).toMatchObject({ spend: 100, units: 250 });
   });
 
-  it('shows one cap per quarter and includes earlier purchases, linked refunds and spend at the base rate', () => {
-    const purchase = (id: string, month: number, amount: number, refundedAmount?: number) =>
+  it('tracks quarterly dining without merchant codes, after refunds, and shows the amount over the cap', () => {
+    const categoryNames: Record<string, string> = { restaurant: 'Restaurant, fast-food', cafe: 'Cafe' };
+    const purchase = (id: string, month: number, amount: number, fields: Partial<TransactionModel> = {}) =>
       ({
         id,
         accountId: 'go',
         categoryId: 'other',
         mcc: '5812',
         amount,
-        refundedAmount,
         refAmount: amount,
         currencyCode: 'USD',
         time: new Date(2026, month, 15, 12),
         transactionType: TRANSACTION_TYPES.expense,
+        ...fields,
       }) as TransactionModel;
     const result = summarizeRewards({
-      transactions: [purchase('jan', 0, 1950), purchase('march', 2, 200, 50), purchase('april', 3, 100)],
+      transactions: [
+        purchase('jan', 0, 1950),
+        purchase('march', 2, 200, { refundedAmount: 50 }),
+        purchase('april', 3, 100, { categoryId: 'restaurant' as TransactionModel['categoryId'], mcc: null }),
+        purchase('july', 6, 300, { categoryId: 'cafe' as TransactionModel['categoryId'], mcc: null }),
+        purchase('october', 9, 500, { categoryId: 'restaurant' as TransactionModel['categoryId'], mcc: null }),
+      ],
       cards: [{ id: 'go', product: cardProducts.altitudeGo }],
-      categoryName: () => undefined,
+      categoryName: (id) => categoryNames[id],
       from: '2026-03-01',
-      to: '2026-04-30',
+      to: '2026-12-05',
     });
     const caps = getRewardCapProgress({
       cardId: 'go',
       rule: cardProducts.altitudeGo.rules[0]!,
       from: new Date(2026, 2, 1),
-      to: new Date(2026, 3, 30),
+      to: new Date(2026, 11, 5),
       usage: result.usage,
       capSpending: result.capSpending,
     });
     expect(caps).toMatchObject([
-      { label: 'Q1 2026', used: 2000, remaining: 0, atBaseRate: 100, transactionIds: new Set(['jan', 'march']) },
-      { label: 'Q2 2026', used: 100, remaining: 1900, atBaseRate: 0, transactionIds: new Set(['april']) },
+      { label: 'Q1 2026', used: 2000, remaining: 0, overCap: 100, transactionIds: new Set(['jan', 'march']) },
+      { label: 'Q2 2026', used: 100, remaining: 1900, overCap: 0, transactionIds: new Set(['april']) },
+      { label: 'Q3 2026', used: 300, remaining: 1700, overCap: 0, transactionIds: new Set(['july']) },
+      { label: 'Q4 2026', used: 500, remaining: 1500, overCap: 0, transactionIds: new Set(['october']) },
     ]);
     expect(caps[0]!.period.from).toEqual(new Date(2026, 0, 1));
-    expect(result.rows.get('dining')?.transactionIds).toEqual(new Set(['march', 'april']));
-    expect(result.byCard.get('go')?.units).toBe(700);
+    expect(result.rows.get('dining')?.transactionIds).toEqual(new Set(['march', 'april', 'july', 'october']));
+    expect(result.byCard.get('go')?.units).toBe(3900);
   });
 
   it('starts the Altitude Go dining cap when the issuer changed the rewards terms', () => {
@@ -188,6 +209,6 @@ describe('credit card rewards', () => {
         usage: result.usage,
         capSpending: result.capSpending,
       }),
-    ).toMatchObject([{ label: '2026', used: 6000, remaining: 0, atBaseRate: 25 }]);
+    ).toMatchObject([{ label: '2026', used: 6000, remaining: 0, overCap: 25 }]);
   });
 });

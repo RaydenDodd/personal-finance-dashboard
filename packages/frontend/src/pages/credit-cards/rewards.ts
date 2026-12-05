@@ -59,7 +59,9 @@ export function classifyPurchase({ mcc, name }: { mcc?: string | null; name?: st
   if (explicitOnlineRetail) return 'onlineRetail';
   const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
   if (match) return match[0];
-  return categories.find(([, item]) => item.names.test(name?.trim() ?? ''))?.[0] ?? 'other';
+  const namedCategory = categories.find(([, item]) => item.names.test(name?.trim() ?? ''))?.[0];
+  // A supplied non-dining code can describe a retailer or venue whose app category is Dining.
+  return mcc && namedCategory === 'dining' ? 'other' : (namedCategory ?? 'other');
 }
 
 function capKey({ cardId, rule, date }: { cardId: string; rule: RewardRule; date: string }) {
@@ -114,7 +116,7 @@ export function getRewardCapProgress({
       cap,
       used,
       remaining: cap - used,
-      atBaseRate: Math.max(0, Math.round(((totals?.spend ?? 0) - used) * 100) / 100),
+      overCap: Math.max(0, Math.round(((totals?.spend ?? 0) - cap) * 100) / 100),
       transactionIds: totals?.transactionIds,
     };
   });
