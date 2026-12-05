@@ -1,7 +1,22 @@
-import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type AccountModel, type TransactionModel } from '@bt/shared/types';
-import { format } from 'date-fns';
+import {
+  ACCOUNT_CATEGORIES,
+  TRANSACTION_TYPES,
+  type AccountModel,
+  type RecordId,
+  type TransactionModel,
+} from '@bt/shared/types';
+import {
+  eachQuarterOfInterval,
+  eachYearOfInterval,
+  endOfQuarter,
+  endOfYear,
+  format,
+  max,
+  min,
+  parseISO,
+} from 'date-fns';
 
-import { type CardProduct, type PurchaseCategory, purchaseCategories } from './card-catalog';
+import { type CardProduct, type PurchaseCategory, type RewardRule, purchaseCategories } from './card-catalog';
 
 export interface CardPreferences {
   product?: string;
@@ -47,6 +62,64 @@ export function classifyPurchase({ mcc, name }: { mcc?: string | null; name?: st
   return categories.find(([, item]) => item.names.test(name?.trim() ?? ''))?.[0] ?? 'other';
 }
 
+function capKey({ cardId, rule, date }: { cardId: string; rule: RewardRule; date: string }) {
+  const year = date.slice(0, 4);
+  const quarter = Math.ceil(Number(date.slice(5, 7)) / 3);
+  const window = rule.quarter ?? (rule.quarterlyCap ? `${year}-Q${quarter}` : year);
+  return `${cardId}:${window}:${rule.label}`;
+}
+
+interface CapSpending {
+  spend: number;
+  transactionIds: Set<RecordId>;
+}
+
+export function getRewardCapProgress({
+  cardId,
+  rule,
+  from,
+  to,
+  usage,
+  capSpending,
+}: {
+  cardId: string;
+  rule: RewardRule;
+  from: Date;
+  to: Date;
+  usage: ReadonlyMap<string, number>;
+  capSpending: ReadonlyMap<string, CapSpending>;
+}) {
+  const { cap } = rule;
+  if (!cap || from > to) return [];
+
+  const scheduleStart = rule.quarter ? parseISO(`${rule.quarter}-01`) : undefined;
+  const effectiveStart = rule.capStartsOn ? parseISO(rule.capStartsOn) : undefined;
+  const start = max([from, ...(effectiveStart ? [effectiveStart] : []), ...(scheduleStart ? [scheduleStart] : [])]);
+  const end = scheduleStart ? min([to, endOfQuarter(scheduleStart)]) : to;
+  if (start > end) return [];
+
+  const isQuarter = Boolean(rule.quarter || rule.quarterlyCap);
+  const windows = isQuarter ? eachQuarterOfInterval({ start, end }) : eachYearOfInterval({ start, end });
+  return windows.map((window) => {
+    const key = capKey({ cardId, rule, date: format(window, 'yyyy-MM-dd') });
+    const totals = capSpending.get(key);
+    const used = Math.min(cap, Math.round((usage.get(key) ?? 0) * 100) / 100);
+    return {
+      key,
+      label: format(window, isQuarter ? "'Q'Q yyyy" : 'yyyy'),
+      period: {
+        from: effectiveStart ? max([window, effectiveStart]) : window,
+        to: min([end, isQuarter ? endOfQuarter(window) : endOfYear(window)]),
+      },
+      cap,
+      used,
+      remaining: cap - used,
+      atBaseRate: Math.max(0, Math.round(((totals?.spend ?? 0) - used) * 100) / 100),
+      transactionIds: totals?.transactionIds,
+    };
+  });
+}
+
 export function estimatePurchase({
   card,
   category,
@@ -78,9 +151,8 @@ export function estimatePurchase({
       Number(date.slice(5, 7)) < month + 3,
     );
   });
-  const quarter = Math.ceil(Number(date.slice(5, 7)) / 3);
-  const window = rule?.quarter ?? (rule?.quarterlyCap ? `${date.slice(0, 4)}-Q${quarter}` : date.slice(0, 4));
-  const key = rule?.cap ? `${card.id}:${window}:${rule.label}` : undefined;
+  const key =
+    rule?.cap && (!rule.capStartsOn || date >= rule.capStartsOn) ? capKey({ cardId: card.id, rule, date }) : undefined;
   const left = key && rule?.cap ? Math.max(0, rule.cap - (usage.get(key) ?? 0)) : amount;
   const bonusSpend = rule ? Math.min(amount, left) : 0;
   const units = amount * product.baseRate + bonusSpend * ((rule?.rate ?? product.baseRate) - product.baseRate);
@@ -97,13 +169,14 @@ interface CategoryTotals {
   spend: number;
   modeledSpend: number;
   earned: number;
+  transactionIds: Set<RecordId>;
 }
 
 interface CardTotals {
   earned: number;
   units: number;
   posted: number;
-  pointCategories?: Map<PurchaseCategory, { spend: number; units: number }>;
+  pointCategories?: Map<PurchaseCategory, { spend: number; units: number; transactionIds: Set<RecordId> }>;
 }
 
 export function summarizeRewards({
@@ -121,6 +194,7 @@ export function summarizeRewards({
 }) {
   const byAccount = new Map(cards.map((card) => [card.id, card]));
   const usage = new Map<string, number>();
+  const capSpending = new Map<string, CapSpending>();
   const rows = new Map<PurchaseCategory, CategoryTotals>();
   const byCard = new Map<string, CardTotals>();
   let spend = 0;
@@ -168,9 +242,10 @@ export function summarizeRewards({
       const estimated = estimatePurchase({ card, category: bucket, amount, date, foreign, usage });
       const reward = isUsd ? (estimated.earned * base) / amount : 0;
       if (visible) {
-        const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0 };
+        const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0, transactionIds: new Set<RecordId>() };
         row.spend += base;
         row.earned += reward;
+        row.transactionIds.add(transaction.id);
         if (card.product && isUsd) {
           row.modeledSpend += base;
           modeledSpend += base;
@@ -183,9 +258,14 @@ export function summarizeRewards({
           totals.units += estimated.units;
           if (card.product?.pointRedemptions) {
             totals.pointCategories ??= new Map();
-            const pointCategory = totals.pointCategories.get(bucket) ?? { spend: 0, units: 0 };
+            const pointCategory = totals.pointCategories.get(bucket) ?? {
+              spend: 0,
+              units: 0,
+              transactionIds: new Set<RecordId>(),
+            };
             pointCategory.spend += amount;
             pointCategory.units += estimated.units;
+            pointCategory.transactionIds.add(transaction.id);
             totals.pointCategories.set(bucket, pointCategory);
           }
         }
@@ -199,12 +279,31 @@ export function summarizeRewards({
           usedOpportunity ||= estimated.bonusSpend > 0;
         }
       }
-      if (isUsd && estimated.key) usage.set(estimated.key, (usage.get(estimated.key) ?? 0) + estimated.bonusSpend);
+      if (isUsd && estimated.key) {
+        usage.set(estimated.key, (usage.get(estimated.key) ?? 0) + estimated.bonusSpend);
+        const cap = capSpending.get(estimated.key) ?? { spend: 0, transactionIds: new Set<RecordId>() };
+        cap.spend += amount;
+        cap.transactionIds.add(transaction.id);
+        capSpending.set(estimated.key, cap);
+      }
     }
     purchases += Number(countsAsPurchase);
     matched += Number(matchesCategory);
     opportunities += Number(hasOpportunity);
     captured += Number(usedOpportunity);
   }
-  return { rows, byCard, spend, modeledSpend, earned, posted, matched, purchases, opportunities, captured, usage };
+  return {
+    rows,
+    byCard,
+    spend,
+    modeledSpend,
+    earned,
+    posted,
+    matched,
+    purchases,
+    opportunities,
+    captured,
+    usage,
+    capSpending,
+  };
 }

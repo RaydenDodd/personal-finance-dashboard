@@ -36,8 +36,10 @@ export interface FiltersStruct {
   categorizationSource: CATEGORIZATION_SOURCE | null;
   /** Exact import batch to scope to (deep link from Import History). Not user-editable via the filter UI. */
   batchId: string | null;
-  /** Exact source records from a calendar drilldown. Undefined = unrestricted; [] = no records. */
+  /** Exact source records from a drill-down. Undefined = unrestricted; [] = no records. */
   calendarIds?: string[];
+  /** Reward category label for an exact purchase selection. */
+  rewardPurchaseLabel?: string;
 }
 
 export const DEFAULT_FILTERS: FiltersStruct = {
@@ -61,4 +63,5 @@ export const DEFAULT_FILTERS: FiltersStruct = {
   categorizationSource: null,
   batchId: null,
   calendarIds: undefined,
+  rewardPurchaseLabel: undefined,
 };

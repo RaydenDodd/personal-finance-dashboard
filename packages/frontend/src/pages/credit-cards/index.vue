@@ -17,11 +17,13 @@ import {
   BANK_PROVIDER_TYPE,
   SORT_DIRECTIONS,
   TRANSACTION_SORT_FIELD,
+  TRANSACTION_TYPES,
   type TransactionModel,
 } from '@bt/shared/types';
 import {
   ArrowDownLeftIcon,
   ArrowDownRightIcon,
+  ArrowUpRightIcon,
   BarChart3Icon,
   CreditCardIcon,
   ExternalLinkIcon,
@@ -39,6 +41,7 @@ import { useStorage } from '@vueuse/core';
 import { endOfDay, endOfYear, format, isSameDay, min, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
 
 import {
   type CardProduct,
@@ -53,12 +56,14 @@ import {
   categoryLabel,
   estimatePurchase,
   getPointRedemption,
+  getRewardCapProgress,
   isOwnedCreditCard,
   pointValueInDollars,
   summarizeRewards,
 } from './rewards';
 
 const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 py-1.5 text-sm';
+const router = useRouter();
 const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
 const { categoriesMap, isFetched: categoriesFetched } = storeToRefs(useCategoriesStore());
 const { user } = storeToRefs(useUserStore());
@@ -76,6 +81,7 @@ const thisYear = startOfYear(today);
 const selectedPeriod = ref<Period>({ from: thisYear, to: endOfYear(today) });
 const reportStart = computed(() => selectedPeriod.value.from);
 const reportEnd = computed(() => min([selectedPeriod.value.to, today]));
+const reportPeriod = computed(() => ({ from: reportStart.value, to: reportEnd.value }));
 const reportRange = computed(
   () => `${format(reportStart.value, 'MMM d, yyyy')} – ${format(reportEnd.value, 'MMM d, yyyy')}`,
 );
@@ -218,6 +224,23 @@ const knownLimitDebt = computed(() =>
 );
 const unknownLimits = computed(() => cards.value.filter(({ account }) => account.creditLimit <= 0).length);
 const dataReady = computed(() => !isPending.value && !isError.value && categoriesFetched.value);
+const expandedRewardRules = computed(() => {
+  const card = cards.value.find(({ id }) => id === expanded.value);
+  if (!card?.product) return [];
+  return card.product.rules.map((rule) => ({
+    rule,
+    caps:
+      dataReady.value && card.rewardsModeled && (!rule.quarter || card.activations?.[rule.quarter])
+        ? getRewardCapProgress({
+            cardId: card.id,
+            rule,
+            ...reportPeriod.value,
+            usage: summary.value.usage,
+            capSpending: summary.value.capSpending,
+          })
+        : [],
+  }));
+});
 const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
 const earnRate = (product: CardProduct, rate: number) =>
   product.pointRedemptions ? `${rate}× points` : `${rate}% back`;
@@ -244,12 +267,14 @@ const stats = computed(() => [
   },
   {
     label: 'Posted rewards',
+    detail: 'Identified statement credits',
     value: dataReady.value ? formatBaseCurrency(summary.value.posted) : '—',
     icon: ArrowDownLeftIcon,
     tone: 'bg-success/10 text-success-text',
   },
   {
     label: 'Est. rewards',
+    detail: 'From synced purchases',
     value: dataReady.value ? formatBaseCurrency(summary.value.earned) : '—',
     icon: SparklesIcon,
     tone: 'bg-warning/10 text-warning-text',
@@ -320,6 +345,31 @@ function updatePreferences(id: string, change: Partial<CardPreferences>) {
 function updateActivation(id: string, quarter: string, event: Event) {
   const value = (event.target as HTMLInputElement).value;
   updatePreferences(id, { activations: { ...preferences.value[id]?.activations, [quarter]: value } });
+}
+
+function viewRewardPurchases({
+  label,
+  transactionIds,
+  period = reportPeriod.value,
+  accounts = accountIds.value,
+}: {
+  label: string;
+  transactionIds: ReadonlySet<string>;
+  period?: Period;
+  accounts?: string[];
+}) {
+  void router.push({
+    name: ROUTES_NAMES.transactions,
+    query: {
+      start: format(period.from, 'yyyy-MM-dd'),
+      end: format(period.to, 'yyyy-MM-dd'),
+      accountIds: accounts,
+      transactionType: TRANSACTION_TYPES.expense,
+      rewardPurchases: label,
+    },
+    // Keep large lists of IDs out of the address bar.
+    state: { rewardTransactionIds: [...transactionIds] },
+  });
 }
 </script>
 
@@ -436,6 +486,12 @@ function updateActivation(id: string, quarter: string, event: Event) {
                       {{ card.simpleFin ? 'SimpleFIN account' : 'Account details' }}
                       <ExternalLinkIcon class="size-3.5" />
                     </RouterLink>
+                    <RouterLink
+                      :to="{ name: ROUTES_NAMES.transactions, query: { accountIds: [card.id] } }"
+                      class="text-primary inline-flex items-center gap-1 text-sm underline"
+                    >
+                      Card transactions <ArrowUpRightIcon class="size-3.5" aria-hidden="true" />
+                    </RouterLink>
                     <a
                       v-if="card.product"
                       :href="card.product.source"
@@ -546,9 +602,9 @@ function updateActivation(id: string, quarter: string, event: Event) {
                     <details class="text-muted-foreground text-xs">
                       <summary class="w-fit cursor-pointer">How these points are estimated</summary>
                       <p class="my-2">
-                        Booked purchases in the date range are reduced by linked refunds, then multiplied by category
-                        earn rates. Earlier purchases count toward caps. The dollar estimate multiplies those points by
-                        the redemption rate. Check your issuer for your current rewards balance.
+                        We estimate points from synced purchases, subtract linked refunds, and apply category rates.
+                        Earlier purchases count toward caps. The dollar estimate uses the selected redemption value.
+                        Your issuer shows your actual points balance.
                       </p>
                       <table
                         v-if="summary.byCard.get(card.id)?.pointCategories?.size"
@@ -564,7 +620,20 @@ function updateActivation(id: string, quarter: string, event: Event) {
                         <tbody class="divide-border divide-y">
                           <tr v-for="[bucket, amounts] in summary.byCard.get(card.id)?.pointCategories" :key="bucket">
                             <th scope="row" class="py-1.5 text-left font-medium">
-                              {{ categoryLabel({ category: bucket }) }}
+                              <button
+                                type="button"
+                                class="text-primary inline-flex items-center gap-1 text-left hover:underline"
+                                @click="
+                                  viewRewardPurchases({
+                                    label: categoryLabel({ category: bucket }),
+                                    transactionIds: amounts.transactionIds,
+                                    accounts: [card.id],
+                                  })
+                                "
+                              >
+                                {{ categoryLabel({ category: bucket }) }}
+                                <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
+                              </button>
                             </th>
                             <td class="text-right tabular-nums">
                               {{ formatAmountByCurrencyCode(amounts.spend, 'USD') }}
@@ -588,7 +657,7 @@ function updateActivation(id: string, quarter: string, event: Event) {
                         {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
                       </p>
                       <details
-                        v-for="rule in card.product.rules"
+                        v-for="{ rule, caps } in expandedRewardRules"
                         :key="rule.label"
                         class="border-border rounded-md border px-3 py-2 text-sm"
                       >
@@ -603,6 +672,58 @@ function updateActivation(id: string, quarter: string, event: Event) {
                           Bonus cap {{ formatAmountByCurrencyCode(rule.cap, 'USD') }} in eligible spend
                           {{ rule.quarter || rule.quarterlyCap ? 'per quarter' : 'per calendar year' }}.
                         </p>
+                        <ul v-if="caps.length" class="divide-border mt-2 divide-y">
+                          <li v-for="cap in caps" :key="cap.key" class="space-y-1 py-2">
+                            <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                              <button
+                                v-if="cap.transactionIds?.size"
+                                type="button"
+                                class="text-primary inline-flex items-center gap-1 font-medium hover:underline"
+                                :aria-label="`View ${rule.label} transactions for ${cap.label}`"
+                                @click="
+                                  viewRewardPurchases({
+                                    label: rule.label,
+                                    transactionIds: cap.transactionIds,
+                                    period: cap.period,
+                                    accounts: [card.id],
+                                  })
+                                "
+                              >
+                                {{ cap.label }} <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
+                              </button>
+                              <span v-else class="font-medium">{{ cap.label }}</span>
+                              <span class="tabular-nums"
+                                >{{ formatAmountByCurrencyCode(cap.used, 'USD') }} /
+                                {{ formatAmountByCurrencyCode(cap.cap, 'USD') }}</span
+                              >
+                            </div>
+                            <div
+                              class="bg-muted h-1.5 overflow-hidden rounded-full"
+                              role="progressbar"
+                              :aria-label="`${rule.label} cap for ${cap.label}`"
+                              :aria-valuenow="cap.used"
+                              :aria-valuemax="cap.cap"
+                            >
+                              <div
+                                :class="cn('h-full rounded-full', cap.remaining ? 'bg-primary' : 'bg-warning')"
+                                :style="{ width: percent(cap.used, cap.cap) }"
+                              />
+                            </div>
+                            <div class="flex flex-wrap justify-between gap-x-2 text-xs">
+                              <span :class="cap.remaining ? 'text-muted-foreground' : 'text-warning-text'">
+                                {{
+                                  cap.remaining
+                                    ? `${formatAmountByCurrencyCode(cap.remaining, 'USD')} left`
+                                    : 'Cap reached'
+                                }}
+                              </span>
+                              <span v-if="cap.atBaseRate" class="text-muted-foreground">
+                                {{ formatAmountByCurrencyCode(cap.atBaseRate, 'USD') }} at
+                                {{ earnRate(card.product, card.product.baseRate) }}
+                              </span>
+                            </div>
+                          </li>
+                        </ul>
                         <label v-if="rule.quarter" class="mt-2 flex flex-wrap items-center gap-2">
                           Activation date
                           <input
@@ -682,7 +803,19 @@ function updateActivation(id: string, quarter: string, event: Event) {
                     <tbody class="divide-border divide-y">
                       <tr v-for="[bucket, row] in rows" :key="bucket">
                         <th scope="row" class="py-2 pr-2 text-left text-xs font-medium">
-                          {{ categoryLabel({ category: bucket }) }}
+                          <button
+                            type="button"
+                            class="text-primary inline-flex items-center gap-1 text-left hover:underline"
+                            @click="
+                              viewRewardPurchases({
+                                label: categoryLabel({ category: bucket }),
+                                transactionIds: row.transactionIds,
+                              })
+                            "
+                          >
+                            {{ categoryLabel({ category: bucket }) }}
+                            <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
+                          </button>
                           <span
                             class="bg-muted mt-1 block h-1 w-full max-w-28 overflow-hidden rounded-full"
                             aria-hidden="true"

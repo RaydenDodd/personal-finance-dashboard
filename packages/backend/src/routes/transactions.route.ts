@@ -13,9 +13,11 @@ import extractMessage from '@controllers/transactions.controller/extract-message
 import extractReceipt from '@controllers/transactions.controller/extract-receipt';
 import getPlannedSummary from '@controllers/transactions.controller/get-planned-summary';
 import getPortfolioLink from '@controllers/transactions.controller/get-portfolio-link';
-import getTransactions from '@controllers/transactions.controller/get-transaction';
+import getTransactions, { searchTransactions } from '@controllers/transactions.controller/get-transaction';
 import getTransactionsByIds from '@controllers/transactions.controller/get-transactions-by-ids';
-import getTransactionsSummary from '@controllers/transactions.controller/get-transactions-summary';
+import getTransactionsSummary, {
+  searchTransactionsSummary,
+} from '@controllers/transactions.controller/get-transactions-summary';
 import getVentureLink from '@controllers/transactions.controller/get-venture-link';
 import linkToPortfolio from '@controllers/transactions.controller/link-to-portfolio';
 import matchInvoice from '@controllers/transactions.controller/match-invoice';
@@ -63,6 +65,8 @@ router.get('/refunds', getRefunds);
 router.get('/refund-recommendations', getRefundRecommendations);
 router.get('/planned-summary', getPlannedSummary);
 router.get('/summary', getTransactionsSummary);
+router.post('/search', searchTransactions);
+router.post('/summary/search', searchTransactionsSummary);
 router.get('/transfer-recommendations', getTransferRecommendations);
 router.post('/transfer-recommendations/bulk-scan', checkBaseCurrencyLock, bulkScanTransferRecommendations);
 router.post('/transfer-recommendations/dismiss', checkBaseCurrencyLock, dismissTransferSuggestion);

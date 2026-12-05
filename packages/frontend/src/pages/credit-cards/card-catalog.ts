@@ -47,6 +47,7 @@ export interface RewardRule {
   cap?: number;
   quarter?: string;
   quarterlyCap?: boolean;
+  capStartsOn?: string;
   domesticOnly?: boolean;
 }
 
@@ -267,6 +268,7 @@ export const cardProducts = {
         rate: 4,
         cap: 2000,
         quarterlyCap: true,
+        capStartsOn: '2025-04-14',
         detail:
           'Restaurants, bars, takeout and qualifying restaurant delivery. Earn 4 points per dollar on the first $2,000 each quarter, then 1 point per dollar.',
       },

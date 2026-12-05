@@ -1,9 +1,23 @@
 <template>
   <div class="grid gap-4">
+    <ExactPurchasesChip
+      v-if="filters.calendarIds !== undefined"
+      :count="filters.calendarIds.length"
+      :label="filters.rewardPurchaseLabel"
+      @clear="$emit('update:filters', { ...filters, calendarIds: undefined, rewardPurchaseLabel: undefined })"
+    />
     <DateRangeFilter
       :start="filters.start"
       :end="filters.end"
-      @update:range="$emit('update:filters', { ...filters, start: $event.start, end: $event.end })"
+      @update:range="
+        $emit('update:filters', {
+          ...filters,
+          start: $event.start,
+          end: $event.end,
+          calendarIds: undefined,
+          rewardPurchaseLabel: undefined,
+        })
+      "
     />
 
     <TransactionTypeFilter
@@ -111,6 +125,7 @@ import { FiltersStruct } from './const';
 import AmountRangeFilter from './filters/amount-range-filter.vue';
 import DateRangeFilter from './filters/date-range-filter.vue';
 import ExclusionsFilter from './filters/exclusions.vue';
+import ExactPurchasesChip from './filters/exact-purchases-chip.vue';
 import OperationPills from './filters/operation-pills.vue';
 import PayeeMultiSelectField from '@/components/fields/payee-multi-select-field.vue';
 import TagFilter from './filters/tag-filter.vue';

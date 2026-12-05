@@ -1,6 +1,5 @@
 import { api } from '@/api/_api';
 import { loadTransactions, loadTransactionsSummary } from '@/api/transactions';
-import { useFiltersFromQuery } from './use-filters-from-query';
 import { FILTER_OPERATION, TRANSACTION_TRANSFER_NATURE } from '@bt/shared/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,9 +10,10 @@ import {
   buildTransferNaturesParam,
   parseStoredFilters,
 } from './transactions-with-filters';
+import { useFiltersFromQuery } from './use-filters-from-query';
 
 vi.mock('@/api/_api', () => ({
-  api: { get: vi.fn(() => Promise.resolve([])) },
+  api: { get: vi.fn(() => Promise.resolve([])), post: vi.fn(() => Promise.resolve([])) },
 }));
 
 const apiGet = vi.mocked(api.get);
@@ -21,6 +21,54 @@ const apiGet = vi.mocked(api.get);
 const makeFilters = (overrides: Partial<FiltersStruct> = {}): FiltersStruct => ({
   ...DEFAULT_FILTERS,
   ...overrides,
+});
+
+describe('reward purchase drill-down', () => {
+  const query = {
+    rewardPurchases: 'Groceries',
+    accountIds: ['card'],
+    start: '2026-01-01',
+    end: '2026-12-05',
+    transactionType: 'expense',
+  };
+
+  it('uses the exact modeled purchases and keeps the native account, date and expense filters', () => {
+    const parsed = useFiltersFromQuery().parseFiltersFromQuery({
+      query,
+      rewardTransactionIds: ['purchase', 'purchase'],
+    });
+    expect(parsed).toMatchObject({
+      rewardPurchaseLabel: 'Groceries',
+      start: new Date(2026, 0, 1),
+      calendarIds: ['purchase'],
+    });
+    expect(buildFilterParams({ filter: makeFilters(parsed ?? {}) })).toMatchObject({
+      transactionIds: ['purchase'],
+      accountIds: ['card'],
+      transactionType: 'expense',
+    });
+  });
+
+  it('never widens the ledger when the route has no purchase selection in history', () => {
+    const parsed = useFiltersFromQuery().parseFiltersFromQuery({ query });
+    expect(buildFilterParams({ filter: makeFilters(parsed ?? {}) }).transactionIds).toEqual([]);
+  });
+
+  it('sends long exact selections in the request body for both the list and summary', async () => {
+    const transactionIds = Array.from({ length: 300 }, (_, index) => `purchase-${index}`);
+    apiGet.mockClear();
+    await loadTransactions({ accountIds: ['card'], transactionIds, limit: 30, offset: 30, isPlanned: false });
+    await loadTransactionsSummary({ accountIds: ['card'], transactionIds, isPlanned: false });
+    expect(apiGet).not.toHaveBeenCalled();
+    expect(api.post).toHaveBeenCalledWith(
+      '/transactions/search',
+      expect.objectContaining({ transactionIds, accountIds: ['card'], limit: 30, offset: 30, isPlanned: 'false' }),
+    );
+    expect(api.post).toHaveBeenCalledWith(
+      '/transactions/summary/search',
+      expect.objectContaining({ transactionIds, accountIds: ['card'], isPlanned: 'false' }),
+    );
+  });
 });
 
 describe('buildTransferNaturesParam', () => {
@@ -201,9 +249,11 @@ describe('parseStoredFilters legacy noteIncludes', () => {
 
 describe('calendar transaction drilldown', () => {
   it('uses the exact same transaction IDs for the list, summary and bulk selection filters', async () => {
-    const parsed = useFiltersFromQuery().parseFiltersFromQuery({ query: { calendarIds: 'a,b', start: '2026-11-13', end: '2026-11-13' } });
+    const parsed = useFiltersFromQuery().parseFiltersFromQuery({
+      query: { calendarIds: 'a,b', start: '2026-11-13', end: '2026-11-13' },
+    });
     const filters = buildFilterParams({ filter: makeFilters(parsed ?? {}) });
-    expect(filters.transactionIds).toEqual(['a','b']);
+    expect(filters.transactionIds).toEqual(['a', 'b']);
     apiGet.mockClear();
     await loadTransactions(filters);
     await loadTransactionsSummary(filters);

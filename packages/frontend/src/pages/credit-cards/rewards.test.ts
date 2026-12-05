@@ -5,6 +5,7 @@ import { cardProducts, identifyProduct } from './card-catalog';
 import {
   classifyPurchase,
   estimatePurchase,
+  getRewardCapProgress,
   isOwnedCreditCard,
   pointValueInDollars,
   summarizeRewards,
@@ -94,8 +95,53 @@ describe('credit card rewards', () => {
     expect(result.byCard.get('go')).toMatchObject({
       units: 250,
       earned: 1.875,
-      pointCategories: new Map([['dining', { spend: 100, units: 250 }]]),
     });
+    expect(result.byCard.get('go')?.pointCategories?.get('dining')).toMatchObject({ spend: 100, units: 250 });
+  });
+
+  it('shows one cap per quarter and includes earlier purchases, linked refunds and spend at the base rate', () => {
+    const purchase = (id: string, month: number, amount: number, refundedAmount?: number) =>
+      ({
+        id,
+        accountId: 'go',
+        categoryId: 'other',
+        mcc: '5812',
+        amount,
+        refundedAmount,
+        refAmount: amount,
+        currencyCode: 'USD',
+        time: new Date(2026, month, 15, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+      }) as TransactionModel;
+    const result = summarizeRewards({
+      transactions: [purchase('jan', 0, 1950), purchase('march', 2, 200, 50), purchase('april', 3, 100)],
+      cards: [{ id: 'go', product: cardProducts.altitudeGo }],
+      categoryName: () => undefined,
+      from: '2026-03-01',
+      to: '2026-04-30',
+    });
+    const caps = getRewardCapProgress({
+      cardId: 'go',
+      rule: cardProducts.altitudeGo.rules[0]!,
+      from: new Date(2026, 2, 1),
+      to: new Date(2026, 3, 30),
+      usage: result.usage,
+      capSpending: result.capSpending,
+    });
+    expect(caps).toMatchObject([
+      { label: 'Q1 2026', used: 2000, remaining: 0, atBaseRate: 100, transactionIds: new Set(['jan', 'march']) },
+      { label: 'Q2 2026', used: 100, remaining: 1900, atBaseRate: 0, transactionIds: new Set(['april']) },
+    ]);
+    expect(caps[0]!.period.from).toEqual(new Date(2026, 0, 1));
+    expect(result.rows.get('dining')?.transactionIds).toEqual(new Set(['march', 'april']));
+    expect(result.byCard.get('go')?.units).toBe(700);
+  });
+
+  it('starts the Altitude Go dining cap when the issuer changed the rewards terms', () => {
+    const card = { id: 'go', product: cardProducts.altitudeGo };
+    const input = { card, category: 'dining' as const, amount: 2500, foreign: false, usage: new Map<string, number>() };
+    expect(estimatePurchase({ ...input, date: '2025-04-13' })).toMatchObject({ units: 10000, key: undefined });
+    expect(estimatePurchase({ ...input, date: '2025-04-14' })).toMatchObject({ units: 8500, bonusSpend: 2000 });
   });
 
   it('uses earlier spend for caps and excludes pending rows, fees and refunds from visible spend', () => {
@@ -133,5 +179,15 @@ describe('credit card rewards', () => {
       to: '2026-11-30',
     });
     expect(result).toMatchObject({ spend: 75, earned: 1.75, posted: 16, purchases: 1, captured: 1 });
+    expect(
+      getRewardCapProgress({
+        cardId: 'blue',
+        rule: cardProducts.blueCash.rules[0]!,
+        from: new Date(2026, 10, 1),
+        to: new Date(2026, 10, 30),
+        usage: result.usage,
+        capSpending: result.capSpending,
+      }),
+    ).toMatchObject([{ label: '2026', used: 6000, remaining: 0, atBaseRate: 25 }]);
   });
 });

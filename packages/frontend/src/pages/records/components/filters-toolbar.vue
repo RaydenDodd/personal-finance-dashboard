@@ -66,7 +66,15 @@
         <DateRangeFilter
           :start="filters.start"
           :end="filters.end"
-          @update:range="emitFilters({ ...filters, start: $event.start, end: $event.end, calendarIds: undefined })"
+          @update:range="
+            emitFilters({
+              ...filters,
+              start: $event.start,
+              end: $event.end,
+              calendarIds: undefined,
+              rewardPurchaseLabel: undefined,
+            })
+          "
         />
       </div>
 
@@ -85,10 +93,13 @@
         />
       </div>
 
-      <div v-if="filters.calendarIds !== undefined" class="mr-2 mb-2 inline-flex h-10 items-center gap-2 rounded-md border px-3 align-top text-sm">
-        <span>Calendar activity ({{ filters.calendarIds.length }})</span>
-        <button type="button" class="text-muted-foreground hover:text-foreground" aria-label="Clear calendar activity filter" @click="emitFilters({ ...filters, calendarIds: undefined })"><XIcon class="size-4" /></button>
-      </div>
+      <ExactPurchasesChip
+        v-if="filters.calendarIds !== undefined"
+        class="mr-2 mb-2 align-top"
+        :count="filters.calendarIds.length"
+        :label="filters.rewardPurchaseLabel"
+        @clear="emitFilters({ ...filters, calendarIds: undefined, rewardPurchaseLabel: undefined })"
+      />
 
       <!-- User-added filters: one control per filter, "x" clears it and frees the space -->
       <div
@@ -225,6 +236,7 @@ import { FILTER_ICONS } from '@/components/records-filters/filter-icons';
 import { EXTRA_FILTERS, EXTRA_FILTER_KEYS, type ExtraFilterKey } from '@/components/records-filters/filter-registry';
 import AmountRangeFilter from '@/components/records-filters/filters/amount-range-filter.vue';
 import DateRangeFilter from '@/components/records-filters/filters/date-range-filter.vue';
+import ExactPurchasesChip from '@/components/records-filters/filters/exact-purchases-chip.vue';
 import OperationPills from '@/components/records-filters/filters/operation-pills.vue';
 import InputField from '@/components/fields/input-field.vue';
 import AccountMultiSelectField from '@/components/fields/account-multi-select-field.vue';

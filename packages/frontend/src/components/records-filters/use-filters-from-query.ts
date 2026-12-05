@@ -17,7 +17,13 @@ function parseFilterOperation(value: string | undefined): FILTER_OPERATION | und
  * Returns only the filters that are present in the query.
  */
 export const useFiltersFromQuery = () => {
-  const parseFiltersFromQuery = ({ query }: { query: LocationQuery }): Partial<FiltersStruct> | null => {
+  const parseFiltersFromQuery = ({
+    query,
+    rewardTransactionIds,
+  }: {
+    query: LocationQuery;
+    rewardTransactionIds?: unknown;
+  }): Partial<FiltersStruct> | null => {
     if (Object.keys(query).length === 0) {
       return null;
     }
@@ -77,7 +83,15 @@ export const useFiltersFromQuery = () => {
     }
 
     if (typeof query.calendarIds === 'string') {
-      filters.calendarIds = query.calendarIds === 'none' ? [] : [...new Set(query.calendarIds.split(',').filter(Boolean))];
+      filters.calendarIds =
+        query.calendarIds === 'none' ? [] : [...new Set(query.calendarIds.split(',').filter(Boolean))];
+    }
+
+    if (typeof query.rewardPurchases === 'string' && query.rewardPurchases) {
+      filters.rewardPurchaseLabel = query.rewardPurchases;
+      filters.calendarIds = Array.isArray(rewardTransactionIds)
+        ? [...new Set(rewardTransactionIds.filter((id): id is string => typeof id === 'string' && Boolean(id)))]
+        : [];
     }
 
     if (query.batchId) {

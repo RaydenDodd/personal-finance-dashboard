@@ -4,12 +4,13 @@ import { z } from 'zod';
 
 import { toServiceFilters, transactionFiltersSchema } from './transaction-filters';
 
-const schema = z.object({
-  query: transactionFiltersSchema,
+export default createController(z.object({ query: transactionFiltersSchema }), async ({ user, query }) => {
+  return { data: await getTransactionsSummary({ ...toServiceFilters(query), userId: user.id }) };
 });
 
-export default createController(schema, async ({ user, query }) => {
-  const data = await getTransactionsSummary({ ...toServiceFilters(query), userId: user.id });
-
-  return { data };
-});
+export const searchTransactionsSummary = createController(
+  z.object({ body: transactionFiltersSchema }),
+  async ({ user, body }) => {
+    return { data: await getTransactionsSummary({ ...toServiceFilters(body), userId: user.id }) };
+  },
+);

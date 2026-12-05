@@ -55,6 +55,9 @@ const formatTransactionPayload = <T extends CreateTransactionBody | UpdateTransa
 // Stringifying keeps the "exclude" intent on the wire.
 const keepFalse = ({ value }: { value: boolean | undefined }) => (value === undefined ? undefined : String(value));
 
+// Use a request body for large exact selections to stay below reverse-proxy URL limits.
+const MAX_TRANSACTION_IDS_IN_QUERY = 100;
+
 export const loadTransactions = async ({
   from,
   to,
@@ -118,13 +121,19 @@ export const loadTransactions = async ({
   /** true = only rows with attachments, false = only rows without, absent = both. */
   hasAttachment?: boolean;
 }): Promise<GetTransactionsResponse> => {
-  return api.get('/transactions', {
+  const filters = {
     ...params,
-    transactionIds: params.transactionIds === undefined ? undefined : params.transactionIds.join(',') || 'none',
     isPlanned: keepFalse({ value: params.isPlanned }),
     hasAttachment: keepFalse({ value: params.hasAttachment }),
     from: from ? new Date(from).toISOString() : undefined,
     to: to ? new Date(to).toISOString() : undefined,
+  };
+  if (params.transactionIds && params.transactionIds.length > MAX_TRANSACTION_IDS_IN_QUERY) {
+    return api.post('/transactions/search', filters);
+  }
+  return api.get('/transactions', {
+    ...filters,
+    transactionIds: params.transactionIds === undefined ? undefined : params.transactionIds.join(',') || 'none',
   });
 };
 
@@ -136,11 +145,17 @@ export type TransactionFilterParams = Omit<
 export const loadTransactionsSummary = async (
   params: TransactionFilterParams,
 ): Promise<TransactionsSummaryResponse> => {
-  return api.get('/transactions/summary', {
+  const filters = {
     ...params,
-    transactionIds: params.transactionIds === undefined ? undefined : params.transactionIds.join(',') || 'none',
     isPlanned: keepFalse({ value: params.isPlanned }),
     hasAttachment: keepFalse({ value: params.hasAttachment }),
+  };
+  if (params.transactionIds && params.transactionIds.length > MAX_TRANSACTION_IDS_IN_QUERY) {
+    return api.post('/transactions/summary/search', filters);
+  }
+  return api.get('/transactions/summary', {
+    ...filters,
+    transactionIds: params.transactionIds === undefined ? undefined : params.transactionIds.join(',') || 'none',
   });
 };
 

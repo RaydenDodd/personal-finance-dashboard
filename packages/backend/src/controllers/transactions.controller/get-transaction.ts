@@ -14,36 +14,42 @@ import {
   transactionFilterFields,
 } from './transaction-filters';
 
-const schema = z.object({
-  query: withDateOrder(
-    z
-      .object({
-        order: z.enum(SORT_DIRECTIONS).optional().default(SORT_DIRECTIONS.desc),
-        sortBy: z.enum(TRANSACTION_SORT_FIELD).optional(),
-        limit: z.preprocess((val) => Number(val), z.number().int().positive().max(1000)).optional(),
-        // Pagination row offset. Named `offset` to match the shared pagination vocabulary;
-        // the model still calls this `from` internally (mapped in the handler below).
-        offset: z
-          .preprocess((val) => Number(val), z.number().int().nonnegative())
-          .optional()
-          .default(0),
-        includeRefundedAmount: booleanQuery().optional(),
-        ...transactionFilterFields,
-      })
-      .refine(isAmountRangeOrdered, amountRangeIssue)
-      .refine(isRefundPivotPaired, refundPivotPairIssue),
-  ),
-});
+const listFilters = withDateOrder(
+  z
+    .object({
+      order: z.enum(SORT_DIRECTIONS).optional().default(SORT_DIRECTIONS.desc),
+      sortBy: z.enum(TRANSACTION_SORT_FIELD).optional(),
+      limit: z.preprocess((val) => Number(val), z.number().int().positive().max(1000)).optional(),
+      // Pagination row offset. Named `offset` to match the shared pagination vocabulary;
+      // the model still calls this `from` internally (mapped in the handler below).
+      offset: z
+        .preprocess((val) => Number(val), z.number().int().nonnegative())
+        .optional()
+        .default(0),
+      includeRefundedAmount: booleanQuery().optional(),
+      ...transactionFilterFields,
+    })
+    .refine(isAmountRangeOrdered, amountRangeIssue)
+    .refine(isRefundPivotPaired, refundPivotPairIssue),
+);
 
-export default createController(schema, async ({ user, query }) => {
-  const { offset, ...filters } = query;
+const list = async ({ userId, selection }: { userId: number; selection: z.output<typeof listFilters> }) => {
+  const { offset, ...filters } = selection;
 
   const transactions = await transactionsService.getTransactions({
     ...toServiceFilters(filters),
     from: offset,
-    userId: user.id,
+    userId,
   });
 
   // Serialize: convert cents to decimal for API response
   return { data: serializeTransactions(transactions) };
-});
+};
+
+export default createController(z.object({ query: listFilters }), ({ user, query }) =>
+  list({ userId: user.id, selection: query }),
+);
+
+export const searchTransactions = createController(z.object({ body: listFilters }), ({ user, body }) =>
+  list({ userId: user.id, selection: body }),
+);

@@ -153,6 +153,9 @@ export function setupMiddleware(app: Express) {
     const largePaths: Record<string, string[]> = {
       '1mb': [
         `${API_PREFIX}/investments/securities/prices/bulk-upload`,
+        // Exact transaction selections can span several years of purchases.
+        `${API_PREFIX}/transactions/search`,
+        `${API_PREFIX}/transactions/summary/search`,
         // A manual categorization run can carry up to AI_CATEGORIZATION_MAX_TRANSACTIONS_PER_RUN
         // transaction ids, which is ~200KB of UUIDs.
         `${API_PREFIX}/user/ai/categorization/trigger`,

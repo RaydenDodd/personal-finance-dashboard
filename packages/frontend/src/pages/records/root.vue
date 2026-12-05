@@ -611,7 +611,10 @@ const resetFiltersAndView = () => {
 // Initialize filters from query parameters (e.g. deep links from the dashboard),
 // otherwise from the previous visit in this tab.
 onMounted(() => {
-  const queryFilters = parseFiltersFromQuery({ query: route.query });
+  const queryFilters = parseFiltersFromQuery({
+    query: route.query,
+    rewardTransactionIds: router.options.history.state.rewardTransactionIds,
+  });
   const stored = queryFilters ? null : parseStoredFilters({ raw: sessionStorage.getItem(STORED_FILTERS_KEY) });
   const initialFilters = queryFilters ?? stored?.filters;
 
