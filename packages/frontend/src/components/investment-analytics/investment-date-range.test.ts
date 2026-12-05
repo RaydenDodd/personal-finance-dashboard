@@ -26,6 +26,7 @@ describe('investment date controls', () => {
     });
     try {
       const calendar = wrapper.getComponent(PeriodSelector);
+      expect(calendar.props('showPresetsOnDay')).toBe(true);
       const presets = calendar.props('presets')!;
       expect(presets.map(({ label }) => label)).toEqual(['1D', '1W', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX']);
       const buttons = [...target.querySelectorAll('button')];

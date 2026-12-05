@@ -18,6 +18,7 @@ const props = withDefaults(
     payday?: number;
     fluid?: boolean;
     label?: string;
+    showPresetsOnDay?: boolean;
     triggerLabel?: string;
     navigation?: { previous: Period | null; next: Period | null };
   }>(),
@@ -64,6 +65,7 @@ function navigate(direction: -1 | 1) {
       :presets="presets"
       :earliest-date="earliestDate"
       :label="label"
+      :show-presets-on-day="showPresetsOnDay"
       @update:model-value="(value, preset) => emit('update:modelValue', value, preset)"
     >
       <template #trigger="{ triggerText }">

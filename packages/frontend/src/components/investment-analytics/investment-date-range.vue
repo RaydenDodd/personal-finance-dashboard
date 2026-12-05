@@ -74,13 +74,14 @@ function setPeriod(value: Period, preset?: DateSelectorPreset) {
   <component :is="widget ? WidgetHeaderControls : 'div'" v-if="fullPage">
     <div class="flex min-w-0 flex-wrap items-center gap-1.5" data-chart-controls data-testid="investment-date-range">
       <PeriodSelector
-        class="w-56 max-w-full"
+        class="w-64 max-w-full @md/widget-header:w-72"
         :model-value="period"
         :earliest-date="earliestDate"
         :presets="presets"
         :navigation="navigation"
         label="Date range"
         trigger-label="Choose investment date range"
+        show-presets-on-day
         fluid
         @update:model-value="setPeriod"
         @navigate="model = $event === -1 ? shifted.previous : shifted.next"

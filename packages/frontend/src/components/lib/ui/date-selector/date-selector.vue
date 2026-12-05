@@ -24,6 +24,7 @@ const props = withDefaults(
     presets?: DateSelectorPreset[];
     earliestDate?: Date;
     label?: string;
+    showPresetsOnDay?: boolean;
     popoverClassName?: string;
     allowedFilterModes?: DateSelectorFilterMode[];
   }>(),
@@ -99,6 +100,7 @@ function handleCancel() {
       :presets="presets"
       :earliest-date="earliestDate"
       :label="label"
+      :show-presets-on-day="showPresetsOnDay"
       :allowed-filter-modes="allowedFilterModes"
       @apply="applyAndClose"
       @cancel="handleCancel"

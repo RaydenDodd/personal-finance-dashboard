@@ -26,6 +26,7 @@ const props = defineProps<{
   presets?: DateSelectorPreset[];
   earliestDate?: Date;
   label?: string;
+  showPresetsOnDay?: boolean;
   allowedFilterModes?: DateSelectorFilterModeType[];
 }>();
 
@@ -83,7 +84,9 @@ const years = computed(() => {
   return Array.from({ length: count }, (_, i) => currentYear - i);
 });
 
-const showPresetsSidebar = computed(() => !isMobile.value && activePeriodType.value !== 'day');
+const showPresetsSidebar = computed(
+  () => !isMobile.value && (props.showPresetsOnDay || activePeriodType.value !== 'day'),
+);
 
 const inputValue = ref('');
 
