@@ -415,7 +415,8 @@ export function fundOverlap(
   options?: { includeDetails?: boolean; pair?: [string, string] },
 ): InvestmentFundOverlap[] {
   const result: InvestmentFundOverlap[] = [];
-  const active = holdings.filter((h) => h.isFund);
+  const active = holdings.filter((h) => h.isFund && (!options?.pair || options.pair.includes(h.id)));
+  if (active.length < 2) return result;
   const byFund = new Map(snapshots.map((s) => [s.fundId, s]));
   // Normalize composition to 100 transient units once per fund. No positions,
   // account records or synthetic financial values are persisted by this calculation.
@@ -449,6 +450,12 @@ export function fundOverlap(
         : [],
     ]),
   );
+  const positionsByFund = new Map(
+    [...flattenedByFund].map(([id, rows]) => [id, new Map(rows.map((row) => [row.id, row]))]),
+  );
+  const partialByFund = new Map(
+    [...flattenedByFund].map(([id, rows]) => [id, new Big(sum(rows.map((row) => row.totalValue))!).lt(100)]),
+  );
   for (let i = 0; i < active.length; i++)
     for (let j = i + 1; j < active.length; j++) {
       const left = active[i]!;
@@ -457,12 +464,11 @@ export function fundOverlap(
       const b = byFund.get(right.id);
       const leftRows = flattenedByFund.get(left.id)!;
       const rightRows = flattenedByFund.get(right.id)!;
-      const leftById = new Map(leftRows.map((row) => [row.id, row]));
-      const rightById = new Map(rightRows.map((row) => [row.id, row]));
+      const leftById = positionsByFund.get(left.id)!;
+      const rightById = positionsByFund.get(right.id)!;
+      const partial = partialByFund.get(left.id) || partialByFund.get(right.id);
       const shared: InvestmentFundOverlap['shared'] = [];
-      const includeDetails =
-        options?.includeDetails !== false ||
-        Boolean(options?.pair?.includes(left.id) && options?.pair?.includes(right.id));
+      const includeDetails = options?.includeDetails !== false || Boolean(options?.pair);
       let sharedCount = 0;
       let overlap = new Big(0);
       for (const ah of leftRows) {
@@ -495,20 +501,13 @@ export function fundOverlap(
         weightedOverlap: a && b ? overlap.toString() : null,
         sharedCount,
         detailsLoaded: includeDetails,
-        coverage:
-          !a || !b
-            ? 'unavailable'
-            : new Big(sum(leftRows.map((r) => r.totalValue))!).lt(100) ||
-                new Big(sum(rightRows.map((r) => r.totalValue))!).lt(100)
-              ? 'partial'
-              : 'verified',
+        coverage: !a || !b ? 'unavailable' : partial ? 'partial' : 'verified',
         leftDate: a?.asOf ?? null,
         rightDate: b?.asOf ?? null,
         shared,
         ...(!a || !b
           ? { reason: 'A dated fund composition is missing for one or both funds.' }
-          : new Big(sum(leftRows.map((r) => r.totalValue))!).lt(100) ||
-              new Big(sum(rightRows.map((r) => r.totalValue))!).lt(100)
+          : partial
             ? {
                 reason:
                   'Known reported companies only. Unreported composition may add overlap or change which companies appear unique.',

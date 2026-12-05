@@ -15,6 +15,7 @@ import {
 } from '@bt/shared/types/investment-market';
 import { Money } from '@common/types/money';
 import { ValidationError } from '@js/errors';
+import { logger } from '@js/utils/logger';
 import BrokerPortfolioData from '@models/investments/broker-portfolio-data.model';
 import InvestmentFundSnapshots from '@models/investments/fund-holdings-snapshot.model';
 import InvestmentTransaction from '@models/investments/investment-transaction.model';
@@ -40,18 +41,16 @@ import { usesUsEquitySession } from '@services/investments/securities-price/regu
 import type { SecurityPriceRow } from '@services/stats/get-combined-balance-history/security-price-lookup';
 import type { TransactionRow } from '@services/stats/get-combined-balance-history/types';
 import Big from 'big.js';
-import { logger } from '@js/utils/logger';
 import { performance } from 'node:perf_hooks';
 import { Op, literal } from 'sequelize';
 
 import { getAccountGainSources } from './account-gain-sources';
 import { reconcileAccountGains } from './account-gains';
 import { compactAnalytics } from './compact-response';
+import { sqlRows } from './daily-account-cache';
 import { dailyPositionChange } from './daily-performance';
 import { getFundSnapshots, latestFundSnapshots } from './fund-snapshots';
 import { buildHistory, HistoryPriceIndexCache } from './history';
-import { createPriceDateResolver, InvestmentSecurityPriceCache } from './price-window-cache';
-import { sqlRows } from './daily-account-cache';
 import {
   allocation,
   fundOverlap,
@@ -67,6 +66,7 @@ import { nativeExternalFlow } from './native-transfer';
 import { consolidatedReturns, normalizeComparableSeries, recordedPriceReturns } from './performance';
 import { positionPeriodDates, positionPeriodReturns } from './position-performance';
 import { currentHoldingsPriceRisk } from './price-risk';
+import { createPriceDateResolver, InvestmentSecurityPriceCache } from './price-window-cache';
 import { sourceQuantityEvidence } from './source-quantity-evidence';
 
 const decimal = (m: Money | string | number): string => (Money.isMoney(m) ? m.toDecimalString(18) : String(m));
@@ -94,6 +94,7 @@ async function getAnalyticsImpl({
   performanceFrom,
   performanceThrough,
   compact = false,
+  compositionOnly = false,
   overlapPair,
   rangeBase,
   priceRevision,
@@ -106,6 +107,7 @@ async function getAnalyticsImpl({
   performanceFrom?: string;
   performanceThrough?: string;
   compact?: boolean;
+  compositionOnly?: boolean;
   overlapPair?: [string, string];
   /** Internal worker optimization; caller must verify identical scope and source revision. */
   rangeBase?: InvestmentAnalytics;
@@ -130,19 +132,22 @@ async function getAnalyticsImpl({
   const userCurrency = await UsersCurrencies.getCurrency({ userId, isDefaultCurrency: true });
   const currencyCode = userCurrency?.currency.code ?? 'USD';
   const today = easternDate();
+  const focusedComposition = compositionOnly || Boolean(overlapPair);
   const reuseBase = Boolean(rangeBase && performanceFrom && performanceThrough && compact && !overlapPair);
   const priceDate = createPriceDateResolver();
   const [brokers, balances, transactions, transfers, storedSnapshots] = await Promise.all([
     BrokerPortfolioData.findAll({ where: { portfolioId: { [Op.in]: ids } } }),
     PortfolioBalances.findAll({ where: { portfolioId: { [Op.in]: ids } } }),
-    InvestmentTransaction.findAll({
-      where: { portfolioId: { [Op.in]: ids }, date: { [Op.lte]: `${today}T23:59:59.999Z` } },
-      include: [{ model: Securities, as: 'security' }],
-      order: [
-        ['date', 'ASC'],
-        ['createdAt', 'ASC'],
-      ],
-    }),
+    focusedComposition
+      ? Promise.resolve([])
+      : InvestmentTransaction.findAll({
+          where: { portfolioId: { [Op.in]: ids }, date: { [Op.lte]: `${today}T23:59:59.999Z` } },
+          include: [{ model: Securities, as: 'security' }],
+          order: [
+            ['date', 'ASC'],
+            ['createdAt', 'ASC'],
+          ],
+        }),
     PortfolioTransfers.findAll({
       where: {
         userId,
@@ -151,7 +156,7 @@ async function getAnalyticsImpl({
       },
       order: [['date', 'ASC']],
     }),
-    getFundSnapshots(userId),
+    getFundSnapshots(userId, today),
   ]);
   phase('sourceReadsMs');
   const transactionsBySecurity = Map.groupBy(transactions, (t) => String(t.securityId));
@@ -172,65 +177,6 @@ async function getAnalyticsImpl({
   ];
   const securities = securityIds.length ? await Securities.findAll({ where: { id: { [Op.in]: securityIds } } }) : [];
   fundSnapshots = resolveFundIdentities(fundSnapshots, securities);
-  const benchmarksSecurities = await Securities.findAll({
-    where: { symbol: { [Op.in]: benchmarkSymbols }, currencyCode },
-  });
-  const priceIds = [...new Set([...securityIds, ...benchmarksSecurities.map((item) => item.id)])].sort();
-  const priceNow = Date.now();
-  const loadPriceRows = async (requestedIds: string[], from: number, through: number): Promise<AnalyticsPrice[]> => requestedIds.length ? (await SecurityPricing.findAll({
-    where: {
-      securityId: { [Op.in]: requestedIds },
-      date: { [Op.lte]: new Date(through) },
-      // Account analytics replay daily values. Keep daily bars and recent real
-      // quotes; individual security charts still load the complete native history.
-      [Op.or]: [
-        { priceAsOf: null },
-        literal(`("date" AT TIME ZONE 'UTC') = date_trunc('day', "date" AT TIME ZONE 'UTC')`),
-        { date: { [Op.gte]: new Date(from) } },
-      ],
-    },
-    order: [['date', 'ASC']],
-    attributes: ['securityId', 'date', 'priceClose', 'unadjustedClose', 'source', 'priceAsOf', 'previousClose'],
-    raw: true,
-  })) as unknown as AnalyticsPrice[] : [];
-  const canReusePrices = priceRevision && process.env.INVESTMENT_WORKER_ROLE === 'true' && priceIds.length > 0;
-  let revisions = new Map<string, string>();
-  if (canReusePrices) {
-    const changed = await sqlRows<{ securityId: string; revision: string }>(
-      'SELECT "securityId",revision::text AS revision FROM "InvestmentSecurityPriceRevisions" WHERE "securityId" IN (:ids)',
-      { ids: ['*', ...priceIds] },
-    );
-    const byId = new Map(changed.map((row) => [row.securityId, row.revision]));
-    // Missing security entries represent unchanged pre-migration rows.
-    revisions = new Map(priceIds.map((id) => [String(id), (byId.get('*') ?? '0') + ':' + (byId.get(id) ?? '0')]));
-  }
-  const { rows: loadedPrices, hit: priceCacheHit, loadedSecurities, reusedSecurities } = canReusePrices
-    ? await priceWindow.read(revisions, priceNow, loadPriceRows)
-    : { rows: await loadPriceRows(priceIds, priceNow - 7 * 86400000, priceNow), hit: false, loadedSecurities: priceIds.length, reusedSecurities: 0 };
-  const usSessionIds = new Set(
-    [...securities, ...benchmarksSecurities].filter(usesUsEquitySession).map((s) => String(s.id)),
-  );
-  const observationEligibility = new Map<number, boolean>();
-  const allowedObservation = (instant: Date | string) => {
-    const timestamp = +new Date(instant);
-    let allowed = observationEligibility.get(timestamp);
-    if (allowed === undefined) {
-      allowed = usEquityObservationAllowed(instant);
-      observationEligibility.set(timestamp, allowed);
-    }
-    return allowed;
-  };
-  const prices = loadedPrices.filter(
-    (p) =>
-      p.source !== 'yahoo' ||
-      !p.priceAsOf ||
-      !!p.previousClose ||
-      !usSessionIds.has(p.securityId) ||
-      allowedObservation(p.priceAsOf),
-  );
-  const pricesBySecurity = new Map<string, (typeof prices)[number][]>(Map.groupBy(prices, (p) => p.securityId));
-  const baseHoldings = reuseBase ? new Map(rangeBase!.holdings.map((h) => [h.id, h])) : undefined;
-  phase('securityPricesMs');
   const health: InvestmentAnalytics['health'] = [];
   const holdingsByIdentity = new Map<string, InvestmentHolding>();
   for (const h of allHoldingValues) {
@@ -469,6 +415,379 @@ async function getAnalyticsImpl({
   };
   metrics.unknownPositionCount = metric(String(holdings.filter((h) => h.marketValue === null).length));
   metrics.unknownCashCount = metric(String(portfolios.filter((p) => p.cash === null).length));
+  for (const h of holdings) {
+    const nativeBasis = sum(
+      (nativeHoldingsBySecurity.get(h.securityId) ?? []).map((v) => (v.costBasisKnown === false ? null : v.costBasis)),
+    );
+    h.averageCost =
+      nativeBasis !== null && new Big(h.quantity).gt(0) ? new Big(nativeBasis).div(h.quantity).toString() : null;
+    h.unrealizedGain =
+      h.marketValue !== null && h.costBasis !== null ? new Big(h.marketValue).minus(h.costBasis).toString() : null;
+    h.unrealizedPercent = percent(h.unrealizedGain, h.costBasis);
+    h.weight = percent(h.marketValue, marketValue ?? new Big(knownSecurities).plus(knownCash).toString());
+  }
+  const buildComposition = () => {
+    const allocationValue = marketValue ?? new Big(knownSecurities).plus(knownCash).toString();
+    const exposure = lookThrough(holdings, fundSnapshots, allocationValue);
+    fillMissingCompanyClassifications(exposure.filter(isCompanyExposure), securities);
+    fillMissingCompanyClassifications(
+      holdings.filter((h) => !h.isFund && h.assetClass === 'stocks'),
+      securities,
+    );
+    const fundValue = sum(holdings.filter((h) => h.isFund).map((h) => h.marketValue));
+    const coveredFundValue = sum(
+      holdings
+        .filter((h) => h.isFund)
+        .map((h) => {
+          if (h.marketValue === null) return null;
+          const snapshot = fundSnapshots.find((s) => s.fundId === h.id);
+          return new Big(h.marketValue)
+            .times(snapshot?.coverage ?? '0')
+            .div(100)
+            .toString();
+        }),
+    );
+    const lookThroughCoverage = percent(coveredFundValue, fundValue) ?? '0';
+    metrics.lookThroughCoverage = metric(lookThroughCoverage);
+    const rankedExposure = exposure.filter(isCompanyExposure).sort((a, b) => new Big(b.totalValue).cmp(a.totalValue));
+    metrics.topFiveConcentration = metric(
+      percent(sum(rankedExposure.slice(0, 5).map((e) => e.totalValue)), allocationValue),
+    );
+    metrics.topTenConcentration = metric(
+      percent(sum(rankedExposure.slice(0, 10).map((e) => e.totalValue)), allocationValue),
+    );
+    if (marketValue === null || exposure.some((e) => e.unknown))
+      for (const key of ['topFiveConcentration', 'topTenConcentration'])
+        if (metrics[key]!.value !== null)
+          metrics[key] = {
+            ...metrics[key]!,
+            status: 'partial',
+            reason:
+              'Percent of known investment assets. Unidentified fund exposure and unknown cash are excluded; they may change concentration.',
+          };
+    const allocations: InvestmentAnalytics['allocations'] = {};
+    allocations.holdings = allocation(
+      holdings.map((h) => ({ key: h.id, label: h.symbol, value: h.marketValue, id: h.id })),
+      allocationValue,
+    );
+    if (new Big(knownCash).gt(0))
+      allocations.holdings.push({
+        key: 'cash',
+        label: 'Investment cash',
+        value: knownCash,
+        percent: percent(knownCash, allocationValue),
+        securityIds: [],
+      });
+    const nonCompanyValue = sum([
+      ...exposure.filter((e) => !e.unknown && !isCompanyExposure(e)).map((e) => e.totalValue),
+      knownCash,
+    ])!;
+    metrics.nonCompanyValue = metric(nonCompanyValue);
+    metrics.nonCompanyWeight = metric(percent(nonCompanyValue, allocationValue));
+    allocations.underlying = allocation(
+      [
+        ...exposure
+          .filter((e) => e.unknown || isCompanyExposure(e))
+          .map((e) => ({ key: e.id, label: e.unknown ? e.name : e.symbol, value: e.totalValue, id: e.id })),
+        ...(new Big(nonCompanyValue).eq(0)
+          ? []
+          : [{ key: 'non-company', label: 'Non-company assets', value: nonCompanyValue, id: 'non-company' }]),
+      ],
+      allocationValue,
+    );
+    for (const mode of ['sector', 'industry', 'country', 'region', 'marketCap', 'style', 'assetClass'] as const)
+      allocations[mode] = allocation(
+        exposure.map((e) => {
+          const label =
+            mode !== 'assetClass' && !e.unknown && !isCompanyExposure(e)
+              ? 'Non-company assets'
+              : mode === 'country'
+                ? (investmentIssuerCountry(e.country) ?? 'Unknown')
+                : (e[mode] ?? 'Unknown');
+          return { key: label, label, value: e.totalValue, id: e.id };
+        }),
+        allocationValue,
+      );
+    allocations.usInternational = allocation(
+      exposure.map((e) => {
+        const label =
+          !e.unknown && !isCompanyExposure(e)
+            ? 'Non-company assets'
+            : !investmentIssuerCountry(e.country)
+              ? 'Unknown'
+              : investmentIssuerCountry(e.country) === 'US'
+                ? 'US'
+                : 'International';
+        return { key: label, label, value: e.totalValue, id: e.id };
+      }),
+      allocationValue,
+    );
+    allocations.development = allocation(
+      exposure.map((e) => ({
+        key: !e.unknown && !isCompanyExposure(e) ? 'Non-company assets' : (e.market ?? 'Unknown'),
+        label: !e.unknown && !isCompanyExposure(e) ? 'Non-company assets' : (e.market ?? 'Unknown'),
+        value: e.totalValue,
+        id: e.id,
+      })),
+      allocationValue,
+    );
+    if (new Big(knownCash).gt(0)) {
+      for (const mode of [
+        'sector',
+        'industry',
+        'country',
+        'region',
+        'marketCap',
+        'style',
+        'usInternational',
+        'development',
+        'assetClass',
+      ]) {
+        const key = mode === 'assetClass' ? 'Cash' : 'Non-company assets';
+        const row = allocations[mode]?.find((r) => r.key === key);
+        if (row) {
+          row.value = new Big(row.value ?? 0).plus(knownCash).toString();
+          row.percent = percent(row.value, allocationValue);
+        } else
+          allocations[mode]?.push({
+            key,
+            label: key,
+            value: knownCash,
+            percent: percent(knownCash, allocationValue),
+            securityIds: [],
+          });
+      }
+    }
+    for (const mode of ['brokerage', 'accountType'] as const)
+      allocations[mode] = allocation(
+        portfolios.map((p) => ({
+          key: mode === 'brokerage' ? p.broker : p.accountType,
+          label: mode === 'brokerage' ? p.broker : p.accountType,
+          value:
+            p.marketValue ??
+            sum([
+              ...holdings
+                .flatMap((h) => h.accounts)
+                .filter((a) => a.portfolioId === p.id && a.marketValue !== null)
+                .map((a) => a.marketValue),
+              p.cash ?? '0',
+            ]),
+          id: p.id,
+        })),
+        allocationValue,
+      );
+    for (const p of portfolios) {
+      health.push({
+        id: `history:${p.id}`,
+        portfolioId: p.id,
+        label: `${p.name} history`,
+        status: p.historyComplete ? 'verified' : 'partial',
+        detail: p.historyComplete
+          ? 'Native transaction history is available; historical replay may use documented approximations.'
+          : 'Opening positions, funding or corporate-action coverage is incomplete; returns are withheld.',
+        asOf: p.observationDate,
+      });
+      const snap = latestSnapshot(brokerById.get(p.id)?.data);
+      if (snap?.totalValue != null && p.marketValue !== null) {
+        const difference = new Big(p.marketValue).minus(snap.totalValue);
+        health.push({
+          id: `reconciliation:${p.id}`,
+          portfolioId: p.id,
+          label: `${p.name} source reconciliation`,
+          status: difference.abs().lte('0.02') ? 'verified' : 'partial',
+          detail: `Current computed value versus dated broker total: ${difference.toFixed(2)} ${currencyCode}. Newer prices may explain a difference.`,
+          asOf: snap.asOf,
+        });
+      }
+      for (let i = 0; i < p.review.length; i++)
+        health.push({
+          id: `review:${p.id}:${i}`,
+          portfolioId: p.id,
+          label: `${p.name} review`,
+          status: 'partial',
+          detail: p.review[i]!,
+        });
+    }
+    for (const h of holdings.filter((h) => h.isFund)) {
+      const snap = fundSnapshots.find((s) => s.fundId === h.id);
+      health.push({
+        id: `fund:${h.id}`,
+        securityId: h.id,
+        label: `${h.symbol} fund holdings`,
+        status: !snap
+          ? 'unavailable'
+          : new Big(snap.coverage).lt(100)
+            ? 'partial'
+            : Date.now() - new Date(snap.asOf).getTime() > 120 * 86400000
+              ? 'stale'
+              : 'verified',
+        detail: snap
+          ? `${snap.coverage}% reported · ${snap.provider} · ${snap.classificationStandard ?? 'Unspecified classification standard'}`
+          : 'No permitted composition provider is connected. Import a dated issuer CSV or JSON composition.',
+        asOf: snap?.asOf,
+      });
+      if (!snap)
+        health.push({
+          id: `fund-classification:${h.id}`,
+          securityId: h.id,
+          label: `${h.symbol} instrument classification`,
+          status: 'partial',
+          detail:
+            'Fund classification inferred from an explicit ETF, fund or fund-issuer name. Confirm using a dated source composition.',
+        });
+    }
+    return { exposure, allocations, lookThroughCoverage, fundValue };
+  };
+  const compositionStatus = async () => {
+    const [attempts, schedule] = await Promise.all([getCompositionAttempts(userId), getCompositionSchedule(userId)]);
+    return compositionStatuses(
+      holdings.filter((h) => h.isFund),
+      fundSnapshots,
+      attempts,
+      schedule?.enabled,
+    );
+  };
+  const syncDates = securities
+    .map((s) => dateString(s.pricingLastSyncedAt))
+    .filter((s): s is string => !!s)
+    .sort();
+  const refresh = {
+    supported: true,
+    lastSuccess: syncDates.at(-1) ?? null,
+    provider: [...new Set(securities.map((s) => s.providerName))].join(', ') || 'Existing market providers',
+    schedule:
+      'Prices: approximately every 5 minutes during regular US sessions (09:30–16:00 Eastern; holidays and early closes respected). One stock closing check follows the session; daily historical reconciliation runs at 06:00 Eastern. Mutual funds publish daily NAV. Fund compositions use dated disclosures and separately enabled weekly SEC checks.',
+    reason:
+      'Refresh uses the existing price services with owner-scoped visible holdings and verified benchmarks. Broker transactions are synchronized separately.',
+  };
+  const methodology = [
+    'Current positions, basis and gains reuse the native portfolio calculation service.',
+    'Historical values reuse native holdings/cash replay and dated broker quantity evidence at full precision. Missing prices and quantities remain unknown.',
+    'Supported partial holdings values remain visible independently of account-history completeness; recorded cash is included on evidenced dates.',
+    'Fund geography uses imported issuer country; exchange location and fund domicile are not substituted.',
+    'Unknown fund weights remain unreported exposure; fund wrappers are excluded from underlying totals.',
+    'Hidden portfolios are excluded from shared analytics, including explicit selections. Net-worth exclusion remains a separate setting.',
+    'Reinvestment and interest attribution require explicit source evidence; unknown reinvestment is not labeled cash.',
+  ];
+  if (focusedComposition) {
+    const composition = overlapPair ? undefined : buildComposition();
+    const result: InvestmentAnalytics = {
+      generatedAt: new Date().toISOString(),
+      selectedPortfolioIds: ids,
+      currencyCode,
+      portfolios,
+      holdings,
+      metrics,
+      allocations: composition?.allocations ?? {},
+      exposure: composition?.exposure ?? [],
+      health,
+      history: [],
+      events: [],
+      dividends: [],
+      benchmarks: [],
+      fundSnapshots,
+      composition: overlapPair ? undefined : await compositionStatus(),
+      overlap: fundOverlap(fundSnapshots, holdings, { includeDetails: Boolean(overlapPair), pair: overlapPair }),
+      coverage: {
+        historyStart: null,
+        historyEnd: null,
+        costBasisPercent:
+          percent(
+            sum(holdings.filter((h) => h.costBasis !== null && h.marketValue !== null).map((h) => h.marketValue)),
+            knownSecurities,
+          ) ?? '0',
+        pricePercent: holdings.length
+          ? String((holdings.filter((h) => h.marketValue !== null).length / holdings.length) * 100)
+          : '0',
+        lookThroughPercent: composition?.lookThroughCoverage ?? '0',
+        fundCompositionPercent: composition?.lookThroughCoverage,
+        fundValue: composition?.fundValue,
+        compositionDates: [...new Set(fundSnapshots.map((s) => s.asOf))].sort(),
+        methodology,
+      },
+      refresh,
+    };
+    if (compositionOnly)
+      logger.info('Investment composition build', {
+        totalMs: Math.round(performance.now() - started),
+        ...timings,
+        holdings: holdings.length,
+        companies: result.exposure.length,
+      });
+    return compactAnalytics(result);
+  }
+  const benchmarksSecurities = await Securities.findAll({
+    where: { symbol: { [Op.in]: benchmarkSymbols }, currencyCode },
+  });
+  const priceIds = [...new Set([...securityIds, ...benchmarksSecurities.map((item) => item.id)])].sort();
+  const priceNow = Date.now();
+  const loadPriceRows = async (requestedIds: string[], from: number, through: number): Promise<AnalyticsPrice[]> =>
+    requestedIds.length
+      ? ((await SecurityPricing.findAll({
+          where: {
+            securityId: { [Op.in]: requestedIds },
+            date: { [Op.lte]: new Date(through) },
+            // Account analytics replay daily values. Keep daily bars and recent real
+            // quotes; individual security charts still load the complete native history.
+            [Op.or]: [
+              { priceAsOf: null },
+              literal(`("date" AT TIME ZONE 'UTC') = date_trunc('day', "date" AT TIME ZONE 'UTC')`),
+              { date: { [Op.gte]: new Date(from) } },
+            ],
+          },
+          order: [['date', 'ASC']],
+          attributes: ['securityId', 'date', 'priceClose', 'unadjustedClose', 'source', 'priceAsOf', 'previousClose'],
+          raw: true,
+        })) as unknown as AnalyticsPrice[])
+      : [];
+  const canReusePrices = priceRevision && process.env.INVESTMENT_WORKER_ROLE === 'true' && priceIds.length > 0;
+  let revisions = new Map<string, string>();
+  if (canReusePrices) {
+    const changed = await sqlRows<{ securityId: string; revision: string }>(
+      'SELECT "securityId",revision::text AS revision FROM "InvestmentSecurityPriceRevisions" WHERE "securityId" IN (:ids)',
+      { ids: ['*', ...priceIds] },
+    );
+    const byId = new Map(changed.map((row) => [row.securityId, row.revision]));
+    // Missing security entries represent unchanged pre-migration rows.
+    revisions = new Map(priceIds.map((id) => [String(id), (byId.get('*') ?? '0') + ':' + (byId.get(id) ?? '0')]));
+  }
+  const {
+    rows: loadedPrices,
+    hit: priceCacheHit,
+    loadedSecurities,
+    reusedSecurities,
+  } = canReusePrices
+    ? await priceWindow.read(revisions, priceNow, loadPriceRows)
+    : {
+        rows: await loadPriceRows(priceIds, priceNow - 7 * 86400000, priceNow),
+        hit: false,
+        loadedSecurities: priceIds.length,
+        reusedSecurities: 0,
+      };
+  const usSessionIds = new Set(
+    [...securities, ...benchmarksSecurities].filter(usesUsEquitySession).map((s) => String(s.id)),
+  );
+  const observationEligibility = new Map<number, boolean>();
+  const allowedObservation = (instant: Date | string) => {
+    const timestamp = +new Date(instant);
+    let allowed = observationEligibility.get(timestamp);
+    if (allowed === undefined) {
+      allowed = usEquityObservationAllowed(instant);
+      observationEligibility.set(timestamp, allowed);
+    }
+    return allowed;
+  };
+  const prices = loadedPrices.filter(
+    (p) =>
+      p.source !== 'yahoo' ||
+      !p.priceAsOf ||
+      !!p.previousClose ||
+      !usSessionIds.has(p.securityId) ||
+      allowedObservation(p.priceAsOf),
+  );
+  const pricesBySecurity = new Map<string, (typeof prices)[number][]>(Map.groupBy(prices, (p) => p.securityId));
+  const baseHoldings = reuseBase ? new Map(rangeBase!.holdings.map((h) => [h.id, h])) : undefined;
+  phase('securityPricesMs');
   const knownBasisAccounts = holdings
     .flatMap((h) => h.accounts)
     .filter((a) => a.costBasis !== null && a.marketValue !== null);
@@ -551,23 +870,15 @@ async function getAnalyticsImpl({
   const dailyCapital = new Map<string, string>();
   const dividendsBySecurity = Map.groupBy(dividends, (d) => d.securityId);
   for (const h of holdings) {
-    const nativeBasis = sum(
-      (nativeHoldingsBySecurity.get(h.securityId) ?? [])
-        .map((v) => (v.costBasisKnown === false ? null : v.costBasis)),
-    );
-    h.averageCost =
-      nativeBasis !== null && new Big(h.quantity).gt(0) ? new Big(nativeBasis).div(h.quantity).toString() : null;
-    h.unrealizedGain =
-      h.marketValue !== null && h.costBasis !== null ? new Big(h.marketValue).minus(h.costBasis).toString() : null;
-    h.unrealizedPercent = percent(h.unrealizedGain, h.costBasis);
-    h.weight = percent(h.marketValue, marketValue ?? new Big(knownSecurities).plus(knownCash).toString());
     h.dividends = sum((dividendsBySecurity.get(h.securityId) ?? []).map((d) => d.amount));
     const series = pricesBySecurity.get(h.securityId) ?? [];
     // Standard price returns are already in the same-revision snapshot. Only custom return is overlaid.
     const previousReturns = baseHoldings?.get(h.id)?.periodReturns;
-    h.periodReturns = previousReturns ? { ...previousReturns } : recordedPriceReturns(
-      series.map((p) => ({ date: new Date(p.date).toISOString(), price: decimal(p.priceClose) })),
-    );
+    h.periodReturns = previousReturns
+      ? { ...previousReturns }
+      : recordedPriceReturns(
+          series.map((p) => ({ date: new Date(p.date).toISOString(), price: decimal(p.priceClose) })),
+        );
     if (performanceFrom && performanceThrough) {
       const opening = series.findLast((p) => priceDate(p.date) < performanceFrom);
       const closing = series.findLast((p) => priceDate(p.date) <= performanceThrough);
@@ -618,9 +929,7 @@ async function getAnalyticsImpl({
     ) {
       const securityTrades = transactionsBySecurity.get(h.securityId) ?? [];
       const dayTrades = securityTrades.filter(
-        (t) =>
-          investmentPriceDate(t.date) === sessionDate &&
-          (t.category === 'buy' || t.category === 'sell'),
+        (t) => investmentPriceDate(t.date) === sessionDate && (t.category === 'buy' || t.category === 'sell'),
       );
       const daily =
         h.marketValue === null ||
@@ -718,9 +1027,7 @@ async function getAnalyticsImpl({
       .map((h) => h.securityId),
   )) {
     const trades = (transactionsBySecurity.get(id) ?? []).filter(
-      (t) =>
-        investmentPriceDate(t.date) === currentSession &&
-        (t.category === 'buy' || t.category === 'sell'),
+      (t) => investmentPriceDate(t.date) === currentSession && (t.category === 'buy' || t.category === 'sell'),
     );
     if (!trades.length) continue;
     const previous = pricesBySecurity.get(id)?.findLast((p) => investmentPriceDate(p.date) < currentSession);
@@ -770,7 +1077,11 @@ async function getAnalyticsImpl({
   if (performanceThrough) baselineDays.add(performanceThrough);
   const positionBaselines = new Map<string, string>();
   const positionQuantities = new Map<string, string | null>();
-  const { index: preparedPriceIndex, reused: reusedPriceIndexes } = preparedPrices.prepare(pricesBySecurity, priceDate, Boolean(canReusePrices));
+  const { index: preparedPriceIndex, reused: reusedPriceIndexes } = preparedPrices.prepare(
+    pricesBySecurity,
+    priceDate,
+    Boolean(canReusePrices),
+  );
   const reusePriceIndex = reusedPriceIndexes === pricesBySecurity.size && pricesBySecurity.size > 0;
   const shareUnitFactor = preparedPriceIndex.shareUnitFactor;
   phase('priceIndexMs');
@@ -792,12 +1103,7 @@ async function getAnalyticsImpl({
     ...nativeRows,
     ...brokers.flatMap(
       (b) =>
-        sourceQuantityEvidence(
-          b.portfolioId,
-          b.data,
-          securities,
-          nativeRowsByPortfolio.get(b.portfolioId) ?? [],
-        ).rows,
+        sourceQuantityEvidence(b.portfolioId, b.data, securities, nativeRowsByPortfolio.get(b.portfolioId) ?? []).rows,
     ),
   ].sort((a, b) => +a.date - +b.date);
   phase('positionEvidenceMs');
@@ -972,9 +1278,15 @@ async function getAnalyticsImpl({
         const custom = calculated.get(h.id);
         return {
           ...h,
-          periodReturns: { ...h.periodReturns, ...(custom?.periodReturns?.custom !== undefined ? { custom: custom.periodReturns.custom } : {}) },
+          periodReturns: {
+            ...h.periodReturns,
+            ...(custom?.periodReturns?.custom !== undefined ? { custom: custom.periodReturns.custom } : {}),
+          },
           personalReturns: { ...h.personalReturns, custom: custom?.personalReturns?.custom ?? null },
-          personalGains: { ...h.personalGains, ...(custom?.personalGains?.custom != null ? { custom: custom.personalGains.custom } : {}) },
+          personalGains: {
+            ...h.personalGains,
+            ...(custom?.personalGains?.custom != null ? { custom: custom.personalGains.custom } : {}),
+          },
         };
       }),
       performanceTotals: { ...rangeBase.performanceTotals, ...periodTotals },
@@ -1032,215 +1344,7 @@ async function getAnalyticsImpl({
         exactPoints[0]!.marketValue!,
       );
   phase('positionReturnsMs');
-  const allocationValue = marketValue ?? new Big(knownSecurities).plus(knownCash).toString();
-  const exposure = lookThrough(holdings, fundSnapshots, allocationValue);
-  fillMissingCompanyClassifications(exposure.filter(isCompanyExposure), securities);
-  fillMissingCompanyClassifications(
-    holdings.filter((h) => !h.isFund && h.assetClass === 'stocks'),
-    securities,
-  );
-  const fundValue = sum(holdings.filter((h) => h.isFund).map((h) => h.marketValue));
-  const coveredFundValue = sum(
-    holdings
-      .filter((h) => h.isFund)
-      .map((h) => {
-        if (h.marketValue === null) return null;
-        const snapshot = fundSnapshots.find((s) => s.fundId === h.id);
-        return new Big(h.marketValue)
-          .times(snapshot?.coverage ?? '0')
-          .div(100)
-          .toString();
-      }),
-  );
-  const lookThroughCoverage = percent(coveredFundValue, fundValue) ?? '0';
-  metrics.lookThroughCoverage = metric(lookThroughCoverage);
-  const rankedExposure = exposure.filter(isCompanyExposure).sort((a, b) => new Big(b.totalValue).cmp(a.totalValue));
-  metrics.topFiveConcentration = metric(
-    percent(sum(rankedExposure.slice(0, 5).map((e) => e.totalValue)), allocationValue),
-  );
-  metrics.topTenConcentration = metric(
-    percent(sum(rankedExposure.slice(0, 10).map((e) => e.totalValue)), allocationValue),
-  );
-  if (marketValue === null || exposure.some((e) => e.unknown))
-    for (const key of ['topFiveConcentration', 'topTenConcentration'])
-      if (metrics[key]!.value !== null)
-        metrics[key] = {
-          ...metrics[key]!,
-          status: 'partial',
-          reason:
-            'Percent of known investment assets. Unidentified fund exposure and unknown cash are excluded; they may change concentration.',
-        };
-  const allocations: InvestmentAnalytics['allocations'] = {};
-  allocations.holdings = allocation(
-    holdings.map((h) => ({ key: h.id, label: h.symbol, value: h.marketValue, id: h.id })),
-    allocationValue,
-  );
-  if (new Big(knownCash).gt(0))
-    allocations.holdings.push({
-      key: 'cash',
-      label: 'Investment cash',
-      value: knownCash,
-      percent: percent(knownCash, allocationValue),
-      securityIds: [],
-    });
-  const nonCompanyValue = sum([
-    ...exposure.filter((e) => !e.unknown && !isCompanyExposure(e)).map((e) => e.totalValue),
-    knownCash,
-  ])!;
-  metrics.nonCompanyValue = metric(nonCompanyValue);
-  metrics.nonCompanyWeight = metric(percent(nonCompanyValue, allocationValue));
-  allocations.underlying = allocation(
-    [
-      ...exposure
-        .filter((e) => e.unknown || isCompanyExposure(e))
-        .map((e) => ({ key: e.id, label: e.unknown ? e.name : e.symbol, value: e.totalValue, id: e.id })),
-      ...(new Big(nonCompanyValue).eq(0)
-        ? []
-        : [{ key: 'non-company', label: 'Non-company assets', value: nonCompanyValue, id: 'non-company' }]),
-    ],
-    allocationValue,
-  );
-  for (const mode of ['sector', 'industry', 'country', 'region', 'marketCap', 'style', 'assetClass'] as const)
-    allocations[mode] = allocation(
-      exposure.map((e) => {
-        const label =
-          mode !== 'assetClass' && !e.unknown && !isCompanyExposure(e)
-            ? 'Non-company assets'
-            : mode === 'country'
-              ? (investmentIssuerCountry(e.country) ?? 'Unknown')
-              : (e[mode] ?? 'Unknown');
-        return { key: label, label, value: e.totalValue, id: e.id };
-      }),
-      allocationValue,
-    );
-  allocations.usInternational = allocation(
-    exposure.map((e) => {
-      const label =
-        !e.unknown && !isCompanyExposure(e)
-          ? 'Non-company assets'
-          : !investmentIssuerCountry(e.country)
-            ? 'Unknown'
-            : investmentIssuerCountry(e.country) === 'US'
-              ? 'US'
-              : 'International';
-      return { key: label, label, value: e.totalValue, id: e.id };
-    }),
-    allocationValue,
-  );
-  allocations.development = allocation(
-    exposure.map((e) => ({
-      key: !e.unknown && !isCompanyExposure(e) ? 'Non-company assets' : (e.market ?? 'Unknown'),
-      label: !e.unknown && !isCompanyExposure(e) ? 'Non-company assets' : (e.market ?? 'Unknown'),
-      value: e.totalValue,
-      id: e.id,
-    })),
-    allocationValue,
-  );
-  if (new Big(knownCash).gt(0)) {
-    for (const mode of [
-      'sector',
-      'industry',
-      'country',
-      'region',
-      'marketCap',
-      'style',
-      'usInternational',
-      'development',
-      'assetClass',
-    ]) {
-      const key = mode === 'assetClass' ? 'Cash' : 'Non-company assets';
-      const row = allocations[mode]?.find((r) => r.key === key);
-      if (row) {
-        row.value = new Big(row.value ?? 0).plus(knownCash).toString();
-        row.percent = percent(row.value, allocationValue);
-      } else
-        allocations[mode]?.push({
-          key,
-          label: key,
-          value: knownCash,
-          percent: percent(knownCash, allocationValue),
-          securityIds: [],
-        });
-    }
-  }
-  for (const mode of ['brokerage', 'accountType'] as const)
-    allocations[mode] = allocation(
-      portfolios.map((p) => ({
-        key: mode === 'brokerage' ? p.broker : p.accountType,
-        label: mode === 'brokerage' ? p.broker : p.accountType,
-        value:
-          p.marketValue ??
-          sum([
-            ...holdings
-              .flatMap((h) => h.accounts)
-              .filter((a) => a.portfolioId === p.id && a.marketValue !== null)
-              .map((a) => a.marketValue),
-            p.cash ?? '0',
-          ]),
-        id: p.id,
-      })),
-      allocationValue,
-    );
-  for (const p of portfolios) {
-    health.push({
-      id: `history:${p.id}`,
-      portfolioId: p.id,
-      label: `${p.name} history`,
-      status: p.historyComplete ? 'verified' : 'partial',
-      detail: p.historyComplete
-        ? 'Native transaction history is available; historical replay may use documented approximations.'
-        : 'Opening positions, funding or corporate-action coverage is incomplete; returns are withheld.',
-      asOf: p.observationDate,
-    });
-    const snap = latestSnapshot(brokerById.get(p.id)?.data);
-    if (snap?.totalValue != null && p.marketValue !== null) {
-      const difference = new Big(p.marketValue).minus(snap.totalValue);
-      health.push({
-        id: `reconciliation:${p.id}`,
-        portfolioId: p.id,
-        label: `${p.name} source reconciliation`,
-        status: difference.abs().lte('0.02') ? 'verified' : 'partial',
-        detail: `Current computed value versus dated broker total: ${difference.toFixed(2)} ${currencyCode}. Newer prices may explain a difference.`,
-        asOf: snap.asOf,
-      });
-    }
-    for (let i = 0; i < p.review.length; i++)
-      health.push({
-        id: `review:${p.id}:${i}`,
-        portfolioId: p.id,
-        label: `${p.name} review`,
-        status: 'partial',
-        detail: p.review[i]!,
-      });
-  }
-  for (const h of holdings.filter((h) => h.isFund)) {
-    const snap = fundSnapshots.find((s) => s.fundId === h.id);
-    health.push({
-      id: `fund:${h.id}`,
-      securityId: h.id,
-      label: `${h.symbol} fund holdings`,
-      status: !snap
-        ? 'unavailable'
-        : new Big(snap.coverage).lt(100)
-          ? 'partial'
-          : Date.now() - new Date(snap.asOf).getTime() > 120 * 86400000
-            ? 'stale'
-            : 'verified',
-      detail: snap
-        ? `${snap.coverage}% reported · ${snap.provider} · ${snap.classificationStandard ?? 'Unspecified classification standard'}`
-        : 'No permitted composition provider is connected. Import a dated issuer CSV or JSON composition.',
-      asOf: snap?.asOf,
-    });
-    if (!snap)
-      health.push({
-        id: `fund-classification:${h.id}`,
-        securityId: h.id,
-        label: `${h.symbol} instrument classification`,
-        status: 'partial',
-        detail:
-          'Fund classification inferred from an explicit ETF, fund or fund-issuer name. Confirm using a dated source composition.',
-      });
-  }
+  const { exposure, allocations, lookThroughCoverage, fundValue } = buildComposition();
   phase('fundExposureAndHealthMs');
   const priceRisk = currentHoldingsPriceRisk(
     holdings,
@@ -1305,10 +1409,6 @@ async function getAnalyticsImpl({
   // MAX includes genuine partial observations/events even when selected portfolios
   // have no common fully valued date. Missing aggregate values remain null.
   const dates = history.map((p) => p.date);
-  const syncDates = securities
-    .map((s) => dateString(s.pricingLastSyncedAt))
-    .filter((s): s is string => !!s)
-    .sort();
   for (const p of portfolios) {
     const knownDaily = holdings.flatMap((h) =>
       h.accounts.filter((a) => a.portfolioId === p.id && a.dailyChange != null),
@@ -1432,12 +1532,7 @@ async function getAnalyticsImpl({
     exposure,
     allocations,
     fundSnapshots,
-    composition: compositionStatuses(
-      holdings.filter((h) => h.isFund),
-      fundSnapshots,
-      await getCompositionAttempts(userId),
-      (await getCompositionSchedule(userId))?.enabled,
-    ),
+    composition: await compositionStatus(),
     overlap: fundOverlap(fundSnapshots, holdings, { includeDetails: !compact, pair: overlapPair }),
     benchmarks,
     health,
@@ -1452,25 +1547,9 @@ async function getAnalyticsImpl({
       fundCompositionPercent: lookThroughCoverage,
       fundValue,
       compositionDates: [...new Set(fundSnapshots.map((s) => s.asOf))].sort(),
-      methodology: [
-        'Current positions, basis and gains reuse the native portfolio calculation service.',
-        'Historical values reuse native holdings/cash replay and dated broker quantity evidence at full precision. Missing prices and quantities remain unknown.',
-        'Supported partial holdings values remain visible independently of account-history completeness; recorded cash is included on evidenced dates.',
-        'Fund geography uses imported issuer country; exchange location and fund domicile are not substituted.',
-        'Unknown fund weights remain unreported exposure; fund wrappers are excluded from underlying totals.',
-        'Hidden portfolios are excluded from shared analytics, including explicit selections. Net-worth exclusion remains a separate setting.',
-        'Reinvestment and interest attribution require explicit source evidence; unknown reinvestment is not labeled cash.',
-      ],
+      methodology,
     },
-    refresh: {
-      supported: true,
-      lastSuccess: syncDates.at(-1) ?? null,
-      provider: [...new Set(securities.map((s) => s.providerName))].join(', ') || 'Existing market providers',
-      schedule:
-        'Prices: approximately every 5 minutes during regular US sessions (09:30–16:00 Eastern; holidays and early closes respected). One stock closing check follows the session; daily historical reconciliation runs at 06:00 Eastern. Mutual funds publish daily NAV. Fund compositions use dated disclosures and separately enabled weekly SEC checks.',
-      reason:
-        'Refresh uses the existing price services with owner-scoped visible holdings and verified benchmarks. Broker transactions are synchronized separately.',
-    },
+    refresh,
   };
   const output = compact ? compactAnalytics(result) : result;
   phase('aggregateTotalsAndOverlapMs');
@@ -1520,11 +1599,12 @@ const deduplicatedAnalytics = withDeduplication(boundedAnalytics, {
     performanceFrom,
     performanceThrough,
     compact,
+    compositionOnly,
     overlapPair,
     rangeBase,
     priceRevision,
   }) =>
-    `investment-analytics:${userId}:${portfolioIds?.toSorted().join(',') ?? 'all'}:${benchmarkSymbols?.join(',') ?? 'default'}:${hiddenPortfolioIds?.toSorted().join(',')}:${compositionRevision}:${performanceFrom}:${performanceThrough}:${compact}:${overlapPair?.join(',')}:${rangeBase?.generatedAt ?? ''}:${priceRevision ?? ''}`,
+    `investment-analytics:${userId}:${portfolioIds?.toSorted().join(',') ?? 'all'}:${benchmarkSymbols?.join(',') ?? 'default'}:${hiddenPortfolioIds?.toSorted().join(',')}:${compositionRevision}:${performanceFrom}:${performanceThrough}:${compact}:${compositionOnly}:${overlapPair?.join(',')}:${rangeBase?.generatedAt ?? ''}:${priceRevision ?? ''}`,
   ttl: 1000,
   maxCacheSize: 8,
 });

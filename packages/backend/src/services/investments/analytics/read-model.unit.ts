@@ -1,5 +1,12 @@
-import { analyticsProjectionSql, canonicalSelection, investmentRangeOverlay, readStatus, selectionKey } from './read-model';
 import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+
+import {
+  analyticsProjectionSql,
+  canonicalSelection,
+  investmentRangeOverlay,
+  readStatus,
+  selectionKey,
+} from './read-model';
 
 describe('investment analytics durable read model', () => {
   const selection = { portfolioIds: ['b', 'a', 'a'], benchmarkSymbols: ['SPY'], hiddenPortfolioIds: ['c'] };
@@ -13,6 +20,7 @@ describe('investment analytics durable read model', () => {
     expect(selectionKey(selection)).not.toBe(selectionKey({ ...selection, hiddenPortfolioIds: [] }));
     expect(selectionKey(selection)).not.toBe(selectionKey({ ...selection, performanceFrom: '2026-01-01' }));
     expect(selectionKey(selection)).not.toBe(selectionKey({ ...selection, benchmarkSymbols: [] }));
+    expect(selectionKey(selection)).not.toBe(selectionKey({ ...selection, focus: 'composition' }));
   });
 
   it('distinguishes pending, ready, stale and failed refresh without inventing financial values', () => {
@@ -37,6 +45,10 @@ describe('focused analytics payloads', () => {
     expect(omittedAnalyticsFields(investmentSectionForWidget('sector'))).not.toContain('allocations');
     expect(omittedAnalyticsFields(investmentSectionForWidget('benchmark'))).not.toContain('benchmarks');
     expect(omittedAnalyticsFields('all')).toEqual([]);
+    expect(omittedAnalyticsFields('composition-page')).toEqual(
+      expect.arrayContaining(['history', 'exposure', 'overlap']),
+    );
+    expect(omittedAnalyticsFields('composition-page')).not.toContain('holdings');
   });
 });
 
@@ -46,11 +58,20 @@ it('marks a persisted result stale on source revision changes', () => {
   expect(readStatus({ builtAt: new Date(now), failures: 0, sourceRevision: 'a' }, now, 'a').state).toBe('ready');
 });
 
-
 describe('range overlay storage', () => {
   it('keeps only the range-dependent collections and restores the original result', () => {
-    const base = { generatedAt: 'base', holdings: [{ id: 's', personalReturns: { custom: null } }], performanceTotals: {}, history: [{ date: '2020-01-01' }], exposure: [{ id: 'fund' }] };
-    const result = { ...base, holdings: [{ id: 's', personalReturns: { custom: '2.5' } }], performanceTotals: { custom: { gain: '10', percent: '2.5', covered: 1, total: 1 } } };
+    const base = {
+      generatedAt: 'base',
+      holdings: [{ id: 's', personalReturns: { custom: null } }],
+      performanceTotals: {},
+      history: [{ date: '2020-01-01' }],
+      exposure: [{ id: 'fund' }],
+    };
+    const result = {
+      ...base,
+      holdings: [{ id: 's', personalReturns: { custom: '2.5' } }],
+      performanceTotals: { custom: { gain: '10', percent: '2.5', covered: 1, total: 1 } },
+    };
     const overlay = investmentRangeOverlay(result as unknown as InvestmentAnalytics);
     expect(Object.keys(overlay).sort()).toEqual(['holdings', 'performanceTotals']);
     expect({ ...base, ...overlay }).toEqual(result);

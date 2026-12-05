@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+import { computed, ref } from 'vue';
+import { useInvestmentHistory } from '@/composable/data-queries/investment-history';
 import CompositionHealth from './composition-health.vue';
-defineProps<{ analytics: InvestmentAnalytics }>();
+
+const props = defineProps<{ analytics: InvestmentAnalytics; loadHistoryOnDemand?: boolean }>();
+const historyOpen = ref(false);
+const history = useInvestmentHistory({
+  portfolioIds: () => props.analytics.selectedPortfolioIds,
+  enabled: () => Boolean(props.loadHistoryOnDemand && historyOpen.value && props.analytics.selectedPortfolioIds.length),
+});
+const rows = computed(() => (props.loadHistoryOnDemand ? history.data.value?.history : props.analytics.history));
+function toggleHistory(event: Event) {
+  historyOpen.value = (event.currentTarget as HTMLDetailsElement).open;
+}
 </script>
 <template>
   <details class="rounded-lg border px-4 py-3 text-xs">
@@ -14,19 +26,24 @@ defineProps<{ analytics: InvestmentAnalytics }>();
           <p class="text-muted-foreground">{{ row.detail }}</p>
         </div>
       </details>
-      <details>
+      <details @toggle="toggleHistory">
         <summary class="cursor-pointer">Account history</summary>
+        <p v-if="loadHistoryOnDemand && history.isFetching.value && !rows" role="status" class="text-muted-foreground">
+          Loading account history…
+        </p>
+        <p v-if="loadHistoryOnDemand && history.isError.value && !rows" role="alert">
+          Account history could not be loaded.
+          <button type="button" class="text-primary-text underline" @click="history.refetch()">Try again</button>
+        </p>
         <details v-for="portfolio in analytics.portfolios" :key="portfolio.id" class="mt-2">
           <summary class="cursor-pointer font-medium">{{ portfolio.name }}</summary>
-          <p class="text-muted-foreground mt-1">
+          <p v-if="rows" class="text-muted-foreground mt-1">
             {{
-              analytics.history.filter(
-                (row) => row.knownPortfolios?.[portfolio.id] != null || row.portfolios[portfolio.id] != null,
-              ).length
+              rows.filter((row) => row.knownPortfolios?.[portfolio.id] != null || row.portfolios[portfolio.id] != null)
+                .length
             }}
             dated known values;
-            {{ analytics.history.filter((row) => row.portfolios[portfolio.id] != null).length }} complete account
-            values.
+            {{ rows.filter((row) => row.portfolios[portfolio.id] != null).length }} complete account values.
           </p>
           <p class="text-muted-foreground">
             {{

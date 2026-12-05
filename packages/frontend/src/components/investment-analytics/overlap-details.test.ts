@@ -51,6 +51,8 @@ const open = (pair = fixture()) =>
     props: { pair, currencyCode: 'USD' },
     global: {
       plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+      // JSDOM has no layout geometry. Exercise the row slots without the scroll window.
+      stubs: { VirtualList: { props: ['items'], template: '<slot v-for="item in items" :item="item" />' } },
     },
   });
 const choose = (wrapper: ReturnType<typeof open>, label: string) =>

@@ -41,7 +41,7 @@ jest.mock('./fund-snapshots', () => ({
   getFundSnapshots: jest.fn().mockResolvedValue([]),
   latestFundSnapshots: () => [],
 }));
-jest.mock('./history', () => ({ buildHistory: jest.fn().mockReturnValue([]) }));
+jest.mock('./history', () => ({ ...jest.requireActual('./history'), buildHistory: jest.fn().mockReturnValue([]) }));
 jest.mock('./account-gain-sources', () => ({
   getAccountGainSources: jest.fn().mockResolvedValue({ accounts: [], flows: [], valuations: [] }),
 }));
@@ -138,6 +138,28 @@ describe('owner-scoped native portfolio analytics adapter', () => {
           ] as never,
       );
     jest.mocked(getPortfolioSummary).mockImplementation(async ({ portfolioId }) => summary(portfolioId) as never);
+  });
+  it('builds current allocation and exposure with the same values without replaying history or loading prices', async () => {
+    const current = await getInvestmentAnalytics({ userId: 1, compositionOnly: true, compact: true });
+    expect(SecurityPricing.findAll).not.toHaveBeenCalled();
+    expect(InvestmentTransaction.findAll).not.toHaveBeenCalled();
+    expect(buildHistory).not.toHaveBeenCalled();
+    expect(current.history).toEqual([]);
+
+    const full = await getInvestmentAnalytics({ userId: 1, compact: true });
+    expect(current.allocations).toEqual(full.allocations);
+    const exposureValues = ({ exposure }: typeof current) =>
+      exposure.map(({ id, directValue, indirectValue, totalValue, weight, contributions }) => ({
+        id,
+        directValue,
+        indirectValue,
+        totalValue,
+        weight,
+        contributions,
+      }));
+    expect(exposureValues(current)).toEqual(exposureValues(full));
+    expect(current.overlap).toEqual(full.overlap);
+    expect(current.coverage.lookThroughPercent).toBe(full.coverage.lookThroughPercent);
   });
   it('aggregates existing native outputs including hidden portfolios without averaging average costs or adding bank balances', async () => {
     const result = await getInvestmentAnalytics({ userId: 1 });

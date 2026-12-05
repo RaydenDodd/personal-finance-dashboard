@@ -6,7 +6,7 @@ import { withTransaction } from '@services/common/with-transaction';
 import Big from 'big.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { literal, Op } from 'sequelize';
+import { literal, Op, QueryTypes } from 'sequelize';
 import { z } from 'zod';
 
 const text = z.string().trim().min(1).max(200);
@@ -146,8 +146,27 @@ export const saveFundSnapshots = withTransaction(
   },
 );
 
-export const getFundSnapshots = async (userId: number): Promise<InvestmentFundSnapshot[]> =>
-  (
+export const getFundSnapshots = async (userId: number, asOf?: string): Promise<InvestmentFundSnapshot[]> => {
+  if (asOf) {
+    // Select the most recent eligible date per fund before sending constituent rows
+    // to Node. Keep same-day candidates for the existing parser/coverage tie-break.
+    const rows = await connection.sequelize.query(
+      `WITH latest AS (
+        SELECT data->>'fundId' AS fund, max(data->>'asOf') AS day
+        FROM "InvestmentFundSnapshots"
+        WHERE "userId" = :userId AND data->>'kind' IS NULL AND data->>'asOf' <= :asOf
+        GROUP BY data->>'fundId'
+      )
+      SELECT s.data #- '{provenance,rawSourceGzipBase64}' AS data
+      FROM "InvestmentFundSnapshots" s
+      JOIN latest ON latest.fund = s.data->>'fundId' AND latest.day = s.data->>'asOf'
+      WHERE s."userId" = :userId AND s.data->>'kind' IS NULL`,
+      { type: QueryTypes.SELECT, replacements: { userId, asOf } },
+    );
+    return (rows as { data: InvestmentFundSnapshot }[]).map(({ data }) => data);
+  }
+
+  return (
     await InvestmentFundSnapshots.findAll({
       where: { userId, 'data.kind': { [Op.is]: null } },
       attributes: [[literal("data #- '{provenance,rawSourceGzipBase64}'"), 'data']],
@@ -159,6 +178,7 @@ export const getFundSnapshots = async (userId: number): Promise<InvestmentFundSn
       ...data,
       provenance: data.provenance ? { ...data.provenance, rawSourceGzipBase64: undefined } : undefined,
     }));
+};
 
 export const latestFundSnapshots = (snapshots: InvestmentFundSnapshot[], asOf: string) => {
   const latest = new Map<string, InvestmentFundSnapshot>();

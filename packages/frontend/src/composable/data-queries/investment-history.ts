@@ -1,15 +1,13 @@
-import { api } from "@/api/_api";
-import type { InvestmentAnalytics } from "@bt/shared/types/investment-analytics";
-import type { InvestmentAccountHistoryResponse } from "@bt/shared/types/investment-history";
-import { usEquityMarketOpen } from "@bt/shared/types/investment-market";
-import { useQuery } from "@tanstack/vue-query";
-import { computed, toValue, type MaybeRefOrGetter } from "vue";
+import { api } from '@/api/_api';
+import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+import type { InvestmentAccountHistoryResponse } from '@bt/shared/types/investment-history';
+import { usEquityMarketOpen } from '@bt/shared/types/investment-market';
+import { useQuery } from '@tanstack/vue-query';
+import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 
-import { useUserSettings } from "./user-settings";
+import { useUserSettings } from './user-settings';
 
-export function historyChartAdapter(
-  r: InvestmentAccountHistoryResponse,
-): InvestmentAnalytics {
+export function historyChartAdapter(r: InvestmentAccountHistoryResponse): InvestmentAnalytics {
   return {
     generatedAt: r.generatedAt,
     currencyCode: r.currencyCode,
@@ -48,16 +46,10 @@ export function historyChartAdapter(
       returnPercent: null,
       contributions: null,
       withdrawals: null,
-      portfolios: Object.fromEntries(
-        r.accounts.map((p) => [p.id, p.full[i] ? p.values[i]! : null]),
-      ),
-      knownPortfolios: Object.fromEntries(
-        r.accounts.map((p) => [p.id, p.values[i]!]),
-      ),
-      coverage: r.accounts.length
-        ? (r.accountsFull[i]! / r.accounts.length) * 100
-        : 0,
-      source: `${r.positionsPriced?.[i] ?? 0} priced positions${r.positionsMissing?.[i] ? " · " + r.positionsMissing[i] + " missing prices" : ""}${r.quantitiesUnknown?.[i] ? " · " + r.quantitiesUnknown[i] + " unknown quantities" : ""} · ${r.accountsFull[i] === r.accounts.length ? "recorded account value" : "partial holdings / cash"}`,
+      portfolios: Object.fromEntries(r.accounts.map((p) => [p.id, p.full[i] ? p.values[i]! : null])),
+      knownPortfolios: Object.fromEntries(r.accounts.map((p) => [p.id, p.values[i]!])),
+      coverage: r.accounts.length ? (r.accountsFull[i]! / r.accounts.length) * 100 : 0,
+      source: `${r.positionsPriced?.[i] ?? 0} priced positions${r.positionsMissing?.[i] ? ' · ' + r.positionsMissing[i] + ' missing prices' : ''}${r.quantitiesUnknown?.[i] ? ' · ' + r.quantitiesUnknown[i] + ' unknown quantities' : ''} · ${r.accountsFull[i] === r.accounts.length ? 'recorded account value' : 'partial holdings / cash'}`,
     })),
     coverage: {
       historyStart:
@@ -68,9 +60,9 @@ export function historyChartAdapter(
           .sort()[0] ??
         null,
       historyEnd: r.dates.at(-1) ?? null,
-      costBasisPercent: "0",
-      pricePercent: "0",
-      lookThroughPercent: "0",
+      costBasisPercent: '0',
+      pricePercent: '0',
+      lookThroughPercent: '0',
       methodology: [],
     },
     refresh: {
@@ -81,8 +73,8 @@ export function historyChartAdapter(
           .filter((v): v is string => !!v)
           .sort()
           .at(-1) ?? null,
-      provider: "Native account history",
-      schedule: "Incremental daily account totals",
+      provider: 'Native account history',
+      schedule: 'Incremental daily account totals',
     },
     accountHistory: r,
   };
@@ -112,20 +104,22 @@ export function useInvestmentHistory({
   }));
   return useQuery({
     queryKey: computed(() => [
-      "investment-analytics",
-      "daily-account-history",
+      'investment-analytics',
+      'daily-account-history',
       selection.value,
       [...(settings.value?.ui?.hiddenPortfolioIds ?? [])].sort(),
     ]),
-    queryFn: async ({ queryKey }) => {
+    queryFn: async ({ queryKey, signal }) => {
       const request = queryKey[2] as typeof selection.value;
-      const r = await api.get("/investments/analytics/history", {
-        ...request,
-        portfolioIds: request.portfolioIds.join(","),
-      });
-      return historyChartAdapter(
-        (r.data ?? r) as unknown as InvestmentAccountHistoryResponse,
+      const r = await api.get(
+        '/investments/analytics/history',
+        {
+          ...request,
+          portfolioIds: request.portfolioIds.join(','),
+        },
+        { signal, silent: true },
       );
+      return historyChartAdapter((r.data ?? r) as unknown as InvestmentAccountHistoryResponse);
     },
     enabled: computed(() => toValue(enabled)),
     staleTime: 5 * 60 * 1000,
@@ -133,10 +127,6 @@ export function useInvestmentHistory({
     refetchOnWindowFocus: false,
     refetchIntervalInBackground: false,
     refetchInterval: (q) =>
-      q.state.data?.accountHistory?.pending
-        ? 10000
-        : usEquityMarketOpen()
-          ? 5 * 60 * 1000
-          : false,
+      q.state.data?.accountHistory?.pending ? 10000 : usEquityMarketOpen() ? 5 * 60 * 1000 : false,
   });
 }

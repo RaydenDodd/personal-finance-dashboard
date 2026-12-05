@@ -2,15 +2,12 @@
 import WidgetHeaderControls from '@/components/widgets/components/widget-header-controls.vue';
 import { useDashboardPeriod } from '@/components/widgets/composables/use-dashboard-period';
 import { computed, inject, ref, watch } from 'vue';
+import { refDebounced } from '@vueuse/core';
 import { Button } from '@/components/lib/ui/button';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/lib/ui/popover';
 import { SettingsIcon, ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue';
-import type {
-  InvestmentAnalytics,
-  InvestmentFundOverlap,
-  InvestmentHistoryPoint,
-} from '@bt/shared/types/investment-analytics';
+import type { InvestmentAnalytics, InvestmentHistoryPoint } from '@bt/shared/types/investment-analytics';
 import DrilldownDonut from '@/components/common/charts/drilldown-donut.vue';
 import { allocationDrilldown } from './allocation-drilldown';
 import ModuleBody from '@/components/widgets/components/module-body.vue';
@@ -70,10 +67,21 @@ const range = computed<PayrollRange>({
   get: () => investmentRange(props.settings, earliest.value),
   set: (value) => emit('settings-change', investmentRangeSettings(value)),
 });
-const money = (value: string | number | null | undefined, currency = props.analytics.currencyCode) =>
-  value == null
-    ? 'Unavailable'
-    : new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(value));
+const moneyFormat = computed(
+  () =>
+    new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: props.analytics.currencyCode,
+    }),
+);
+const money = (value: string | number | null | undefined, currency = props.analytics.currencyCode) => {
+  if (value == null) return 'Unavailable';
+  const formatter =
+    currency === props.analytics.currencyCode
+      ? moneyFormat.value
+      : new Intl.NumberFormat(undefined, { style: 'currency', currency });
+  return formatter.format(Number(value));
+};
 const pct = (value: string | number | null | undefined) =>
   value == null
     ? 'Unavailable'
@@ -753,8 +761,9 @@ const allocationTotalLabel = computed(() =>
 );
 const selectedCategory = ref<string | null>(null);
 const selectedExposure = ref<string | null>(null);
-const overlap = ref<InvestmentFundOverlap | null>(null);
+const selectedOverlapKey = ref<string | null>(null);
 const exposureSearch = ref('');
+const debouncedExposureSearch = refDebounced(exposureSearch, 120);
 const isNonCompany = (row: InvestmentAnalytics['exposure'][number]) =>
   !row.unknown &&
   /derivative|cash|money market|commodity|gold|fixed income|repurchase|liabilit|unclassified asset|collateral|crypto|other reported assets/i.test(
@@ -766,12 +775,16 @@ const nonCompanyTotal = computed(
     props.analytics.metrics.nonCompanyValue?.value ??
     nonCompany.value.reduce((sum, row) => sum + Number(row.totalValue), 0),
 );
+const overlapKey = (left: string, right: string) => (left < right ? left + ':' + right : right + ':' + left);
+const overlapPairs = computed(
+  () => new Map(props.analytics.overlap.map((row) => [overlapKey(row.leftId, row.rightId), row])),
+);
+const overlap = computed(() =>
+  selectedOverlapKey.value ? overlapPairs.value.get(selectedOverlapKey.value) : undefined,
+);
+const overlapAt = (left: string, right: string) => overlapPairs.value.get(overlapKey(left, right));
 const overlapStrength = (left: string, right: string) => {
-  const value = Number(
-    props.analytics.overlap.find(
-      (row) => (row.leftId === left && row.rightId === right) || (row.leftId === right && row.rightId === left),
-    )?.weightedOverlap ?? 0,
-  );
+  const value = Number(overlapAt(left, right)?.weightedOverlap ?? 0);
   return {
     backgroundColor: `color-mix(in srgb, var(--financial-savings) ${Math.min(32, Math.max(0, value) * 0.32)}%, transparent)`,
   };
@@ -786,12 +799,16 @@ useChartInteraction({
     selectedCategory.value = null;
   },
 });
-const exposed = computed(() =>
-  props.analytics.exposure
-    .filter((row) => !isNonCompany(row))
-    .filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(exposureSearch.value.toLowerCase()))
-    .slice(0, Number(props.settings.limit ?? 50)),
-);
+const exposed = computed(() => {
+  const query = debouncedExposureSearch.value.trim().toLowerCase();
+  const limit = Number(props.settings.limit ?? 50);
+  const rows: InvestmentAnalytics['exposure'] = [];
+  for (const row of props.analytics.exposure) {
+    if (rows.length >= limit) break;
+    if (!isNonCompany(row) && (!query || `${row.symbol} ${row.name}`.toLowerCase().includes(query))) rows.push(row);
+  }
+  return rows;
+});
 const funds = computed(() => props.analytics.holdings.filter((row) => row.isFund));
 const performerPeriod = computed(() =>
   dashboardRange.value
@@ -1463,24 +1480,9 @@ const health = computed(() =>
                   class="hover:bg-accent w-full rounded-md border p-2"
                   :style="overlapStrength(left.securityId, right.securityId)"
                   :aria-label="'Overlap ' + left.symbol + ' and ' + right.symbol"
-                  @click="
-                    overlap =
-                      analytics.overlap.find(
-                        (row) =>
-                          (row.leftId === left.securityId && row.rightId === right.securityId) ||
-                          (row.rightId === left.securityId && row.leftId === right.securityId),
-                      ) ?? null
-                  "
+                  @click="selectedOverlapKey = overlapKey(left.securityId, right.securityId)"
                 >
-                  {{
-                    pct(
-                      analytics.overlap.find(
-                        (row) =>
-                          (row.leftId === left.securityId && row.rightId === right.securityId) ||
-                          (row.rightId === left.securityId && row.leftId === right.securityId),
-                      )?.weightedOverlap,
-                    )
-                  }}
+                  {{ pct(overlapAt(left.securityId, right.securityId)?.weightedOverlap) }}
                 </button>
               </td>
             </tr>
@@ -1493,7 +1495,7 @@ const health = computed(() =>
           :currency-code="analytics.currencyCode"
           :portfolio-ids="analytics.selectedPortfolioIds"
         />
-        <Button size="sm" variant="ghost" class="mt-2" @click="overlap = null">Close details</Button>
+        <Button size="sm" variant="ghost" class="mt-2" @click="selectedOverlapKey = null">Close details</Button>
       </div>
       <p v-if="funds.length < 2" class="text-muted-foreground text-sm">
         Select at least two held funds to compare overlap.

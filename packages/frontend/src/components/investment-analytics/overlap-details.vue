@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { getInvestmentOverlapDetail } from '@/api/investment-analytics';
 import { Button } from '@/components/lib/ui/button';
+import VirtualList from '@/components/common/virtual-list.vue';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import type { InvestmentFundOverlap } from '@bt/shared/types/investment-analytics';
 const props = withDefaults(
@@ -14,15 +15,14 @@ const props = withDefaults(
   { portfolioIds: () => [] },
 );
 const detail = useQuery({
-  queryKey: computed(() => [
-    'investment-overlap',
-    props.pair.leftId,
-    props.pair.rightId,
-    [...props.portfolioIds].sort(),
-  ]),
-  queryFn: () => getInvestmentOverlapDetail(props.pair.leftId, props.pair.rightId, props.portfolioIds),
+  queryKey: computed(
+    () => ['investment-overlap', props.pair.leftId, props.pair.rightId, [...props.portfolioIds].sort()] as const,
+  ),
+  queryFn: ({ signal, queryKey: [, leftId, rightId, portfolioIds] }) =>
+    getInvestmentOverlapDetail(leftId, rightId, portfolioIds, signal),
   enabled: () => props.pair.detailsLoaded === false,
   staleTime: 300000,
+  retry: false,
 });
 const pair = computed(() => detail.data.value ?? props.pair);
 const view = ref('shared');
@@ -33,13 +33,9 @@ watch(
   },
 );
 const percent = (value: string | null | undefined) => (value == null ? 'Unavailable' : Number(value).toFixed(2) + '%');
+const formatter = computed(() => new Intl.NumberFormat(undefined, { style: 'currency', currency: props.currencyCode }));
 const money = (value: string | null | undefined) =>
-  value == null
-    ? 'Unavailable'
-    : new Intl.NumberFormat(undefined, {
-        style: 'currency',
-        currency: props.currencyCode,
-      }).format(Number(value));
+  value == null ? 'Unavailable' : formatter.value.format(Number(value));
 const tabs = computed(() => [
   ['shared', 'Shared companies'],
   ['left', 'Observed only in ' + props.pair.leftSymbol],
@@ -89,44 +85,43 @@ const classification = computed(() => (view.value === 'sector' ? pair.value.sect
           Weighted company overlap {{ percent(pair.weightedOverlap) }}. Combined exposure includes the selected fund
           positions without their wrappers.
         </p>
-        <ScrollArea viewport-class="max-h-64" with-horizontal-scrollbar>
-          <div
-            v-for="row in pair.shared"
-            :key="row.id"
-            class="flex flex-wrap items-start justify-between gap-2 border-b py-2 last:border-0"
-          >
-            <span class="min-w-0"
-              ><strong>{{ row.symbol }}</strong> · {{ row.name }}</span
-            ><span class="text-right tabular-nums"
-              >{{ percent(row.leftWeight) }} / {{ percent(row.rightWeight) }} · {{ money(row.combinedValue) }}</span
-            >
-          </div>
-          <p v-if="!pair.shared.length" class="text-muted-foreground py-2">
-            No comparable shared companies are available.
-          </p>
-        </ScrollArea></template
-      >
+        <VirtualList
+          v-if="pair.shared.length"
+          :items="pair.shared"
+          :get-item-key="(row) => row.id"
+          container-class="h-64"
+        >
+          <template #default="{ item: row }">
+            <div class="flex flex-wrap items-start justify-between gap-2 border-b py-2">
+              <span class="min-w-0"
+                ><strong>{{ row.symbol }}</strong> · {{ row.name }}</span
+              ><span class="text-right tabular-nums"
+                >{{ percent(row.leftWeight) }} / {{ percent(row.rightWeight) }} · {{ money(row.combinedValue) }}</span
+              >
+            </div>
+          </template>
+        </VirtualList>
+        <p v-else class="text-muted-foreground py-2">No comparable shared companies are available.</p>
+      </template>
       <template v-else-if="view === 'left' || view === 'right'"
         ><p class="text-muted-foreground">
           Constituents observed only in
           {{ view === 'left' ? pair.leftSymbol : pair.rightSymbol }}. Missing or partial composition data cannot prove
           that a company is absent from the other fund.
         </p>
-        <ScrollArea viewport-class="max-h-64" with-horizontal-scrollbar>
-          <div
-            v-for="row in unique"
-            :key="row.id"
-            class="flex flex-wrap items-start justify-between gap-2 border-b py-2 last:border-0"
-          >
-            <span
-              ><strong>{{ row.symbol }}</strong> · {{ row.name }}</span
-            ><span class="text-right tabular-nums">{{ percent(row.weight) }} · {{ money(row.value) }}</span>
-          </div>
-          <p v-if="!unique.length" class="text-muted-foreground py-2">
-            No unique constituents can be established from the available holdings.
-          </p>
-        </ScrollArea></template
-      >
+        <VirtualList v-if="unique.length" :items="unique" :get-item-key="(row) => row.id" container-class="h-64">
+          <template #default="{ item: row }">
+            <div class="flex flex-wrap items-start justify-between gap-2 border-b py-2">
+              <span
+                ><strong>{{ row.symbol }}</strong> · {{ row.name }}</span
+              ><span class="text-right tabular-nums">{{ percent(row.weight) }} · {{ money(row.value) }}</span>
+            </div>
+          </template>
+        </VirtualList>
+        <p v-else class="text-muted-foreground py-2">
+          No unique constituents can be established from the available holdings.
+        </p>
+      </template>
       <template v-else
         ><p class="font-medium">
           {{ view === 'sector' ? 'Sector' : 'Issuer-country' }} weighted overlap:

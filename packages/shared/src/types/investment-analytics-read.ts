@@ -1,7 +1,19 @@
 import type { InvestmentAnalytics } from './investment-analytics';
 
 export const investmentAnalyticsSections = [
-  'all', 'page', 'overview', 'holdings', 'returns', 'exposure', 'dividends', 'contributions', 'benchmarks', 'overlap', 'risk', 'health',
+  'all',
+  'page',
+  'composition-page',
+  'overview',
+  'holdings',
+  'returns',
+  'exposure',
+  'dividends',
+  'contributions',
+  'benchmarks',
+  'overlap',
+  'risk',
+  'health',
 ] as const;
 export type InvestmentAnalyticsSection = (typeof investmentAnalyticsSections)[number];
 
@@ -18,12 +30,22 @@ export interface InvestmentAnalyticsReadResponse {
 
 // Keep the established shape. Only fields used by each presentation are included.
 export const analyticsCollectionFields = [
-  'holdings', 'history', 'events', 'dividends', 'exposure', 'allocations',
-  'fundSnapshots', 'overlap', 'benchmarks', 'priceRisk', 'accountHistory',
+  'holdings',
+  'history',
+  'events',
+  'dividends',
+  'exposure',
+  'allocations',
+  'fundSnapshots',
+  'overlap',
+  'benchmarks',
+  'priceRisk',
+  'accountHistory',
 ] as const;
 type Collection = (typeof analyticsCollectionFields)[number];
 const fieldsBySection: Record<Exclude<InvestmentAnalyticsSection, 'all'>, readonly Collection[]> = {
   page: ['holdings', 'history', 'priceRisk'],
+  'composition-page': ['holdings'],
   overview: ['holdings'],
   holdings: ['holdings'],
   returns: ['holdings', 'history', 'events'],
@@ -36,10 +58,15 @@ const fieldsBySection: Record<Exclude<InvestmentAnalyticsSection, 'all'>, readon
   health: ['holdings', 'fundSnapshots'],
 };
 export function omittedAnalyticsFields(section: InvestmentAnalyticsSection): Collection[] {
-  return section === 'all' ? [] : analyticsCollectionFields.filter((field) => !fieldsBySection[section].includes(field));
+  return section === 'all'
+    ? []
+    : analyticsCollectionFields.filter((field) => !fieldsBySection[section].includes(field));
 }
 
-export function projectInvestmentAnalytics(result: InvestmentAnalytics, section: InvestmentAnalyticsSection): InvestmentAnalytics {
+export function projectInvestmentAnalytics(
+  result: InvestmentAnalytics,
+  section: InvestmentAnalyticsSection,
+): InvestmentAnalytics {
   const projected = { ...result };
   for (const field of omittedAnalyticsFields(section)) {
     if (field === 'priceRisk' || field === 'accountHistory') delete projected[field];
@@ -51,15 +78,34 @@ export function projectInvestmentAnalytics(result: InvestmentAnalytics, section:
 
 export function investmentSectionForWidget(kind: string): InvestmentAnalyticsSection {
   switch (kind) {
-    case 'overview': case 'gains': return 'overview';
-    case 'holdings': case 'heatmap': case 'performers': return 'holdings';
-    case 'allocation': case 'allocation-underlying': case 'sector': case 'geography': case 'exposure': case 'concentration': return 'exposure';
-    case 'dividends': case 'dividend-calendar': return 'dividends';
-    case 'benchmark': return 'benchmarks';
-    case 'contributions': return 'contributions';
-    case 'overlap': return 'overlap';
-    case 'risk': return 'risk';
-    case 'health': return 'health';
-    default: return 'all';
+    case 'overview':
+    case 'gains':
+      return 'overview';
+    case 'holdings':
+    case 'heatmap':
+    case 'performers':
+      return 'holdings';
+    case 'allocation':
+    case 'allocation-underlying':
+    case 'sector':
+    case 'geography':
+    case 'exposure':
+    case 'concentration':
+      return 'exposure';
+    case 'dividends':
+    case 'dividend-calendar':
+      return 'dividends';
+    case 'benchmark':
+      return 'benchmarks';
+    case 'contributions':
+      return 'contributions';
+    case 'overlap':
+      return 'overlap';
+    case 'risk':
+      return 'risk';
+    case 'health':
+      return 'health';
+    default:
+      return 'all';
   }
 }

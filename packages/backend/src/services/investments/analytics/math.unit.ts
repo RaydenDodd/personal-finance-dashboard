@@ -51,6 +51,15 @@ const snapshot = (id: string, holdings: InvestmentFundSnapshot['holdings']): Inv
   holdings,
 });
 describe('consolidated financial arithmetic', () => {
+  it('computes details for only the requested held fund pair', () => {
+    const held = [holding('A', '100', true), holding('B', '200', true), holding('C', '300', true)];
+    const reports = ['A', 'B', 'C'].map((id) => snapshot(id, [{ id: 'X', symbol: 'X', name: 'X', weight: '100' }]));
+    const all = fundOverlap(reports, held);
+    const pair = fundOverlap(reports, held, { includeDetails: false, pair: ['B', 'A'] });
+    expect(pair).toEqual([all[0]]);
+    expect(fundOverlap(reports, held, { pair: ['A', 'not-held'] })).toEqual([]);
+  });
+
   it('fills absent classifications from identified constituent evidence while retaining genuine conflicts', () => {
     const direct = { ...holding('AAPL', '100'), country: 'Unknown', sector: 'Unknown' };
     const rows = lookThrough(

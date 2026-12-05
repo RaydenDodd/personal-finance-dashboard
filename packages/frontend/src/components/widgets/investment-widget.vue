@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { format, parseISO } from 'date-fns';
 import { computeTrendPeriods } from './cash-flow-widget/helpers';
-import { useResizeObserver } from '@vueuse/core';
+import { useIntersectionObserver, useResizeObserver } from '@vueuse/core';
 import { useDashboardPeriod } from './composables/use-dashboard-period';
 import { dashboardInvestmentRange } from './composables/dashboard-investment-range';
 import { useModuleLayout } from './composables/use-module-layout';
@@ -19,7 +19,7 @@ import { useInvestmentHistory } from '@/composable/data-queries/investment-histo
 import { usePortfolios } from '@/composable/data-queries/portfolios';
 import { ArrowUpRightIcon } from '@lucide/vue';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
-import { computed, inject, provide, ref, unref, type Ref } from 'vue';
+import { computed, inject, onErrorCaptured, provide, ref, unref, type Ref } from 'vue';
 import ErrorState from './components/error-state.vue';
 import LoadingState from './components/loading-state.vue';
 import WidgetWrapper from './components/widget-wrapper.vue';
@@ -73,6 +73,25 @@ const periodShortcutsTarget = ref<HTMLElement | null>(null);
 provide('investment-period-shortcuts', periodShortcutsTarget);
 const performanceModesTarget = ref<HTMLElement | null>(null);
 const bodyRef = ref<InstanceType<typeof ScrollArea> | HTMLDivElement | null>(null);
+const overlapVisible = ref(false);
+const overlapObserver = useIntersectionObserver(
+  bodyRef,
+  ([entry]) => {
+    if (!entry?.isIntersecting) return;
+    overlapVisible.value = true;
+    overlapObserver.stop();
+  },
+  { immediate: fullPage && kind.value === 'overlap', rootMargin: '160px' },
+);
+const chartEnabled = computed(
+  () => !fullPage || kind.value !== 'overlap' || !overlapObserver.isSupported.value || overlapVisible.value,
+);
+const chartError = ref(false);
+onErrorCaptured((error, _instance, info) => {
+  chartError.value = true;
+  console.error('Investment widget rendering failed', { kind: kind.value, info, error });
+  return false;
+});
 const availableHeight = ref(0);
 useResizeObserver(bodyRef, (entries) => {
   if (bounded.value) availableHeight.value = entries[0]?.contentRect.height ?? 0;
@@ -164,7 +183,7 @@ const broad = useInvestmentAnalytics({
     kind.value === 'heatmap' && settings.value.holdingsMode === 'underlying'
       ? 'exposure'
       : investmentSectionForWidget(kind.value),
-  enabled: () => !focusedHistory.value,
+  enabled: () => !focusedHistory.value && chartEnabled.value,
 });
 const narrow = useInvestmentHistory({
   portfolioIds,
@@ -391,7 +410,8 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       viewport-class="pr-2 overscroll-y-auto [&>div]:!block"
       :data-investment-instance="widget.instanceId ?? widget.widgetId"
     >
-      <LoadingState v-if="isPending && !data" />
+      <ErrorState v-if="chartError" message="This chart could not be displayed." @retry="chartError = false" />
+      <LoadingState v-else-if="isPending && !data" />
       <ErrorState v-else-if="error && !data" message="Investment analytics could not be loaded." @retry="refetch()" />
       <AnalyticsPanel
         v-else-if="data"

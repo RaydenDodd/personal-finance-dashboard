@@ -1,11 +1,14 @@
 import { api } from '@/api/_api';
-import type { InvestmentAnalyticsReadResponse, InvestmentAnalyticsSection } from '@bt/shared/types/investment-analytics-read';
 import type {
   FundCompositionStatus,
   InvestmentFundOverlap,
   InvestmentAnalytics,
   InvestmentFundSnapshot,
 } from '@bt/shared/types/investment-analytics';
+import type {
+  InvestmentAnalyticsReadResponse,
+  InvestmentAnalyticsSection,
+} from '@bt/shared/types/investment-analytics-read';
 
 export async function getInvestmentAnalytics({
   portfolioIds = [],
@@ -35,12 +38,17 @@ export async function getInvestmentOverlapDetail(
   leftId: string,
   rightId: string,
   portfolioIds: string[],
+  signal?: AbortSignal,
 ): Promise<InvestmentFundOverlap> {
-  const result = await api.get('/investments/analytics/overlap-detail', {
-    leftId,
-    rightId,
-    portfolioIds: portfolioIds.join(','),
-  });
+  const result = await api.get(
+    '/investments/analytics/overlap-detail',
+    {
+      leftId,
+      rightId,
+      portfolioIds: portfolioIds.join(','),
+    },
+    { signal, silent: true },
+  );
   return result.data ?? result;
 }
 
@@ -93,7 +101,13 @@ export async function setCompositionSchedule(enabled: boolean, contact?: string)
 }
 
 export async function getInvestmentAnalyticsReadModel({
-  portfolioIds = [], benchmarks = [], performanceFrom, performanceThrough, section = 'all', knownBuiltAt,
+  portfolioIds = [],
+  benchmarks = [],
+  performanceFrom,
+  performanceThrough,
+  section = 'all',
+  knownBuiltAt,
+  signal,
 }: {
   portfolioIds?: string[];
   benchmarks?: string[];
@@ -101,14 +115,19 @@ export async function getInvestmentAnalyticsReadModel({
   performanceThrough?: string;
   section?: InvestmentAnalyticsSection;
   knownBuiltAt?: string;
+  signal?: AbortSignal;
 }): Promise<InvestmentAnalyticsReadResponse> {
-  const response = await api.get('/investments/analytics/read-model', {
-    portfolioIds: portfolioIds.join(','),
-    benchmarkSymbols: benchmarks.join(','),
-    performanceFrom,
-    performanceThrough,
-    section,
-    knownBuiltAt,
-  });
+  const response = await api.get(
+    '/investments/analytics/read-model',
+    {
+      portfolioIds: portfolioIds.join(','),
+      benchmarkSymbols: benchmarks.join(','),
+      performanceFrom,
+      performanceThrough,
+      section,
+      knownBuiltAt,
+    },
+    { signal, silent: true },
+  );
   return response.data ?? response;
 }

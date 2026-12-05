@@ -43,9 +43,18 @@ const settingsOpen = ref(false),
   refreshError = ref(''),
   groupFilter = ref('all'),
   brokerFilter = ref('all');
-const broadAll = useInvestmentAnalytics({ section: 'page', enabled: () => props.page !== 'performance' || importOpen.value });
+const allocationPage = computed(() => props.page === 'allocation');
+const pageSection = computed(() => (allocationPage.value ? 'composition-page' : 'page'));
+const broadAll = useInvestmentAnalytics({
+  section: pageSection,
+  enabled: () => props.page !== 'performance',
+});
 const narrowAll = useInvestmentHistory({ enabled: () => props.page === 'performance' });
-const all = { data: computed(() => (props.page === 'performance' ? narrowAll.data.value : broadAll.data.value)) };
+const all = {
+  data: computed(() => (props.page === 'performance' ? narrowAll.data.value : broadAll.data.value)),
+  isError: computed(() => (props.page === 'performance' ? narrowAll.isError.value : broadAll.isError.value)),
+  refetch: () => (props.page === 'performance' ? narrowAll.refetch() : broadAll.refetch()),
+};
 const portfolioIds = computed(() => {
   const ids = Array.isArray(settings.value.portfolioIds) ? (settings.value.portfolioIds as string[]) : [];
   const candidates = all.data.value?.portfolios ?? [];
@@ -59,20 +68,23 @@ const portfolioIds = computed(() => {
     )
     .map((p) => p.id);
 });
+const waitingForFilters = computed(
+  () => (groupFilter.value !== 'all' || brokerFilter.value !== 'all') && !all.data.value,
+);
 const noMatches = computed(() =>
   Boolean(
     all.data.value && (groupFilter.value !== 'all' || brokerFilter.value !== 'all') && !portfolioIds.value.length,
   ),
 );
 const broadQuery = useInvestmentAnalytics({
-  section: 'page',
+  section: pageSection,
   portfolioIds,
   benchmarks: () => (props.page === 'performance' ? ((settings.value.benchmarks as string[]) ?? []) : []),
-  enabled: () => !noMatches.value && props.page !== 'performance',
+  enabled: () => !waitingForFilters.value && !noMatches.value && props.page !== 'performance',
 });
 const narrowQuery = useInvestmentHistory({
   portfolioIds,
-  enabled: () => !noMatches.value && props.page === 'performance',
+  enabled: () => !waitingForFilters.value && !noMatches.value && props.page === 'performance',
 });
 const query = {
   data: computed(() => (props.page === 'performance' ? narrowQuery.data.value : broadQuery.data.value)),
@@ -248,7 +260,15 @@ async function refresh() {
       <p v-if="refreshError" role="alert" class="text-app-expense-color rounded-md border p-3 text-sm">
         {{ refreshError }}
       </p>
-      <div v-if="query.isError.value" role="alert" class="rounded-md border p-4 text-sm">
+      <div v-if="waitingForFilters && all.isError.value" role="alert" class="rounded-md border p-4 text-sm">
+        Investment filters could not be loaded.
+        <Button variant="ghost" size="sm" @click="all.refetch()">Try again</Button>
+      </div>
+      <div
+        v-else-if="query.isError.value && !query.data.value && !allocationPage"
+        role="alert"
+        class="rounded-md border p-4 text-sm"
+      >
         Investment analytics could not be loaded.<Button variant="ghost" size="sm" @click="query.refetch()"
           >Try again</Button
         >
@@ -256,11 +276,15 @@ async function refresh() {
       <p v-else-if="noMatches" class="text-muted-foreground rounded-md border p-6 text-sm">
         No portfolios match these account filters. Change the selected group or institution.
       </p>
-      <p v-else-if="query.isPending.value" class="text-muted-foreground p-8 text-center text-sm" role="status">
+      <p
+        v-else-if="waitingForFilters || (!allocationPage && query.isPending.value)"
+        class="text-muted-foreground p-8 text-center text-sm"
+        role="status"
+      >
         Loading consolidated investments…
       </p>
       <DashboardPageLayout
-        v-else-if="query.data.value"
+        v-else-if="query.data.value || allocationPage"
         :key="page"
         :page="layoutPage"
         :registry="INVESTMENT_WIDGET_DEFINITIONS"
@@ -275,16 +299,16 @@ async function refresh() {
               @cancel="grid?.cancelEdit()" /></Teleport></template
         ><template #default><InvestmentWidget /></template
       ></DashboardPageLayout>
-      <InvestmentInformation v-if="query.data.value" :analytics="query.data.value" />
-      <FundImport
+      <InvestmentInformation
         v-if="query.data.value"
+        :analytics="query.data.value"
+        :load-history-on-demand="allocationPage"
+      />
+      <FundImport
+        v-if="allocationPage"
         v-model="importOpen"
-        :funds="
-          (page === 'performance' ? broadAll.data.value?.holdings : query.data.value.holdings)?.filter(
-            (row) => row.isFund,
-          ) ?? []
-        "
-        :securities="(page === 'performance' ? broadAll.data.value?.holdings : query.data.value.holdings) ?? []"
+        :funds="query.data.value?.holdings.filter((row) => row.isFund) ?? []"
+        :securities="query.data.value?.holdings ?? []"
         @saved="invalidateAnalytics"
       /></div
   ></PageWrapper>
