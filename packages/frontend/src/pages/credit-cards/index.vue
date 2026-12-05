@@ -25,7 +25,6 @@ import {
   ArrowDownRightIcon,
   BarChart3Icon,
   CalendarDaysIcon,
-  CircleHelpIcon,
   CreditCardIcon,
   ExternalLinkIcon,
   GlobeIcon,
@@ -720,7 +719,9 @@ function updateActivation(id: string, quarter: string, event: Event) {
                         <th scope="col" class="text-left"><span class="sr-only">Category</span></th>
                         <th scope="col" class="text-right">Spend</th>
                         <th scope="col" class="text-right">Est. reward</th>
-                        <th scope="col" class="text-right">Rate</th>
+                        <th scope="col" class="text-right" title="Estimated rewards divided by modeled spending">
+                          Avg. rate
+                        </th>
                       </tr>
                     </thead>
                     <tbody class="divide-border divide-y">
@@ -761,19 +762,6 @@ function updateActivation(id: string, quarter: string, event: Event) {
                     </tfoot>
                   </table>
                 </div>
-                <details v-if="dataReady && summary.spend > 0" class="text-muted-foreground mt-2 text-xs">
-                  <summary class="w-fit cursor-pointer">
-                    <CircleHelpIcon class="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
-                    How rewards are estimated
-                  </summary>
-                  <p class="mt-2">
-                    {{ formatBaseCurrency(summary.modeledSpend) }} of spend has modeled rates based on issuer rules,
-                    merchant codes and categories. Coverage counts mapped purchases. Bonus capture counts purchases that
-                    earned a modeled bonus out of those with a bonus opportunity. Posted rewards count identifiable
-                    statement credits. Points use each card’s selected redemption method. SimpleFIN history may cover
-                    part of the period.
-                  </p>
-                </details>
               </CardContent>
             </Card>
 
