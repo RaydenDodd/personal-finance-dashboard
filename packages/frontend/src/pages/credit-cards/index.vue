@@ -20,7 +20,7 @@ import {
 import { ChevronDownIcon, CreditCardIcon, ExternalLinkIcon } from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useStorage } from '@vueuse/core';
-import { endOfDay, endOfYear, format, startOfMonth, startOfYear, subYears } from 'date-fns';
+import { endOfDay, endOfYear, format, parseISO, startOfMonth, startOfYear, subYears } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 
@@ -428,7 +428,7 @@ function updateActivation(id: string, quarter: string, event: Event) {
               >
                 <img
                   v-if="card.product?.art"
-                  :src="`/credit-cards/${card.product.art}`"
+                  :src="`/card-art/${card.product.art}`"
                   alt=""
                   class="aspect-[1.59] w-28 shrink-0 rounded-md object-contain @md/wallet:w-48"
                 />
@@ -444,7 +444,7 @@ function updateActivation(id: string, quarter: string, event: Event) {
                     >{{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode) }} owed</span
                   >
                   <span v-if="card.pref?.dueDate" class="text-muted-foreground block text-xs"
-                    >Payment due {{ format(card.pref.dueDate, 'MMM d, yyyy') }}</span
+                    >Payment due {{ format(parseISO(card.pref.dueDate), 'MMM d, yyyy') }}</span
                   >
                 </span>
                 <ChevronDownIcon
