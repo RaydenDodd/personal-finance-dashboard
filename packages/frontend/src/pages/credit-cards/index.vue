@@ -24,7 +24,7 @@ import {
   TargetIcon,
   WalletIcon,
 } from '@lucide/vue';
-import { endOfQuarter, endOfYear, format, isSameDay, min, startOfQuarter, startOfYear } from 'date-fns';
+import { endOfQuarter, endOfYear, format, isSameDay, min, parseISO, startOfQuarter, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -459,7 +459,21 @@ function viewRewardPurchases({
                       <dd class="text-muted-foreground text-xs">
                         {{ reportRange }}
                       </dd>
-                      <dd v-if="card.product?.pointRedemptions" class="text-muted-foreground text-xs">
+                      <dd v-if="card.pointValuation" class="text-muted-foreground text-xs">
+                        {{ getPointRedemption({ card, date: format(reportStart, 'yyyy-MM-dd') })?.centsPerPoint }}¢ per
+                        point
+                        <template
+                          v-if="
+                            format(reportStart, 'yyyy-MM-dd') < card.pointValuation.effectiveFrom &&
+                            format(reportEnd, 'yyyy-MM-dd') >= card.pointValuation.effectiveFrom
+                          "
+                        >
+                          before {{ format(parseISO(card.pointValuation.effectiveFrom), 'MMM d, yyyy') }} ·
+                          {{ getPointRedemption({ card, date: format(reportEnd, 'yyyy-MM-dd') })?.centsPerPoint }}¢
+                          after
+                        </template>
+                      </dd>
+                      <dd v-else-if="card.product?.pointRedemptions" class="text-muted-foreground text-xs">
                         {{ getPointRedemption({ card })?.method }} value
                       </dd>
                     </div>
@@ -503,7 +517,17 @@ function viewRewardPurchases({
                         <dd class="text-muted-foreground">{{ method.centsPerPoint }}¢ per point</dd>
                       </div>
                     </dl>
-                    <label class="flex flex-wrap items-center gap-2 text-xs">
+                    <p v-if="card.pointValuation" class="text-muted-foreground text-xs">
+                      {{
+                        card.product.pointRedemptions.find(({ id }) => id === card.pointValuation?.beforeMethod)?.method
+                      }}
+                      before {{ format(parseISO(card.pointValuation.effectiveFrom), 'MMM d, yyyy') }}.
+                      {{
+                        card.product.pointRedemptions.find(({ id }) => id === card.pointValuation?.afterMethod)?.method
+                      }}
+                      starting that day.
+                    </p>
+                    <label v-else class="flex flex-wrap items-center gap-2 text-xs">
                       Value used in dashboard and purchase comparison
                       <select
                         :class="controlClass"

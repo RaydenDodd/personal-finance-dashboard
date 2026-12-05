@@ -85,7 +85,7 @@ export interface TransactionLocation {
   longitude: number;
 }
 
-export type DiscoverIssuerPurchaseCategory = 'dining' | 'gas' | 'groceries';
+export type DiscoverIssuerPurchaseCategory = 'dining' | 'gas' | 'groceries' | 'entertainment' | 'utilities';
 
 export interface TransactionModel {
   /** Bank-supplied merchant category code. Null when unavailable; never inferred. */

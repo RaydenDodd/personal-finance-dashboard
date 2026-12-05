@@ -251,6 +251,9 @@ function extractPlannedMerge({ externalData }: { externalData: unknown }): { mer
 
 const discoverCategoryLabels = new Map<string, DiscoverIssuerPurchaseCategory>([
   ['restaurants', 'dining'],
+  ['dining', 'dining'],
+  ['entertainment', 'entertainment'],
+  ['utilities', 'utilities'],
   ['gasoline', 'gas'],
   ['supermarkets', 'groceries'],
 ]);

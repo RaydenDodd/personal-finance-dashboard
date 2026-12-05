@@ -42,6 +42,14 @@ describe('transaction issuer category evidence', () => {
     expect(serializeSources([{ ...reward, institution: 'Other bank' }]).issuerReportedCashReward).toBeUndefined();
   });
 
+  it.each([
+    ['Dining', 'dining'],
+    ['Entertainment', 'entertainment'],
+    ['Utilities', 'utilities'],
+  ])('recognizes Discover export category %s', (category, expected) => {
+    expect(serializeSources([{ institution: 'Discover', category }]).issuerReportedDiscoverCategory).toBe(expected);
+  });
+
   it('uses exact Discover labels and keeps mixed issuer categories unclassified', () => {
     expect(
       serializeSources([
@@ -51,7 +59,7 @@ describe('transaction issuer category evidence', () => {
     ).toBe('gas');
     expect(
       serializeSources([
-        { institution: 'Discover', category: 'Dining' },
+        { institution: 'Discover', category: 'Merchandise' },
         { institution: 'Discover', category: 'Gas/Automotive' },
         { institution: 'Another bank', category: 'Restaurants' },
       ]).issuerReportedDiscoverCategory,

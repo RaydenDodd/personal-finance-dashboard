@@ -2,6 +2,7 @@ import {
   ACCOUNT_CATEGORIES,
   TRANSACTION_TYPES,
   type AccountModel,
+  type CreditCardPointValuation,
   type DiscoverIssuerPurchaseCategory,
   type RecordId,
   type TransactionModel,
@@ -40,6 +41,7 @@ export interface RewardCard {
   id: string;
   product?: CardProduct;
   pointRedemptionId?: string;
+  pointValuation?: CreditCardPointValuation;
   onlineRetailCapConfirmedOn?: Record<string, string>;
 }
 
@@ -54,14 +56,19 @@ export const isOwnedCreditCard = ({
 export const categoryLabel = ({ category }: { category: PurchaseCategory }) =>
   category === 'other' ? 'Other' : purchaseCategories[category].label;
 
-export const getPointRedemption = ({ card }: { card: RewardCard }) => {
+export const getPointRedemption = ({ card, date }: { card: RewardCard; date?: string }) => {
   const methods = card.product?.pointRedemptions;
-  return methods?.find(({ id }) => id === card.pointRedemptionId) ?? methods?.[0];
+  const valuation = card.pointValuation;
+  let methodId = card.pointRedemptionId;
+  if (valuation && date) methodId = date < valuation.effectiveFrom ? valuation.beforeMethod : valuation.afterMethod;
+  return methods?.find(({ id }) => id === methodId) ?? methods?.[0];
 };
 
 export const pointValueInDollars = ({ points, centsPerPoint }: { points: number; centsPerPoint: number }) =>
   (points * centsPerPoint) / 100;
 
+const DINING_MERCHANT =
+  /^(?:(?:tst|sq|par)\s*\*\s*)?(?:smoothie king|tropical smoothie cafe|sobol|nate'?s bagels|smugglers cafe|andy'?s grille|thrasher'?s french|carvel)(?:[\s.#-]|$)/i;
 const AMTRAK_CONCESSION = /^amtrak\b.*(?:\bcaf(?:e|é|washington)|\bf\s*&\s*b\b)/i;
 const TRANSIT_MERCHANT =
   /^(?:amtrak(?:[ .*-]|$)|virginia railway express\b|wmata\b|metro (?:washington|\d+-metro)\b|smartrip\b|charmpass\b|septa\b|masabi prtready\b|tfl\b|transport for london\b|trenitalia\b|trenord\b|sncf\b|omny\b)/i;
@@ -78,6 +85,7 @@ function historicalRewardMerchant({
   if (names.some((name) => AMTRAK_CONCESSION.test(name))) return 'other';
   if (names.some((name) => TRANSIT_MERCHANT.test(name))) return 'transit';
   if (names.some((name) => GYM_MERCHANT.test(name))) return 'fitness';
+  if (names.some((name) => DINING_MERCHANT.test(name))) return 'dining';
   if (names.some((name) => ENTERTAINMENT_MERCHANT.test(name))) return 'entertainment';
 }
 
@@ -234,7 +242,7 @@ export function estimatePurchase({
   const left = key && rule?.cap ? Math.max(0, rule.cap - (usage.get(key) ?? 0)) : amount;
   const bonusSpend = rule && !afterCapConfirmation ? Math.min(amount, left) : 0;
   const units = amount * product.baseRate + bonusSpend * ((rule?.rate ?? product.baseRate) - product.baseRate);
-  const centsPerPoint = getPointRedemption({ card })?.centsPerPoint ?? 1;
+  const centsPerPoint = getPointRedemption({ card, date })?.centsPerPoint ?? 1;
   return {
     earned: pointValueInDollars({ points: units, centsPerPoint }),
     units,

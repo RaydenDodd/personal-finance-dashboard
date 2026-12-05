@@ -67,6 +67,10 @@ describe('credit card rewards', () => {
     expect(classifyPurchase({ name: 'Café' })).toBe('dining');
     expect(classifyPurchase({ name: 'Bars' })).toBe('dining');
     expect(classifyPurchase({ name: 'Food & Drinks' })).toBe('other');
+    expect(classifyPurchase({ name: 'Bars, alcohol', issuerReportedDiscoverCategory: 'dining' })).toBe('dining');
+    expect(classifyPurchase({ mcc: '5921', name: 'Food & Drinks', historicalMerchantCategory: 'dining' })).toBe(
+      'other',
+    );
     expect(classifyPurchase({ name: 'Bars, alcohol' })).toBe('other');
     expect(classifyPurchase({ mcc: '5813', name: 'Bars, alcohol' })).toBe('dining');
     expect(classifyPurchase({ mcc: '5411', name: 'Cafe' })).toBe('groceries');
@@ -345,6 +349,42 @@ describe('credit card rewards', () => {
         date: '2026-04-01',
       }),
     ).toMatchObject({ units: 400, earned: 4 });
+  });
+
+  it('applies the point valuation in effect on each purchase date across a report', () => {
+    const card = {
+      id: 'go',
+      product: cardProducts.altitudeGo,
+      pointValuation: {
+        accountId: 'go',
+        effectiveFrom: '2026-12-06',
+        beforeMethod: 'bank-deposit' as const,
+        afterMethod: 'statement-credit' as const,
+      },
+    };
+    const purchase = (day: number) =>
+      ({
+        id: `purchase-${day}`,
+        accountId: card.id,
+        time: new Date(2026, 11, day, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        note: 'PAR*SMOOTHIE KING',
+        amount: 100,
+        refAmount: 100,
+        currencyCode: 'USD',
+      }) as TransactionModel;
+    const result = summarizeRewards({
+      cards: [card],
+      transactions: [purchase(5), purchase(6)],
+      categoryName: () => undefined,
+      from: '2026-12-05',
+      to: '2026-12-06',
+    });
+
+    expect(result.byCard.get(card.id)).toMatchObject({ units: 800, earned: 7 });
+    const estimate = { card, amount: 100, foreign: false, category: 'dining' as const, usage: new Map() };
+    expect(estimatePurchase({ ...estimate, date: '2026-12-05' })).toMatchObject({ units: 400, earned: 4 });
+    expect(estimatePurchase({ ...estimate, date: '2026-12-06' })).toMatchObject({ units: 400, earned: 3 });
   });
 
   it('values the same point total separately for statement credit and bank deposit', () => {

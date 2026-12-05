@@ -49,6 +49,7 @@ export function useCreditCardWallet() {
           product,
           rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
           pointRedemptionId: pref?.pointRedemptionId,
+          pointValuation: settings.value?.creditCardPointValuations?.find(({ accountId }) => accountId === account.id),
           productId,
           onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
           pref,

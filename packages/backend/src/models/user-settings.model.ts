@@ -5,6 +5,7 @@ import {
   AI_FEATURE,
   AI_PROVIDER,
   CATEGORY_ORDER_ROOT_KEY,
+  CREDIT_CARD_POINT_REDEMPTIONS,
   CREDIT_SCORE_HISTORY_LIMIT,
   CURRENCY_DISPLAY_PREFERENCES,
   type CategoryMappingPreset,
@@ -375,6 +376,18 @@ const ZodUnrealizedLossAlertsSchema = z.object({
     .optional(),
 });
 
+const ZodCreditCardPointValuations = z
+  .array(
+    z.object({
+      accountId: z.uuid(),
+      effectiveFrom: z.iso.date(),
+      beforeMethod: z.enum(CREDIT_CARD_POINT_REDEMPTIONS),
+      afterMethod: z.enum(CREDIT_CARD_POINT_REDEMPTIONS),
+    }),
+  )
+  .max(50)
+  .refine((values) => new Set(values.map(({ accountId }) => accountId)).size === values.length);
+
 export const ZodSettingsSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).default(SUPPORTED_LOCALES.ENGLISH),
   ai: ZodAiSettingsSchema.optional(),
@@ -434,6 +447,7 @@ export const ZodSettingsSchema = z.object({
   // Server-owned, oldest first: written by the PATCH that changes `fire`.
   fireHistory: z.array(ZodFireSettingsSnapshotSchema).max(FIRE_HISTORY_MAX_ENTRIES).optional(),
   creditScoreHistory: z.array(creditScoreObservationSchema).max(CREDIT_SCORE_HISTORY_LIMIT).optional(),
+  creditCardPointValuations: ZodCreditCardPointValuations.optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
@@ -451,6 +465,7 @@ export type StoredAiSettings = NonNullable<SettingsSchema['ai']>;
  */
 export const ZodSettingsPatchSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).optional(),
+  creditCardPointValuations: ZodCreditCardPointValuations.optional(),
   ai: z
     .object({
       customInstructions: z.string().max(AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH).optional(),

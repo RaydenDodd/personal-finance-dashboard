@@ -3,6 +3,7 @@ import type { SupportedLocale } from '@bt/shared/i18n/locales';
 import type {
   CategoryMappingPreset,
   CategoryOrder,
+  CreditCardPointValuation,
   FireSettings,
   FireSettingsSnapshot,
   PAYMENT_TYPES,
@@ -124,6 +125,7 @@ export interface UserSettingsSchema {
     categoryMappingPresets?: CategoryMappingPreset[];
   };
   includeCreditLimitInStats?: boolean;
+  creditCardPointValuations?: CreditCardPointValuation[];
   /**
    * Let bank-sync transfer auto-linking pair a synced transaction with a
    * manually-created one. Off when unset.

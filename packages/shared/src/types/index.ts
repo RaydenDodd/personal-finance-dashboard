@@ -8,6 +8,7 @@ export * from './user-settings';
 export * from './currencies';
 export * from './accounts';
 export * from './credit-scores';
+export * from './credit-card-rewards';
 export * from './categories';
 export * from './tags';
 export * from './payees';
