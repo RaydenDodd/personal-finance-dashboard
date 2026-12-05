@@ -9,9 +9,9 @@ import request from 'supertest';
 import getTransactions, { searchTransactions } from './get-transaction';
 import { searchTransactionsSummary } from './get-transactions-summary';
 
-jest.mock('@services/transactions', () => ({ getTransactions: jest.fn().mockResolvedValue([]) }));
+jest.mock('@services/transactions', () => ({ getTransactions: jest.fn(async () => []) }));
 jest.mock('@services/transactions/matching-transactions', () => ({
-  getTransactionsSummary: jest.fn().mockResolvedValue({ count: 0, income: 0, expense: 0, net: 0, transfers: 0 }),
+  getTransactionsSummary: jest.fn(async () => ({ count: 0, income: 0, expense: 0, net: 0, transfers: 0 })),
 }));
 jest.mock('@root/serializers', () => ({ serializeTransactions: (transactions: unknown) => transactions }));
 jest.mock('@services/background-jobs/background-jobs.service', () => ({ startBackgroundJob: jest.fn() }));
