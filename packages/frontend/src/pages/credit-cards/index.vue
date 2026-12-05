@@ -8,6 +8,7 @@ import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
 import { useFormatCurrency } from '@/composable/formatters';
+import { cn } from '@/lib/utils';
 import { ROUTES_NAMES } from '@/routes/constants';
 import { useAccountsStore, useCategoriesStore, useUserStore } from '@/stores';
 import {
@@ -17,7 +18,24 @@ import {
   TRANSACTION_SORT_FIELD,
   type TransactionModel,
 } from '@bt/shared/types';
-import { ChevronDownIcon, CreditCardIcon, ExternalLinkIcon } from '@lucide/vue';
+import {
+  ArrowDownLeftIcon,
+  ArrowDownRightIcon,
+  BarChart3Icon,
+  CalendarDaysIcon,
+  ChevronDownIcon,
+  CircleHelpIcon,
+  CreditCardIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  LayersIcon,
+  PercentIcon,
+  ScanLineIcon,
+  SparklesIcon,
+  TargetIcon,
+  WalletIcon,
+  ZapIcon,
+} from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useStorage } from '@vueuse/core';
 import { endOfDay, endOfYear, format, parseISO, startOfMonth, startOfYear, subYears } from 'date-fns';
@@ -173,41 +191,61 @@ const dataReady = computed(() => !isPending.value && !isError.value && categorie
 const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
 const earnRate = (product: CardProduct, rate: number) => (product.centsPerPoint ? `${rate}× points` : `${rate}% back`);
 const stats = computed(() => [
-  { label: 'Current debt', value: formatBaseCurrency(totalDebt.value), detail: 'All active cards' },
   {
-    label: 'Total credit limit',
+    label: 'Current debt',
+    value: formatBaseCurrency(totalDebt.value),
+    icon: ArrowDownRightIcon,
+    tone: 'bg-destructive/10 text-destructive-text',
+  },
+  {
+    label: 'Credit limit',
     value: totalLimit.value > 0 ? formatBaseCurrency(totalLimit.value) : '—',
-    detail: unknownLimits.value ? `${unknownLimits.value} limits missing` : 'Across your wallet',
+    detail: unknownLimits.value ? `${unknownLimits.value} missing` : undefined,
+    icon: CreditCardIcon,
+    tone: 'bg-primary/10 text-primary-text',
   },
   {
     label: 'Available credit',
     value: totalLimit.value > 0 ? formatBaseCurrency(unusedLimit.value) : '—',
-    detail: `${percent(knownLimitDebt.value, totalLimit.value)} utilization on known limits`,
+    detail: totalLimit.value > 0 ? `${percent(knownLimitDebt.value, totalLimit.value)} used` : undefined,
+    icon: WalletIcon,
+    tone: 'bg-primary/10 text-primary-text',
   },
   {
-    label: 'Posted rewards credits',
+    label: 'Posted rewards',
     value: dataReady.value ? formatBaseCurrency(summary.value.posted) : '—',
-    detail: 'Identified statement redemptions',
+    icon: ArrowDownLeftIcon,
+    tone: 'bg-success/10 text-success-text',
   },
   {
-    label: 'Estimated reward value',
+    label: 'Est. rewards',
     value: dataReady.value ? formatBaseCurrency(summary.value.earned) : '—',
-    detail: 'From modeled purchases',
+    icon: SparklesIcon,
+    tone: 'bg-warning/10 text-warning-text',
   },
   {
-    label: 'Average reward rate',
+    label: 'Avg. reward rate',
     value: dataReady.value ? percent(summary.value.earned, summary.value.modeledSpend) : '—',
-    detail: 'Weighted by modeled spend',
+    icon: PercentIcon,
+    tone: 'bg-success/10 text-success-text',
   },
   {
     label: 'Category coverage',
     value: dataReady.value ? percent(summary.value.matched, summary.value.purchases) : '—',
-    detail: `${summary.value.matched} of ${summary.value.purchases} purchases mapped`,
+    detail:
+      dataReady.value && summary.value.purchases ? `${summary.value.matched} / ${summary.value.purchases}` : undefined,
+    icon: ScanLineIcon,
+    tone: 'bg-primary/10 text-primary-text',
   },
   {
     label: 'Bonus capture',
     value: dataReady.value ? percent(summary.value.captured, summary.value.opportunities) : '—',
-    detail: `${summary.value.captured} of ${summary.value.opportunities} purchases with a bonus opportunity`,
+    detail:
+      dataReady.value && summary.value.opportunities
+        ? `${summary.value.captured} / ${summary.value.opportunities}`
+        : undefined,
+    icon: TargetIcon,
+    tone: 'bg-warning/10 text-warning-text',
   },
 ]);
 
@@ -254,13 +292,11 @@ function updateActivation(id: string, quarter: string, event: Event) {
 <template>
   <PageWrapper>
     <main class="@container/wallet mx-auto max-w-6xl space-y-7 pb-8">
-      <header class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 class="text-3xl font-semibold tracking-tight">{{ $t('navigation.creditCards') }}</h1>
-          <p class="text-muted-foreground mt-1 text-sm">Balances, payments and rewards across your wallet.</p>
-        </div>
-        <label v-if="cards.length" class="flex items-center gap-2 text-sm">
-          Rewards period
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-3xl font-semibold tracking-tight">{{ $t('navigation.creditCards') }}</h1>
+        <label v-if="cards.length" class="text-muted-foreground flex items-center gap-2 text-sm">
+          <CalendarDaysIcon class="size-4" aria-hidden="true" />
+          <span class="sr-only">Rewards period</span>
           <select v-model="period" :class="controlClass">
             <option value="ytd">Year to date</option>
             <option value="month">This month</option>
@@ -284,344 +320,425 @@ function updateActivation(id: string, quarter: string, event: Event) {
         </CardContent>
       </Card>
       <template v-else>
-        <div
-          class="border-border divide-border grid divide-y rounded-xl border @md/wallet:grid-cols-2 @md/wallet:gap-3 @md/wallet:divide-y-0 @md/wallet:border-0 @3xl/wallet:grid-cols-4"
+        <dl
+          aria-label="Credit and rewards totals"
+          class="bg-card border-border divide-border grid divide-y rounded-xl border @md/wallet:grid-cols-2 @md/wallet:gap-2 @md/wallet:divide-y-0 @md/wallet:border-0 @md/wallet:bg-transparent @3xl/wallet:grid-cols-4"
         >
-          <Card
+          <div
             v-for="stat in stats"
             :key="stat.label"
-            class="@md/wallet:bg-card rounded-none border-0 bg-transparent shadow-none first:rounded-t-xl last:rounded-b-xl @md/wallet:rounded-xl @md/wallet:border @md/wallet:shadow-sm"
+            class="@md/wallet:bg-card @md/wallet:border-border flex items-center justify-between gap-3 px-3 py-2 @md/wallet:rounded-xl @md/wallet:border @md/wallet:p-3"
           >
-            <CardContent class="flex items-baseline justify-between gap-4 px-4 py-3 @md/wallet:block">
-              <p class="text-muted-foreground text-sm">{{ stat.label }}</p>
-              <div class="text-right @md/wallet:mt-1 @md/wallet:text-left">
-                <p class="text-xl font-semibold tabular-nums">{{ stat.value }}</p>
-                <p class="text-muted-foreground text-xs">{{ stat.detail }}</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div class="grid items-start gap-4 @3xl/wallet:grid-cols-2">
-          <Card>
-            <CardHeader><CardTitle>Spend by rewards category</CardTitle></CardHeader>
-            <CardContent>
-              <p v-if="isError" class="text-destructive-text text-sm">
-                Could not load card transactions. <Button variant="link" @click="refetch()">Retry</Button>
-              </p>
-              <p v-else-if="!dataReady" role="status" class="text-muted-foreground text-sm">
-                Loading eligible transactions…
-              </p>
-              <p v-else-if="!rows.length" class="text-muted-foreground text-sm">No posted purchases in this period.</p>
-              <div v-else class="overflow-x-auto">
-                <table class="w-full text-sm">
-                  <thead class="text-muted-foreground text-xs">
-                    <tr>
-                      <th scope="col" class="text-left">Category</th>
-                      <th scope="col" class="text-right">Spend</th>
-                      <th scope="col" class="text-right">Est. reward</th>
-                      <th scope="col" class="text-right">Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-border divide-y">
-                    <tr v-for="[bucket, row] in rows" :key="bucket">
-                      <th scope="row" class="py-2 pr-2 text-left font-medium">
-                        {{ categoryLabel({ category: bucket }) }}
-                      </th>
-                      <td class="pl-2 text-right tabular-nums">{{ formatBaseCurrency(row.spend) }}</td>
-                      <td class="pl-2 text-right tabular-nums">
-                        {{ row.modeledSpend ? formatBaseCurrency(row.earned) : '—' }}
-                      </td>
-                      <td class="pl-2 text-right tabular-nums">{{ percent(row.earned, row.modeledSpend) }}</td>
-                    </tr>
-                  </tbody>
-                  <tfoot class="border-border border-t font-semibold">
-                    <tr>
-                      <th scope="row" class="py-2 text-left">Total</th>
-                      <td class="text-right">{{ formatBaseCurrency(summary.spend) }}</td>
-                      <td class="text-right">{{ formatBaseCurrency(summary.earned) }}</td>
-                      <td class="text-right">{{ percent(summary.earned, summary.modeledSpend) }}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-              <p v-if="dataReady && summary.spend > 0" class="text-muted-foreground mt-3 text-xs">
-                Estimates use issuer rules, imported merchant codes and MoneyMatter categories.
-                {{ formatBaseCurrency(summary.modeledSpend) }} of spend has modeled rates. Posted credits count
-                identifiable statement redemptions. SimpleFIN history may cover only part of this period.
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Which card should I use?</CardTitle></CardHeader>
-            <CardContent class="space-y-4">
-              <div class="grid gap-3 @sm/wallet:grid-cols-2">
-                <label class="grid gap-1.5 text-sm"
-                  >Purchase category
-                  <select v-model="category" :class="controlClass">
-                    <option value="other">Other</option>
-                    <option v-for="(item, key) in purchaseCategories" :key="key" :value="key">{{ item.label }}</option>
-                  </select>
-                </label>
-                <label class="grid gap-1.5 text-sm"
-                  >Amount in USD
-                  <input
-                    v-model.number="purchaseAmount"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    placeholder="0.00"
-                    :class="controlClass"
-                  />
-                </label>
-              </div>
-              <label class="flex items-center gap-2 text-sm"
-                ><input v-model="foreign" type="checkbox" class="accent-primary" /> Foreign purchase</label
-              >
-              <ul v-if="comparisons.length" class="divide-border divide-y" aria-live="polite">
-                <li
-                  v-for="(item, index) in comparisons"
-                  :key="item.id"
-                  class="flex items-baseline justify-between gap-3 py-2 text-sm"
-                >
-                  <span>
-                    <span class="font-medium">{{ item.name }}</span>
-                    <span v-if="item.overLimit" class="text-destructive-text block text-xs"
-                      >Above available credit</span
-                    >
-                    <span v-else-if="index === 0" class="text-muted-foreground block text-xs"
-                      >Highest estimated net rewards</span
-                    >
-                  </span>
-                  <span class="text-right tabular-nums">
-                    {{ formatAmountByCurrencyCode(item.net, 'USD') }}
-                    <span v-if="item.fee" class="text-muted-foreground block text-xs"
-                      >{{ formatAmountByCurrencyCode(item.fee, 'USD') }} fee</span
-                    >
-                  </span>
-                </li>
-              </ul>
-              <p class="text-muted-foreground text-xs">
-                Uses today’s rates, recorded activation dates and remaining estimated caps. Merchant coding and issuer
-                terms determine the actual reward.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        <section aria-labelledby="wallet-heading" class="space-y-4">
-          <h2 id="wallet-heading" class="text-xl font-semibold">Your wallet</h2>
-          <div class="mx-auto max-w-4xl">
-            <article
-              v-for="(card, index) in cards"
-              :key="card.id"
-              :class="index ? '-mt-7' : ''"
-              class="relative pb-9 last:pb-0"
-            >
-              <button
-                type="button"
-                class="border-border bg-card hover:bg-accent/70 focus-visible:ring-ring relative flex w-full items-center gap-4 rounded-xl border p-3 text-left shadow-sm outline-none focus-visible:ring-2 @md/wallet:gap-5 @md/wallet:p-4"
-                :aria-expanded="expanded === card.id"
-                :aria-controls="`wallet-${card.id}`"
-                @click="expanded = expanded === card.id ? undefined : card.id"
-              >
-                <img
-                  v-if="card.product?.art"
-                  :src="`/card-art/${card.product.art}`"
-                  alt=""
-                  class="aspect-[1.59] w-28 shrink-0 rounded-md object-contain @md/wallet:w-48"
-                />
-                <span
-                  v-else
-                  class="bg-muted text-muted-foreground grid aspect-[1.59] w-28 shrink-0 place-items-center rounded-md @md/wallet:w-48"
-                  ><CreditCardIcon class="size-7"
-                /></span>
-                <span class="min-w-0 flex-1">
-                  <span class="block font-semibold @md/wallet:text-lg">{{ card.name }}</span>
-                  <span v-if="card.simpleFin" class="text-muted-foreground block text-xs">SimpleFIN</span>
-                  <span class="text-muted-foreground mt-1 block text-xs"
-                    >{{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode) }} owed</span
-                  >
-                  <span v-if="card.pref?.dueDate" class="text-muted-foreground block text-xs"
-                    >Payment due {{ format(parseISO(card.pref.dueDate), 'MMM d, yyyy') }}</span
-                  >
-                </span>
-                <ChevronDownIcon
-                  class="size-5 shrink-0 transition-transform"
-                  :class="{ 'rotate-180': expanded === card.id }"
-                />
-              </button>
-
-              <div
-                v-if="expanded === card.id"
-                :id="`wallet-${card.id}`"
-                class="border-border bg-card mt-2 space-y-5 rounded-xl border p-4 @md/wallet:p-6"
-              >
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                  <RouterLink
-                    :to="{ name: ROUTES_NAMES.account, params: { id: card.id } }"
-                    class="text-primary inline-flex items-center gap-1.5 text-sm underline"
-                  >
-                    {{ card.account.name }} <ExternalLinkIcon class="size-3.5" />
-                  </RouterLink>
-                  <a
-                    v-if="card.product"
-                    :href="card.product.source"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-primary text-sm underline"
-                    >Issuer terms</a
-                  >
-                </div>
-                <dl class="grid grid-cols-2 gap-3 text-sm @md/wallet:grid-cols-4">
-                  <div>
-                    <dt class="text-muted-foreground">Credit limit</dt>
-                    <dd class="font-medium">
-                      {{
-                        card.account.creditLimit > 0
-                          ? formatAmountByCurrencyCode(card.account.creditLimit, card.account.currencyCode)
-                          : 'Unset'
-                      }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt class="text-muted-foreground">Available credit</dt>
-                    <dd class="font-medium">
-                      {{
-                        card.account.creditLimit > 0
-                          ? formatAmountByCurrencyCode(
-                              Math.max(0, card.account.creditLimit - card.debt),
-                              card.account.currencyCode,
-                            )
-                          : '—'
-                      }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt class="text-muted-foreground">Foreign fee</dt>
-                    <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-muted-foreground">Est. rewards in period</dt>
-                    <dd class="font-medium">
-                      {{
-                        dataReady &&
-                        card.product &&
-                        card.account.currencyCode === 'USD' &&
-                        !card.account.excludeFromStats
-                          ? formatBaseCurrency(summary.byCard.get(card.id)?.earned ?? 0)
-                          : '—'
-                      }}
-                    </dd>
-                    <dd
-                      v-if="dataReady && card.product?.centsPerPoint && summary.byCard.has(card.id)"
-                      class="text-muted-foreground text-xs"
-                    >
-                      {{ Math.round(summary.byCard.get(card.id)?.units ?? 0).toLocaleString() }} points
-                    </dd>
-                  </div>
-                </dl>
-
-                <div class="border-border space-y-3 border-t pt-4">
-                  <h3 class="font-semibold">Statement & rewards balance</h3>
-                  <p class="text-muted-foreground text-xs">
-                    Update these from your issuer’s statement. Entries are saved in this browser.
-                  </p>
-                  <div class="grid gap-3 @md/wallet:grid-cols-2">
-                    <InputField
-                      label="Payment due"
-                      type="date"
-                      :model-value="card.pref?.dueDate ?? ''"
-                      @update:model-value="updatePreferences(card.id, { dueDate: String($event ?? '') })"
-                    />
-                    <InputField
-                      :label="`Statement balance (${card.account.currencyCode})`"
-                      type="number"
-                      only-positive
-                      step="0.01"
-                      :model-value="card.pref?.statementBalance ?? ''"
-                      @update:model-value="updatePreferences(card.id, { statementBalance: String($event ?? '') })"
-                    />
-                    <InputField
-                      :label="`Minimum due (${card.account.currencyCode})`"
-                      type="number"
-                      only-positive
-                      step="0.01"
-                      :model-value="card.pref?.minimumDue ?? ''"
-                      @update:model-value="updatePreferences(card.id, { minimumDue: String($event ?? '') })"
-                    />
-                    <InputField
-                      :label="`${card.product?.unit ?? 'Rewards'} balance`"
-                      type="number"
-                      only-positive
-                      :step="card.product?.centsPerPoint ? 1 : 0.01"
-                      :model-value="card.pref?.rewardBalance ?? ''"
-                      @update:model-value="updatePreferences(card.id, { rewardBalance: String($event ?? '') })"
-                    />
-                  </div>
-                </div>
-
-                <template v-if="card.product">
-                  <div class="border-border space-y-2 border-t pt-4">
-                    <h3 class="font-semibold">Rewards categories</h3>
-                    <p class="text-muted-foreground text-sm">
-                      {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
-                    </p>
-                    <details
-                      v-for="rule in card.product.rules"
-                      :key="rule.label"
-                      class="border-border rounded-md border px-3 py-2 text-sm"
-                    >
-                      <summary class="cursor-pointer font-medium">
-                        {{ rule.label }} · {{ earnRate(card.product, rule.rate) }}
-                      </summary>
-                      <p class="text-muted-foreground mt-2">{{ rule.detail }}</p>
-                      <p v-if="rule.cap" class="mt-1">
-                        Bonus cap {{ formatAmountByCurrencyCode(rule.cap, 'USD') }} in eligible spend
-                        {{ rule.quarter || rule.quarterlyCap ? 'per quarter' : 'per calendar year' }}.
-                      </p>
-                      <label v-if="rule.quarter" class="mt-2 flex flex-wrap items-center gap-2">
-                        Activation date
-                        <input
-                          :class="controlClass"
-                          type="date"
-                          :value="card.pref?.activations?.[rule.quarter] ?? ''"
-                          :min="`${rule.quarter}-01`"
-                          @input="updateActivation(card.id, rule.quarter, $event)"
-                        />
-                      </label>
-                    </details>
-                  </div>
-                  <div class="border-border space-y-2 border-t pt-4">
-                    <h3 class="font-semibold">How to redeem</h3>
-                    <dl class="divide-border divide-y text-sm">
-                      <div v-for="redemption in card.product.redemptions" :key="redemption.method" class="py-2">
-                        <dt class="font-medium">{{ redemption.method }}</dt>
-                        <dd class="text-muted-foreground">{{ redemption.value }}</dd>
-                      </div>
-                    </dl>
-                    <p class="text-muted-foreground text-sm">{{ card.product.benefits }}</p>
-                  </div>
-                </template>
-                <label class="border-border flex flex-wrap items-center gap-2 border-t pt-4 text-sm">
-                  Card product
-                  <select
-                    :class="controlClass"
-                    :value="card.pref?.product ?? ''"
-                    @change="updatePreferences(card.id, { product: ($event.target as HTMLSelectElement).value })"
-                  >
-                    <option value="">Auto-detect</option>
-                    <option v-for="(item, key) in cardProducts" :key="key" :value="key">{{ item.name }}</option>
-                  </select>
-                </label>
-                <p v-if="!card.product" class="text-muted-foreground text-sm">
-                  Select the issuer’s exact product to include this account in rewards estimates.
-                </p>
-              </div>
-            </article>
+            <dt class="text-muted-foreground flex min-w-0 items-center gap-2.5 text-sm @md/wallet:items-start">
+              <span :class="cn('grid size-8 shrink-0 place-items-center rounded-lg', stat.tone)">
+                <component :is="stat.icon" class="size-4" aria-hidden="true" />
+              </span>
+              <span class="@md/wallet:sr-only">{{ stat.label }}</span>
+            </dt>
+            <dd class="min-w-0 text-right @md/wallet:flex-1 @md/wallet:text-left">
+              <span class="text-muted-foreground hidden text-xs @md/wallet:block" aria-hidden="true">{{
+                stat.label
+              }}</span>
+              <span class="text-base font-semibold tabular-nums @md/wallet:text-lg">{{ stat.value }}</span>
+              <span v-if="stat.detail" class="text-muted-foreground ml-1.5 text-xs tabular-nums">{{
+                stat.detail
+              }}</span>
+            </dd>
           </div>
-        </section>
+        </dl>
+
+        <div class="grid items-start gap-6 @4xl/wallet:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <section aria-labelledby="wallet-heading" class="min-w-0 space-y-4">
+            <h2 id="wallet-heading" class="flex items-center gap-2 text-xl font-semibold">
+              <LayersIcon class="text-primary-text size-5" aria-hidden="true" />
+              Your wallet
+            </h2>
+            <div class="isolate">
+              <article
+                v-for="(card, index) in cards"
+                :key="card.id"
+                :class="index > 0 && (expanded === cards[index - 1]?.id ? 'mt-3' : '-mt-1.5')"
+                class="relative focus-within:z-10"
+              >
+                <div class="@container/deck mx-auto w-full max-w-[26rem]">
+                  <button
+                    type="button"
+                    data-wallet-card
+                    :class="
+                      cn(
+                        'bg-accent focus-visible:ring-ring focus-visible:ring-offset-background relative block w-full overflow-hidden rounded-[1rem] text-left shadow-lg shadow-black/25 outline-none focus-visible:ring-2 focus-visible:ring-offset-2 motion-safe:transition-[height] motion-safe:duration-300',
+                        expanded === card.id || index === cards.length - 1 ? 'h-[62.95cqi]' : 'h-14',
+                      )
+                    "
+                    :aria-expanded="expanded === card.id"
+                    :aria-controls="expanded === card.id ? `wallet-${card.id}` : undefined"
+                    @click="expanded = expanded === card.id ? undefined : card.id"
+                  >
+                    <img
+                      v-if="card.product?.art"
+                      :src="`/card-art/${card.product.art}`"
+                      alt=""
+                      class="pointer-events-none absolute inset-x-0 top-0 aspect-[1.586] w-full object-cover"
+                    />
+                    <span
+                      v-else
+                      class="from-primary/30 to-accent text-primary-text absolute inset-x-0 top-0 grid aspect-[1.586] w-full place-items-center bg-linear-to-br"
+                      ><CreditCardIcon class="size-10" aria-hidden="true"
+                    /></span>
+                    <span
+                      class="absolute inset-x-2 top-2 flex items-center justify-between gap-2 rounded-xl bg-black/75 px-2.5 py-1.5 text-white @xs/deck:px-3"
+                    >
+                      <span class="min-w-0 truncate text-xs font-semibold @xs/deck:text-sm">{{ card.name }}</span>
+                      <span class="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
+                        {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode)
+                        }}<span class="sr-only"> owed</span>
+                        <ChevronDownIcon
+                          aria-hidden="true"
+                          class="size-4 transition-transform"
+                          :class="{ 'rotate-180': expanded === card.id }"
+                        />
+                      </span>
+                    </span>
+                    <span
+                      v-if="card.pref?.dueDate"
+                      :class="
+                        expanded === card.id || index === cards.length - 1
+                          ? 'absolute bottom-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/75 px-2 py-1 text-xs text-white'
+                          : 'sr-only'
+                      "
+                    >
+                      <CalendarDaysIcon class="size-3.5" aria-hidden="true" />
+                      <span class="sr-only">Payment due </span>{{ format(parseISO(card.pref.dueDate), 'MMM d, yyyy') }}
+                    </span>
+                  </button>
+                </div>
+
+                <div
+                  v-if="expanded === card.id"
+                  :id="`wallet-${card.id}`"
+                  class="border-border bg-card mt-2 space-y-5 rounded-xl border p-4 @md/wallet:p-6"
+                >
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <RouterLink
+                      :to="{ name: ROUTES_NAMES.account, params: { id: card.id } }"
+                      class="text-primary inline-flex items-center gap-1.5 text-sm underline"
+                    >
+                      {{ card.simpleFin ? 'SimpleFIN account' : 'Account details' }}
+                      <ExternalLinkIcon class="size-3.5" />
+                    </RouterLink>
+                    <a
+                      v-if="card.product"
+                      :href="card.product.source"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-primary text-sm underline"
+                      >Issuer terms</a
+                    >
+                  </div>
+                  <dl class="grid grid-cols-2 gap-3 text-sm @md/wallet:grid-cols-4">
+                    <div>
+                      <dt class="text-muted-foreground">Credit limit</dt>
+                      <dd class="font-medium">
+                        {{
+                          card.account.creditLimit > 0
+                            ? formatAmountByCurrencyCode(card.account.creditLimit, card.account.currencyCode)
+                            : 'Unset'
+                        }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-muted-foreground">Available credit</dt>
+                      <dd class="font-medium">
+                        {{
+                          card.account.creditLimit > 0
+                            ? formatAmountByCurrencyCode(
+                                Math.max(0, card.account.creditLimit - card.debt),
+                                card.account.currencyCode,
+                              )
+                            : '—'
+                        }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-muted-foreground">Foreign fee</dt>
+                      <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
+                    </div>
+                    <div>
+                      <dt class="text-muted-foreground">Est. rewards in period</dt>
+                      <dd class="font-medium">
+                        {{
+                          dataReady &&
+                          card.product &&
+                          card.account.currencyCode === 'USD' &&
+                          !card.account.excludeFromStats
+                            ? formatBaseCurrency(summary.byCard.get(card.id)?.earned ?? 0)
+                            : '—'
+                        }}
+                      </dd>
+                      <dd
+                        v-if="dataReady && card.product?.centsPerPoint && summary.byCard.has(card.id)"
+                        class="text-muted-foreground text-xs"
+                      >
+                        {{ Math.round(summary.byCard.get(card.id)?.units ?? 0).toLocaleString() }} points
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div class="border-border space-y-3 border-t pt-4">
+                    <h3 class="flex items-center gap-2 font-semibold">
+                      <CalendarDaysIcon class="text-primary-text size-4" aria-hidden="true" />
+                      Statement & rewards balance
+                    </h3>
+                    <p class="text-muted-foreground text-xs">Manual entries saved in this browser.</p>
+                    <div class="grid gap-3 @md/wallet:grid-cols-2">
+                      <InputField
+                        label="Payment due"
+                        type="date"
+                        :model-value="card.pref?.dueDate ?? ''"
+                        @update:model-value="updatePreferences(card.id, { dueDate: String($event ?? '') })"
+                      />
+                      <InputField
+                        :label="`Statement balance (${card.account.currencyCode})`"
+                        type="number"
+                        only-positive
+                        step="0.01"
+                        :model-value="card.pref?.statementBalance ?? ''"
+                        @update:model-value="updatePreferences(card.id, { statementBalance: String($event ?? '') })"
+                      />
+                      <InputField
+                        :label="`Minimum due (${card.account.currencyCode})`"
+                        type="number"
+                        only-positive
+                        step="0.01"
+                        :model-value="card.pref?.minimumDue ?? ''"
+                        @update:model-value="updatePreferences(card.id, { minimumDue: String($event ?? '') })"
+                      />
+                      <InputField
+                        :label="`${card.product?.unit ?? 'Rewards'} balance`"
+                        type="number"
+                        only-positive
+                        :step="card.product?.centsPerPoint ? 1 : 0.01"
+                        :model-value="card.pref?.rewardBalance ?? ''"
+                        @update:model-value="updatePreferences(card.id, { rewardBalance: String($event ?? '') })"
+                      />
+                    </div>
+                  </div>
+
+                  <template v-if="card.product">
+                    <div class="border-border space-y-2 border-t pt-4">
+                      <h3 class="flex items-center gap-2 font-semibold">
+                        <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
+                        Rewards categories
+                      </h3>
+                      <p class="text-muted-foreground text-sm">
+                        {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
+                      </p>
+                      <details
+                        v-for="rule in card.product.rules"
+                        :key="rule.label"
+                        class="border-border rounded-md border px-3 py-2 text-sm"
+                      >
+                        <summary class="cursor-pointer font-medium">
+                          {{ rule.label }}
+                          <span class="text-warning-text ml-1.5 text-xs tabular-nums">{{
+                            earnRate(card.product, rule.rate)
+                          }}</span>
+                        </summary>
+                        <p class="text-muted-foreground mt-2">{{ rule.detail }}</p>
+                        <p v-if="rule.cap" class="mt-1">
+                          Bonus cap {{ formatAmountByCurrencyCode(rule.cap, 'USD') }} in eligible spend
+                          {{ rule.quarter || rule.quarterlyCap ? 'per quarter' : 'per calendar year' }}.
+                        </p>
+                        <label v-if="rule.quarter" class="mt-2 flex flex-wrap items-center gap-2">
+                          Activation date
+                          <input
+                            :class="controlClass"
+                            type="date"
+                            :value="card.pref?.activations?.[rule.quarter] ?? ''"
+                            :min="`${rule.quarter}-01`"
+                            @input="updateActivation(card.id, rule.quarter, $event)"
+                          />
+                        </label>
+                      </details>
+                    </div>
+                    <div class="border-border space-y-2 border-t pt-4">
+                      <h3 class="flex items-center gap-2 font-semibold">
+                        <WalletIcon class="text-success-text size-4" aria-hidden="true" />
+                        How to redeem
+                      </h3>
+                      <dl class="divide-border divide-y text-sm">
+                        <div v-for="redemption in card.product.redemptions" :key="redemption.method" class="py-2">
+                          <dt class="font-medium">{{ redemption.method }}</dt>
+                          <dd class="text-muted-foreground">{{ redemption.value }}</dd>
+                        </div>
+                      </dl>
+                      <p class="text-muted-foreground text-sm">{{ card.product.benefits }}</p>
+                    </div>
+                  </template>
+                  <label class="border-border flex flex-wrap items-center gap-2 border-t pt-4 text-sm">
+                    Card product
+                    <select
+                      :class="controlClass"
+                      :value="card.pref?.product ?? ''"
+                      @change="updatePreferences(card.id, { product: ($event.target as HTMLSelectElement).value })"
+                    >
+                      <option value="">Auto-detect</option>
+                      <option v-for="(item, key) in cardProducts" :key="key" :value="key">{{ item.name }}</option>
+                    </select>
+                  </label>
+                  <p v-if="!card.product" class="text-muted-foreground text-sm">
+                    Select the issuer’s exact product to include this account in rewards estimates.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <div class="min-w-0 space-y-4">
+            <Card>
+              <CardHeader class="px-4 pt-4 pb-3">
+                <CardTitle class="flex items-center gap-2 text-base">
+                  <BarChart3Icon class="text-primary-text size-4" aria-hidden="true" />
+                  Spend by category
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="px-4 pb-4">
+                <p v-if="isError" class="text-destructive-text text-sm">
+                  Could not load card transactions. <Button variant="link" @click="refetch()">Retry</Button>
+                </p>
+                <p v-else-if="!dataReady" role="status" class="text-muted-foreground text-sm">
+                  Loading eligible transactions…
+                </p>
+                <p v-else-if="!rows.length" class="text-muted-foreground text-sm">
+                  No posted purchases in this period.
+                </p>
+                <div v-else class="overflow-x-auto">
+                  <table class="w-full text-sm">
+                    <thead class="text-muted-foreground text-xs">
+                      <tr>
+                        <th scope="col" class="text-left"><span class="sr-only">Category</span></th>
+                        <th scope="col" class="text-right">Spend</th>
+                        <th scope="col" class="text-right">Est. reward</th>
+                        <th scope="col" class="text-right">Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-border divide-y">
+                      <tr v-for="[bucket, row] in rows" :key="bucket">
+                        <th scope="row" class="py-2 pr-2 text-left text-xs font-medium">
+                          {{ categoryLabel({ category: bucket }) }}
+                          <span
+                            class="bg-muted mt-1 block h-1 w-full max-w-28 overflow-hidden rounded-full"
+                            aria-hidden="true"
+                          >
+                            <span
+                              :class="
+                                cn(
+                                  'block h-full rounded-full',
+                                  bucket === 'other' ? 'bg-muted-foreground' : 'bg-primary',
+                                )
+                              "
+                              :style="{ width: percent(row.spend, summary.spend) }"
+                            />
+                          </span>
+                        </th>
+                        <td class="pl-2 text-right tabular-nums">{{ formatBaseCurrency(row.spend) }}</td>
+                        <td class="text-success-text pl-2 text-right tabular-nums">
+                          {{ row.modeledSpend ? formatBaseCurrency(row.earned) : '—' }}
+                        </td>
+                        <td class="text-muted-foreground pl-2 text-right text-xs tabular-nums">
+                          {{ percent(row.earned, row.modeledSpend) }}
+                        </td>
+                      </tr>
+                    </tbody>
+                    <tfoot class="border-border border-t font-semibold">
+                      <tr>
+                        <th scope="row" class="py-2 text-left">Total</th>
+                        <td class="text-right">{{ formatBaseCurrency(summary.spend) }}</td>
+                        <td class="text-right">{{ formatBaseCurrency(summary.earned) }}</td>
+                        <td class="text-right">{{ percent(summary.earned, summary.modeledSpend) }}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <details v-if="dataReady && summary.spend > 0" class="text-muted-foreground mt-2 text-xs">
+                  <summary class="w-fit cursor-pointer">
+                    <CircleHelpIcon class="mr-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
+                    How rewards are estimated
+                  </summary>
+                  <p class="mt-2">
+                    {{ formatBaseCurrency(summary.modeledSpend) }} of spend has modeled rates based on issuer rules,
+                    merchant codes and categories. Coverage counts mapped purchases. Bonus capture counts purchases that
+                    earned a modeled bonus out of those with a bonus opportunity. Posted rewards count identifiable
+                    statement credits. SimpleFIN history may cover part of the period.
+                  </p>
+                </details>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader class="px-4 pt-4 pb-3">
+                <CardTitle class="flex items-center gap-2 text-base">
+                  <ZapIcon class="text-warning-text size-4" aria-hidden="true" />
+                  Which card should I use?
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="space-y-3 px-4 pb-4">
+                <div class="grid gap-3 @sm/wallet:grid-cols-2">
+                  <label class="grid gap-1.5 text-sm"
+                    >Purchase category
+                    <select v-model="category" :class="controlClass">
+                      <option value="other">Other</option>
+                      <option v-for="(item, key) in purchaseCategories" :key="key" :value="key">
+                        {{ item.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="grid gap-1.5 text-sm"
+                    >Amount in USD
+                    <input
+                      v-model.number="purchaseAmount"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      placeholder="0.00"
+                      :class="controlClass"
+                    />
+                  </label>
+                </div>
+                <label class="text-muted-foreground flex w-fit items-center gap-1.5 text-sm">
+                  <input v-model="foreign" type="checkbox" class="accent-primary" />
+                  <GlobeIcon class="size-3.5" aria-hidden="true" />
+                  Foreign purchase
+                </label>
+                <ul v-if="comparisons.length" class="divide-border divide-y" aria-live="polite">
+                  <li
+                    v-for="(item, index) in comparisons"
+                    :key="item.id"
+                    class="flex items-baseline justify-between gap-3 py-2 text-sm"
+                  >
+                    <span>
+                      <span class="font-medium">{{ item.name }}</span>
+                      <span v-if="item.overLimit" class="text-destructive-text block text-xs"
+                        >Above available credit</span
+                      >
+                      <span v-else-if="index === 0" class="text-success-text mt-0.5 flex items-center gap-1 text-xs">
+                        <SparklesIcon class="size-3" aria-hidden="true" />
+                        <span aria-hidden="true">Top pick</span>
+                        <span class="sr-only">Highest estimated net rewards</span>
+                      </span>
+                    </span>
+                    <span class="text-right tabular-nums">
+                      {{ formatAmountByCurrencyCode(item.net, 'USD') }}
+                      <span v-if="item.fee" class="text-muted-foreground block text-xs"
+                        >{{ formatAmountByCurrencyCode(item.fee, 'USD') }} fee</span
+                      >
+                    </span>
+                  </li>
+                </ul>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
       </template>
     </main>
   </PageWrapper>
