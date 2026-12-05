@@ -6,7 +6,11 @@
     :variant="variant"
     :payday="payday"
     :fluid="fluid"
-  />
+  >
+    <template v-if="$slots['trigger-label']" #trigger-label="slotProps">
+      <slot name="trigger-label" v-bind="slotProps" />
+    </template>
+  </PeriodSelector>
 </template>
 
 <script lang="ts" setup>

@@ -73,10 +73,13 @@ function navigate(direction: -1 | 1) {
           variant="ghost"
           :size="variant === 'solid' ? 'xs' : 'sm'"
           :aria-label="triggerLabel"
+          :title="$slots['trigger-label'] ? triggerText : undefined"
           :class="cn('font-medium', fluid ? 'min-w-0 flex-1' : 'min-w-55')"
         >
           <CalendarIcon class="size-3.5 shrink-0" />
-          <span class="truncate">{{ triggerText }}</span>
+          <span class="truncate"
+            ><slot name="trigger-label" :trigger-text="triggerText">{{ triggerText }}</slot></span
+          >
         </Button>
       </template>
     </DateSelector>

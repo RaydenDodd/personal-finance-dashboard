@@ -38,7 +38,7 @@ import {
 } from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useStorage } from '@vueuse/core';
-import { endOfDay, endOfYear, format, isSameDay, min, startOfYear } from 'date-fns';
+import { endOfDay, endOfQuarter, endOfYear, format, isSameDay, min, startOfQuarter, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -87,6 +87,12 @@ const reportRange = computed(
   () => `${format(reportStart.value, 'MMM d, yyyy')} – ${format(reportEnd.value, 'MMM d, yyyy')}`,
 );
 const reportIncludesToday = computed(() => isSameDay(reportEnd.value, today));
+const compactPeriodLabel = computed(() => {
+  const { from, to } = selectedPeriod.value;
+  if (isSameDay(from, thisYear) && isSameDay(to, today)) return 'YTD';
+  if (isSameDay(from, startOfQuarter(from)) && isSameDay(to, endOfQuarter(from))) return format(from, "'Q'Q");
+  return 'Dates';
+});
 
 const cards = computed(() =>
   activeAccounts.value
@@ -382,7 +388,15 @@ function viewRewardPurchases({
           {{ $t('navigation.creditCards') }}
         </h1>
         <div v-if="cards.length" role="group" aria-label="Rewards period" class="w-1/2 max-w-72 min-w-44 shrink-0">
-          <PeriodSelector v-model="selectedPeriod" :payday="settings?.payday ?? 1" fluid />
+          <PeriodSelector v-model="selectedPeriod" :payday="settings?.payday ?? 1" fluid>
+            <template #trigger-label="{ triggerText }">
+              <template v-if="triggerText.length <= 4">{{ triggerText }}</template>
+              <template v-else>
+                <span class="sr-only @xl/wallet:not-sr-only">{{ triggerText }}</span>
+                <span class="@xl/wallet:hidden" aria-hidden="true">{{ compactPeriodLabel }}</span>
+              </template>
+            </template>
+          </PeriodSelector>
         </div>
       </header>
 
