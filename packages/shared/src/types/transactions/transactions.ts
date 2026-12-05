@@ -89,6 +89,7 @@ export interface TransactionModel {
   /** Bank-supplied merchant category code. Null when unavailable; never inferred. */
   mcc?: string | null;
   merchantName?: string | null;
+  issuerReportedOnlineRetail?: true;
   isBalanceAdjustment?: boolean;
   id: RecordId;
   amount: number;

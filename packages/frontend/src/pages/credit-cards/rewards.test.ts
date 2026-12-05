@@ -43,6 +43,73 @@ describe('credit card rewards', () => {
     expect(classifyPurchase({ mcc: '5921', name: 'Bars' })).toBe('other');
   });
 
+  it('uses an Amex internet purchase label and leaves generic shopping and software out', () => {
+    expect(classifyPurchase({ issuerReportedOnlineRetail: true, name: 'Shopping' })).toBe('onlineRetail');
+    expect(classifyPurchase({ issuerReportedOnlineRetail: true, name: 'Software, apps, games' })).toBe('other');
+    expect(classifyPurchase({ issuerReportedOnlineRetail: true, mcc: '5411', name: 'Shopping' })).toBe('groceries');
+    expect(classifyPurchase({ name: 'Shopping' })).toBe('other');
+  });
+
+  it('uses a confirmed cap for future purchases and preserves historical estimates', () => {
+    const card = { id: 'blue', product: cardProducts.blueCash, onlineRetailCapConfirmedOn: { '2026': '2026-11-15' } };
+    const row = (id: string, day: number) =>
+      ({
+        id,
+        accountId: card.id,
+        amount: 100,
+        refAmount: 100,
+        currencyCode: 'USD',
+        time: new Date(2026, 10, day, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        issuerReportedOnlineRetail: true,
+      }) as TransactionModel;
+    const result = summarizeRewards({
+      transactions: [row('before', 14), row('same-day', 15), row('after', 16)],
+      cards: [card],
+      categoryName: () => 'Shopping',
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(result.earned).toBe(7);
+
+    const rule = card.product.rules.find(({ categories }) => categories.includes('onlineRetail'))!;
+    const progress = { card, rule, from: new Date(2026, 0), usage: result.usage, capSpending: result.capSpending };
+    expect(getRewardCapProgress({ ...progress, to: new Date(2026, 10, 30) })).toMatchObject([
+      {
+        used: 6000,
+        remaining: 0,
+        overCap: 100,
+        confirmedReached: true,
+        transactionIds: new Set(['before', 'same-day', 'after']),
+      },
+    ]);
+    const before = summarizeRewards({
+      transactions: [row('before', 14)],
+      cards: [card],
+      categoryName: () => 'Shopping',
+      from: '2026-01-01',
+      to: '2026-11-14',
+    });
+    expect(
+      getRewardCapProgress({
+        ...progress,
+        usage: before.usage,
+        capSpending: before.capSpending,
+        to: new Date(2026, 10, 14),
+      }),
+    ).toMatchObject([{ used: 100, remaining: 5900, confirmedReached: false }]);
+    const purchase = {
+      card,
+      category: 'onlineRetail' as const,
+      amount: 100,
+      foreign: false,
+      usage: result.usage,
+      prospective: true,
+    };
+    expect(estimatePurchase({ ...purchase, date: '2026-11-15' }).earned).toBe(1);
+    expect(estimatePurchase({ ...purchase, date: '2027-01-01' }).earned).toBe(3);
+  });
+
   it('uses the activation date and the shared quarterly Discover cap', () => {
     const card = { id: 'd', product: cardProducts.discover, activations: { '2026-10': '2026-10-10' } };
     const input = {
@@ -140,7 +207,7 @@ describe('credit card rewards', () => {
       to: '2026-12-05',
     });
     const caps = getRewardCapProgress({
-      cardId: 'go',
+      card: { id: 'go' },
       rule: cardProducts.altitudeGo.rules[0]!,
       from: new Date(2026, 2, 1),
       to: new Date(2026, 11, 5),
@@ -202,7 +269,7 @@ describe('credit card rewards', () => {
     expect(result).toMatchObject({ spend: 75, earned: 1.75, posted: 16, purchases: 1, captured: 1 });
     expect(
       getRewardCapProgress({
-        cardId: 'blue',
+        card: { id: 'blue' },
         rule: cardProducts.blueCash.rules[0]!,
         from: new Date(2026, 10, 1),
         to: new Date(2026, 10, 30),

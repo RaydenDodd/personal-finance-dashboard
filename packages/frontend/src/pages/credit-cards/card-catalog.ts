@@ -1,7 +1,7 @@
 export const purchaseCategories = {
   groceries: { label: 'Groceries', mcc: ['5411'], names: /^(groceries|grocery stores?|supermarkets?)$/i },
   gas: { label: 'Gas stations', mcc: ['5541', '5542'], names: /^(gas|fuel|gas stations?)$/i },
-  onlineRetail: { label: 'Online retail', mcc: [], names: /^online retail$/i },
+  onlineRetail: { label: 'Online retail', mcc: [], names: /^online (retail|shopping)$/i },
   dining: {
     label: 'Dining',
     mcc: ['5812', '5813', '5814'],
@@ -223,7 +223,7 @@ export const cardProducts = {
       amexRule(
         'U.S. online retail',
         'onlineRetail',
-        'Qualifying goods bought online from U.S. retailers. Restaurants, travel and services are excluded. Requires a matching MoneyMatter category when the bank does not identify the online purchase.',
+        'Qualifying goods bought online from U.S. retailers. The estimate uses Amex import labels and transactions categorized as online retail. Restaurants, travel and services are excluded.',
       ),
     ],
   },

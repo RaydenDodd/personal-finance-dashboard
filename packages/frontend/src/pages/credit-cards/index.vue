@@ -78,6 +78,7 @@ const purchaseAmount = ref<number>();
 const foreign = ref(false);
 const today = new Date();
 const todayKey = format(today, 'yyyy-MM-dd');
+const currentYear = format(today, 'yyyy');
 const thisYear = startOfYear(today);
 const selectedPeriod = ref<Period>({ from: thisYear, to: endOfYear(today) });
 const reportStart = computed(() => selectedPeriod.value.from);
@@ -118,6 +119,7 @@ const cards = computed(() =>
         rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
         pointRedemptionId: pref?.pointRedemptionId,
         activations: pref?.activations,
+        onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
         pref,
         simpleFin,
         name: product?.name ?? account.name,
@@ -236,10 +238,12 @@ const expandedRewardRules = computed(() => {
   if (!card?.product) return [];
   return card.product.rules.map((rule) => ({
     rule,
+    isOnlineRetailCap:
+      rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
     caps:
       dataReady.value && card.rewardsModeled && (!rule.quarter || card.activations?.[rule.quarter])
         ? getRewardCapProgress({
-            cardId: card.id,
+            card,
             rule,
             ...reportPeriod.value,
             usage: summary.value.usage,
@@ -329,6 +333,7 @@ const comparisons = computed(() => {
         date: todayKey,
         foreign: foreign.value,
         usage: currentUsage.value,
+        prospective: true,
       });
       const fee = foreign.value ? (amount * card.product.foreignFee) / 100 : 0;
       return [
@@ -352,6 +357,13 @@ function updatePreferences(id: string, change: Partial<CardPreferences>) {
 function updateActivation(id: string, quarter: string, event: Event) {
   const value = (event.target as HTMLInputElement).value;
   updatePreferences(id, { activations: { ...preferences.value[id]?.activations, [quarter]: value } });
+}
+
+function updateOnlineRetailCap({ id, year, confirmed }: { id: string; year: string; confirmed: boolean }) {
+  const confirmations = { ...preferences.value[id]?.onlineRetailCapConfirmedOn };
+  if (confirmed) confirmations[year] = todayKey;
+  else delete confirmations[year];
+  updatePreferences(id, { onlineRetailCapConfirmedOn: confirmations });
 }
 
 function viewRewardPurchases({
@@ -680,7 +692,7 @@ function viewRewardPurchases({
                         {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
                       </p>
                       <details
-                        v-for="{ rule, caps } in expandedRewardRules"
+                        v-for="{ rule, caps, isOnlineRetailCap } in expandedRewardRules"
                         :key="rule.label"
                         class="border-border rounded-md border px-3 py-2 text-sm"
                       >
@@ -735,16 +747,55 @@ function viewRewardPurchases({
                             <div class="flex flex-wrap justify-between gap-x-2 text-xs">
                               <span :class="cap.remaining ? 'text-muted-foreground' : 'text-warning-text'">
                                 {{
-                                  cap.remaining
-                                    ? `${formatAmountByCurrencyCode(cap.remaining, 'USD')} left`
-                                    : 'Cap reached'
+                                  cap.confirmedReached
+                                    ? $t('creditCardCaps.confirmedByYou')
+                                    : cap.remaining
+                                      ? isOnlineRetailCap
+                                        ? $t('creditCardCaps.estimatedRemaining', {
+                                            amount: formatAmountByCurrencyCode(cap.remaining, 'USD'),
+                                          })
+                                        : `${formatAmountByCurrencyCode(cap.remaining, 'USD')} left`
+                                      : 'Cap reached'
                                 }}
                               </span>
                               <span v-if="cap.overCap" class="text-muted-foreground">
-                                {{ formatAmountByCurrencyCode(cap.overCap, 'USD') }} over cap ·
+                                {{
+                                  cap.confirmedReached
+                                    ? $t('creditCardCaps.trackedOverCap', {
+                                        amount: formatAmountByCurrencyCode(cap.overCap, 'USD'),
+                                      })
+                                    : `${formatAmountByCurrencyCode(cap.overCap, 'USD')} over cap`
+                                }}
+                                ·
                                 {{ earnRate(card.product, card.product.baseRate) }}
                               </span>
                             </div>
+                            <Button
+                              v-if="
+                                isOnlineRetailCap &&
+                                (cap.confirmedReached ||
+                                  (cap.remaining && reportIncludesToday && cap.label === currentYear))
+                              "
+                              variant="ghost-primary"
+                              size="xs"
+                              type="button"
+                              class="-ml-2"
+                              @click="
+                                updateOnlineRetailCap({
+                                  id: card.id,
+                                  year: cap.label,
+                                  confirmed: !cap.confirmedReached,
+                                })
+                              "
+                            >
+                              {{
+                                $t(
+                                  cap.confirmedReached
+                                    ? 'creditCardCaps.clearConfirmation'
+                                    : 'creditCardCaps.markReached',
+                                )
+                              }}
+                            </Button>
                           </li>
                         </ul>
                         <label v-if="rule.quarter" class="mt-2 flex flex-wrap items-center gap-2">

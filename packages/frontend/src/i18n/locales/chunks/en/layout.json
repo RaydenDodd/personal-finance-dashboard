@@ -1,4 +1,11 @@
 {
+  "creditCardCaps": {
+    "estimatedRemaining": "{amount} left by estimate",
+    "trackedOverCap": "{amount} tracked over cap",
+    "confirmedByYou": "Cap reached · confirmed by you",
+    "markReached": "Mark cap reached",
+    "clearConfirmation": "Clear confirmation"
+  },
   "navigation": {
     "dashboard": "Dashboard",
     "personalNetWorth": "Personal net worth",

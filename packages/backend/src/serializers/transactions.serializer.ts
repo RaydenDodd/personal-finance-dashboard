@@ -49,6 +49,8 @@ export interface TransactionApiResponse {
   /** Bank-supplied merchant category code, retained as four-character text. */
   mcc?: string | null;
   merchantName?: string | null;
+  /** An Amex export labeled this transaction as an internet purchase. */
+  issuerReportedOnlineRetail?: true;
   isBalanceAdjustment?: boolean;
   id: string;
   amount: number;
@@ -263,6 +265,16 @@ export function serializeTransaction(
   // Aliased literal: a plain property on raw rows, dataValues-only on model instances.
   const hasAttachments = (tx.getDataValue?.('hasAttachments' as keyof Transactions) ??
     (tx as { hasAttachments?: boolean }).hasAttachments) as boolean | undefined;
+  const sources: unknown = tx.externalData?.historicalSources;
+  const issuerReportedOnlineRetail =
+    Array.isArray(sources) &&
+    sources.some(
+      (source: { institution?: unknown; category?: unknown } | null) =>
+        typeof source?.institution === 'string' &&
+        source.institution.trim().toLowerCase() === 'american express' &&
+        typeof source.category === 'string' &&
+        /^merchandise & supplies\s*-\s*internet purchase$/i.test(source.category.trim()),
+    );
 
   return {
     id: tx.id,
@@ -276,6 +288,7 @@ export function serializeTransaction(
     note: tx.note,
     mcc: normalizeMerchantCategoryCode(tx.externalData?.mcc),
     merchantName: typeof tx.externalData?.payee === 'string' ? tx.externalData.payee : null,
+    ...(issuerReportedOnlineRetail && { issuerReportedOnlineRetail: true as const }),
     isBalanceAdjustment: tx.externalData?.balanceAdjustment === true,
     externalUrl: tx.externalUrl ?? null,
     externalReference: tx.externalReference ?? null,

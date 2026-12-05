@@ -22,6 +22,7 @@ export interface CardPreferences {
   product?: string;
   pointRedemptionId?: string;
   activations?: Record<string, string>;
+  onlineRetailCapConfirmedOn?: Record<string, string>;
 }
 
 export interface RewardCard {
@@ -29,6 +30,7 @@ export interface RewardCard {
   product?: CardProduct;
   pointRedemptionId?: string;
   activations?: Record<string, string>;
+  onlineRetailCapConfirmedOn?: Record<string, string>;
 }
 
 export const isOwnedCreditCard = ({
@@ -50,16 +52,31 @@ export const getPointRedemption = ({ card }: { card: RewardCard }) => {
 export const pointValueInDollars = ({ points, centsPerPoint }: { points: number; centsPerPoint: number }) =>
   (points * centsPerPoint) / 100;
 
-export function classifyPurchase({ mcc, name }: { mcc?: string | null; name?: string }): PurchaseCategory {
+export function classifyPurchase({
+  mcc,
+  name,
+  issuerReportedOnlineRetail,
+}: {
+  mcc?: string | null;
+  name?: string;
+  issuerReportedOnlineRetail?: boolean;
+}): PurchaseCategory {
   const categories = Object.entries(purchaseCategories) as [
     Exclude<PurchaseCategory, 'other'>,
     (typeof purchaseCategories)[Exclude<PurchaseCategory, 'other'>],
   ][];
-  const explicitOnlineRetail = purchaseCategories.onlineRetail.names.test(name ?? '');
-  if (explicitOnlineRetail) return 'onlineRetail';
+  const categoryName = name?.trim() ?? '';
+  if (purchaseCategories.onlineRetail.names.test(categoryName)) return 'onlineRetail';
   const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
   if (match) return match[0];
-  const namedCategory = categories.find(([, item]) => item.names.test(name?.trim() ?? ''))?.[0];
+  const namedCategory = categories.find(([, item]) => item.names.test(categoryName))?.[0];
+  // Amex's internet purchase label can include digital purchases and services.
+  if (
+    issuerReportedOnlineRetail &&
+    !namedCategory &&
+    !/^(software, apps, games|communication, pc)$/i.test(categoryName)
+  )
+    return 'onlineRetail';
   // A supplied non-dining code can describe a retailer or venue whose app category is Dining.
   return mcc && namedCategory === 'dining' ? 'other' : (namedCategory ?? 'other');
 }
@@ -73,18 +90,25 @@ function capKey({ cardId, rule, date }: { cardId: string; rule: RewardRule; date
 
 interface CapSpending {
   spend: number;
+  spendAfterConfirmation: number;
   transactionIds: Set<RecordId>;
 }
 
+function getOnlineRetailCapConfirmation({ card, rule, date }: { card: RewardCard; rule: RewardRule; date: string }) {
+  if (rule.cap && !rule.quarter && !rule.quarterlyCap && rule.categories.includes('onlineRetail')) {
+    return card.onlineRetailCapConfirmedOn?.[date.slice(0, 4)];
+  }
+}
+
 export function getRewardCapProgress({
-  cardId,
+  card,
   rule,
   from,
   to,
   usage,
   capSpending,
 }: {
-  cardId: string;
+  card: RewardCard;
   rule: RewardRule;
   from: Date;
   to: Date;
@@ -103,20 +127,26 @@ export function getRewardCapProgress({
   const isQuarter = Boolean(rule.quarter || rule.quarterlyCap);
   const windows = isQuarter ? eachQuarterOfInterval({ start, end }) : eachYearOfInterval({ start, end });
   return windows.map((window) => {
-    const key = capKey({ cardId, rule, date: format(window, 'yyyy-MM-dd') });
+    const windowDate = format(window, 'yyyy-MM-dd');
+    const key = capKey({ cardId: card.id, rule, date: windowDate });
+    const periodEnd = min([end, isQuarter ? endOfQuarter(window) : endOfYear(window)]);
+    const confirmation = getOnlineRetailCapConfirmation({ card, rule, date: windowDate });
+    const confirmedReached = Boolean(confirmation && confirmation <= format(periodEnd, 'yyyy-MM-dd'));
     const totals = capSpending.get(key);
-    const used = Math.min(cap, Math.round((usage.get(key) ?? 0) * 100) / 100);
+    const used = confirmedReached ? cap : Math.min(cap, Math.round((usage.get(key) ?? 0) * 100) / 100);
+    const overCap = Math.max(0, (totals?.spend ?? 0) - cap, totals?.spendAfterConfirmation ?? 0);
     return {
       key,
       label: format(window, isQuarter ? "'Q'Q yyyy" : 'yyyy'),
       period: {
         from: effectiveStart ? max([window, effectiveStart]) : window,
-        to: min([end, isQuarter ? endOfQuarter(window) : endOfYear(window)]),
+        to: periodEnd,
       },
       cap,
       used,
       remaining: cap - used,
-      overCap: Math.max(0, Math.round(((totals?.spend ?? 0) - cap) * 100) / 100),
+      overCap: Math.round(overCap * 100) / 100,
+      confirmedReached,
       transactionIds: totals?.transactionIds,
     };
   });
@@ -129,6 +159,7 @@ export function estimatePurchase({
   date,
   foreign,
   usage,
+  prospective = false,
 }: {
   card: RewardCard;
   category: PurchaseCategory;
@@ -136,6 +167,7 @@ export function estimatePurchase({
   date: string;
   foreign: boolean;
   usage: Map<string, number>;
+  prospective?: boolean;
 }) {
   const { product } = card;
   if (!product) return { earned: 0, units: 0, bonusSpend: 0, key: undefined };
@@ -155,11 +187,19 @@ export function estimatePurchase({
   });
   const key =
     rule?.cap && (!rule.capStartsOn || date >= rule.capStartsOn) ? capKey({ cardId: card.id, rule, date }) : undefined;
+  const confirmation = key && rule ? getOnlineRetailCapConfirmation({ card, rule, date }) : undefined;
+  const afterCapConfirmation = Boolean(confirmation && (prospective ? date >= confirmation : date > confirmation));
   const left = key && rule?.cap ? Math.max(0, rule.cap - (usage.get(key) ?? 0)) : amount;
-  const bonusSpend = rule ? Math.min(amount, left) : 0;
+  const bonusSpend = rule && !afterCapConfirmation ? Math.min(amount, left) : 0;
   const units = amount * product.baseRate + bonusSpend * ((rule?.rate ?? product.baseRate) - product.baseRate);
   const centsPerPoint = getPointRedemption({ card })?.centsPerPoint ?? 1;
-  return { earned: pointValueInDollars({ points: units, centsPerPoint }), units, bonusSpend, key };
+  return {
+    earned: pointValueInDollars({ points: units, centsPerPoint }),
+    units,
+    bonusSpend,
+    key,
+    afterCapConfirmation,
+  };
 }
 
 const REWARDS_CREDIT =
@@ -238,7 +278,11 @@ export function summarizeRewards({
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!amount || !gross) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
-      const bucket = classifyPurchase({ mcc: transaction.mcc, name });
+      const bucket = classifyPurchase({
+        mcc: transaction.mcc,
+        name,
+        issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
+      });
       const foreign = Boolean(transaction.originalCurrencyCode && transaction.originalCurrencyCode !== 'USD');
       const isUsd = transaction.currencyCode === 'USD';
       const estimated = estimatePurchase({ card, category: bucket, amount, date, foreign, usage });
@@ -283,8 +327,13 @@ export function summarizeRewards({
       }
       if (isUsd && estimated.key) {
         usage.set(estimated.key, (usage.get(estimated.key) ?? 0) + estimated.bonusSpend);
-        const cap = capSpending.get(estimated.key) ?? { spend: 0, transactionIds: new Set<RecordId>() };
+        const cap = capSpending.get(estimated.key) ?? {
+          spend: 0,
+          spendAfterConfirmation: 0,
+          transactionIds: new Set<RecordId>(),
+        };
         cap.spend += amount;
+        if (estimated.afterCapConfirmation) cap.spendAfterConfirmation += amount;
         cap.transactionIds.add(transaction.id);
         capSpending.set(estimated.key, cap);
       }

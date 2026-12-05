@@ -1,4 +1,11 @@
 {
+  "creditCardCaps": {
+    "estimatedRemaining": "Залишилося приблизно {amount}",
+    "trackedOverCap": "Відстежено {amount} понад ліміт",
+    "confirmedByYou": "Ліміт вичерпано · ви підтвердили",
+    "markReached": "Позначити ліміт як вичерпаний",
+    "clearConfirmation": "Скасувати підтвердження"
+  },
   "navigation": {
     "dashboard": "Головна",
     "accounts": "Рахунки",
