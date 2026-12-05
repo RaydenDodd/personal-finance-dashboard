@@ -60,7 +60,6 @@ export interface CardProduct {
   name: string;
   match: RegExp;
   art?: string;
-  unit: string;
   baseRate: number;
   /** First method is the default for the dashboard and purchase comparison. */
   pointRedemptions?: [PointRedemption, ...PointRedemption[]];
@@ -100,7 +99,6 @@ export const cardProducts = {
     name: 'Wells Fargo Attune',
     match: /\battune\b/i,
     art: 'attune.jpg',
-    unit: 'Cash rewards',
     baseRate: 1,
     foreignFee: 3,
     source:
@@ -156,7 +154,6 @@ export const cardProducts = {
     name: 'Discover it Cash Back',
     match: /\bdiscover it\b/i,
     art: 'discover-flag.webp',
-    unit: 'Cashback Bonus',
     baseRate: 1,
     foreignFee: 0,
     source: 'https://www.discover.com/credit-cards/cash-back/cashback-calendar.html',
@@ -198,7 +195,6 @@ export const cardProducts = {
     name: 'Amex Blue Cash Everyday',
     match: /\bblue cash everyday\b/i,
     art: 'blue-cash-everyday.png',
-    unit: 'Reward Dollars',
     baseRate: 1,
     foreignFee: 2.7,
     source: 'https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/',
@@ -230,7 +226,6 @@ export const cardProducts = {
     name: 'Navy Federal cashRewards Plus',
     match: /\bcashrewards plus\b/i,
     art: 'cash-rewards-plus.png',
-    unit: 'Cash back',
     baseRate: 2,
     foreignFee: 0,
     source: 'https://www.navyfederal.org/loans-cards/credit-cards/cash-rewards.html',
@@ -245,7 +240,6 @@ export const cardProducts = {
     name: 'U.S. Bank Altitude Go',
     match: /\baltitude(?:®)? go\b/i,
     art: 'altitude-go.png',
-    unit: 'Points',
     baseRate: 1,
     pointRedemptions: [
       { id: 'statement-credit', method: 'Statement credit', centsPerPoint: 0.75 },

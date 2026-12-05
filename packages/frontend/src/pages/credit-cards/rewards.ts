@@ -5,10 +5,6 @@ import { type CardProduct, type PurchaseCategory, purchaseCategories } from './c
 
 export interface CardPreferences {
   product?: string;
-  dueDate?: string;
-  statementBalance?: string;
-  minimumDue?: string;
-  rewardBalance?: string;
   pointRedemptionId?: string;
   activations?: Record<string, string>;
 }

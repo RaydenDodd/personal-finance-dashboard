@@ -3,7 +3,6 @@ import { loadTransactions } from '@/api/transactions';
 import { VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const/vue-query';
 import { computeCreditUsed } from '@/common/utils/account-balance';
 import PageWrapper from '@/components/common/page-wrapper.vue';
-import InputField from '@/components/fields/input-field.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
@@ -24,7 +23,6 @@ import {
   ArrowDownLeftIcon,
   ArrowDownRightIcon,
   BarChart3Icon,
-  CalendarDaysIcon,
   CreditCardIcon,
   ExternalLinkIcon,
   GlobeIcon,
@@ -38,7 +36,7 @@ import {
 } from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useStorage } from '@vueuse/core';
-import { endOfDay, endOfYear, format, isSameDay, min, parseISO, startOfYear } from 'date-fns';
+import { endOfDay, endOfYear, format, isSameDay, min, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 
@@ -422,9 +420,6 @@ function updateActivation(id: string, quarter: string, event: Event) {
                       {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode)
                       }}<span class="sr-only"> owed</span>
                     </span>
-                    <span v-if="card.pref?.dueDate" class="sr-only">
-                      Payment due {{ format(parseISO(card.pref.dueDate), 'MMM d, yyyy') }}
-                    </span>
                   </button>
                 </div>
 
@@ -582,46 +577,6 @@ function updateActivation(id: string, quarter: string, event: Event) {
                       </table>
                     </details>
                   </section>
-
-                  <div class="border-border space-y-3 border-t pt-4">
-                    <h3 class="flex items-center gap-2 font-semibold">
-                      <CalendarDaysIcon class="text-primary-text size-4" aria-hidden="true" />
-                      Statement & rewards balance
-                    </h3>
-                    <p class="text-muted-foreground text-xs">Manual entries saved in this browser.</p>
-                    <div class="grid gap-3 @md/wallet:grid-cols-2">
-                      <InputField
-                        label="Payment due"
-                        type="date"
-                        :model-value="card.pref?.dueDate ?? ''"
-                        @update:model-value="updatePreferences(card.id, { dueDate: String($event ?? '') })"
-                      />
-                      <InputField
-                        :label="`Statement balance (${card.account.currencyCode})`"
-                        type="number"
-                        only-positive
-                        step="0.01"
-                        :model-value="card.pref?.statementBalance ?? ''"
-                        @update:model-value="updatePreferences(card.id, { statementBalance: String($event ?? '') })"
-                      />
-                      <InputField
-                        :label="`Minimum due (${card.account.currencyCode})`"
-                        type="number"
-                        only-positive
-                        step="0.01"
-                        :model-value="card.pref?.minimumDue ?? ''"
-                        @update:model-value="updatePreferences(card.id, { minimumDue: String($event ?? '') })"
-                      />
-                      <InputField
-                        :label="`${card.product?.unit ?? 'Rewards'} balance`"
-                        type="number"
-                        only-positive
-                        :step="card.product?.pointRedemptions ? 1 : 0.01"
-                        :model-value="card.pref?.rewardBalance ?? ''"
-                        @update:model-value="updatePreferences(card.id, { rewardBalance: String($event ?? '') })"
-                      />
-                    </div>
-                  </div>
 
                   <template v-if="card.product">
                     <div class="border-border space-y-2 border-t pt-4">
