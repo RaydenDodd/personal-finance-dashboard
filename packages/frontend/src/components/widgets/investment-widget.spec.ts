@@ -8,8 +8,12 @@ import { INVESTMENT_WIDGETS } from './investment-widgets';
 const analytics = ref<unknown>({ selectedPortfolioIds: ['a'], holdings: [], metrics: {} });
 const pending = ref(false);
 const error = ref<unknown>(null);
-type BroadArgs = NonNullable<Parameters<typeof import('@/composable/data-queries/investment-analytics').useInvestmentAnalytics>[0]>;
-type HistoryArgs = NonNullable<Parameters<typeof import('@/composable/data-queries/investment-history').useInvestmentHistory>[0]>;
+type BroadArgs = NonNullable<
+  Parameters<typeof import('@/composable/data-queries/investment-analytics').useInvestmentAnalytics>[0]
+>;
+type HistoryArgs = NonNullable<
+  Parameters<typeof import('@/composable/data-queries/investment-history').useInvestmentHistory>[0]
+>;
 const queryCalls: BroadArgs[] = [];
 const historyCalls: HistoryArgs[] = [];
 const refetch = vi.fn();
@@ -69,7 +73,12 @@ beforeEach(() => {
 });
 
 describe('investment widget adapters use shared live analytics', () => {
-  const create = (kind: string, config: Record<string, unknown> = {}, period?: ReturnType<typeof ref>) => {
+  const create = (
+    kind: string,
+    config: Record<string, unknown> = {},
+    period?: ReturnType<typeof ref>,
+    fullPage = false,
+  ) => {
     const widget = ref<DashboardWidgetConfig>({
       widgetId: `investment-${kind}`,
       instanceId: 'instance-b',
@@ -82,6 +91,7 @@ describe('investment widget adapters use shared live analytics', () => {
         provide: {
           'dashboard-widget-config': widget,
           'dashboard-save-widget-config': persist,
+          'investment-full-page': fullPage,
           ...(period ? { 'dashboard-period': period } : {}),
         },
         stubs: { 'router-link': { template: '<a><slot /></a>' } },
@@ -89,6 +99,13 @@ describe('investment widget adapters use shared live analytics', () => {
     });
     return { wrapper, persist, widget };
   };
+
+  it('keeps the open-page link on dashboard widgets and omits it inside Investments', () => {
+    const inInvestments = create('performance', {}, undefined, true);
+    const inDashboard = create('performance');
+    expect(inInvestments.wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(false);
+    expect(inDashboard.wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(true);
+  });
 
   it.each(INVESTMENT_WIDGETS)('%s connects its shared panel to selected portfolio data', async (kind) => {
     const { wrapper, widget } = create(kind, { portfolioIds: ['a'], benchmarks: ['QQQ'], dateRange: 'YTD' });
@@ -324,15 +341,36 @@ it('keeps benchmark and custom range requests out of unrelated Dashboard tile ki
   second.unmount();
 });
 
-
 it('shows signed Dashboard period returns and persists the header chart mode', async () => {
   const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
-  analytics.value = { currencyCode: 'USD', accountHistory: { gainFrom: '2026-10-01', dates: ['2026-10-31'], accounts: [], periodGains: ['247.82'], periodReturnPercent: ['0.83'] } };
-  const widget = ref<DashboardWidgetConfig>({ widgetId: 'investment-performance', instanceId: 'performance-header', colSpan: 2, config: { unit: 'dollars' } });
-  const persist = vi.fn(async ({ config }) => { widget.value.config = { ...widget.value.config, ...config }; });
+  analytics.value = {
+    currencyCode: 'USD',
+    accountHistory: {
+      gainFrom: '2026-10-01',
+      dates: ['2026-10-31'],
+      accounts: [],
+      periodGains: ['247.82'],
+      periodReturnPercent: ['0.83'],
+    },
+  };
+  const widget = ref<DashboardWidgetConfig>({
+    widgetId: 'investment-performance',
+    instanceId: 'performance-header',
+    colSpan: 2,
+    config: { unit: 'dollars' },
+  });
+  const persist = vi.fn(async ({ config }) => {
+    widget.value.config = { ...widget.value.config, ...config };
+  });
   const wrapper = mount(InvestmentWidget, {
-    global: { provide: { 'dashboard-widget-config': widget, 'dashboard-save-widget-config': persist, 'dashboard-period': period },
-      stubs: { 'router-link': { template: '<a><slot/></a>' } } },
+    global: {
+      provide: {
+        'dashboard-widget-config': widget,
+        'dashboard-save-widget-config': persist,
+        'dashboard-period': period,
+      },
+      stubs: { 'router-link': { template: '<a><slot/></a>' } },
+    },
   });
   const summary = wrapper.get('[data-testid="investment-performance-summary"]');
   expect(summary.text()).toContain('+$247.82');
@@ -344,7 +382,10 @@ it('shows signed Dashboard period returns and persists the header chart mode', a
   expect(wrapper.find('[data-testid="settings"]').exists()).toBe(true);
   expect(wrapper.findComponent({ name: 'AnalyticsPanel' }).props('inlinePerformanceHeader')).toBe(true);
   await modes.get('[aria-label="Dollar gain / loss"]').trigger('click');
-  expect(persist).toHaveBeenCalledWith({ widgetId: 'performance-header', config: { unit: 'gains', series: undefined } });
+  expect(persist).toHaveBeenCalledWith({
+    widgetId: 'performance-header',
+    config: { unit: 'gains', series: undefined },
+  });
   expect(wrapper.findComponent({ name: 'AnalyticsPanel' }).props('settings').unit).toBe('gains');
   expect(summary.text()).toContain('+$247.82');
   wrapper.unmount();
@@ -385,49 +426,54 @@ it('persists the 1D dashboard period from its header button', async () => {
   wrapper.unmount();
 });
 
-it.each(['today', 'month'])('ignores legacy %s overrides and follows both Dashboard range boundaries', async (dashboardPeriod) => {
-  const period = ref({ from: new Date(2025, 8, 1), to: new Date(2025, 8, 30) });
-  const persist = vi.fn();
-  const mountKind = (kind: string) => mount(InvestmentWidget, {
-    global: {
-      provide: {
-        'dashboard-widget-config': ref({
-          widgetId: 'investment-' + kind, colSpan: 2,
-          config: { dashboardPeriod, dateRange: '1M', from: '2026-11-01', through: '2026-11-25', unit: 'gains' },
-        }),
-        'dashboard-period': period,
-        'dashboard-save-widget-config': persist,
-      },
-      stubs: { 'router-link': { template: '<a><slot/></a>' } },
-    },
-  });
-  const heatmap = mountKind('heatmap');
-  const performance = mountKind('performance');
-  const comparison = mountKind('portfolio-comparison');
-  const heatmapRequest = queryCalls[0]!;
-  const performanceRequest = historyCalls[1]!;
-  const comparisonRequest = historyCalls[2]!;
-  const settings = (wrapper: typeof heatmap) => wrapper.findComponent({ name: 'AnalyticsPanel' }).props('settings');
-  expect(toValue(heatmapRequest.performanceFrom)).toBe('2025-09-01');
-  expect(toValue(heatmapRequest.performanceThrough)).toBe('2025-09-30');
-  expect(toValue(performanceRequest.gainFrom)).toBe('2025-09-01');
-  expect(toValue(comparisonRequest.gainFrom)).toBe('2025-09-01');
-  for (const wrapper of [heatmap, performance, comparison]) {
-    expect(settings(wrapper)).toMatchObject({dateRange:'custom',from:'2025-09-01',through:'2025-09-30'});
-    expect(wrapper.find('[aria-label="Widget period"]').exists()).toBe(false);
-  }
-  period.value = { from: new Date(2025, 8, 1), to: new Date(2025, 8, 15) };
-  await nextTick();
-  expect(toValue(heatmapRequest.performanceThrough)).toBe('2025-09-15');
-  expect(settings(performance).through).toBe('2025-09-15');
-  period.value = { from: new Date(2025, 9, 2), to: new Date(2025, 9, 12) };
-  await nextTick();
-  expect(toValue(heatmapRequest.performanceFrom)).toBe('2025-10-02');
-  expect(toValue(heatmapRequest.performanceThrough)).toBe('2025-10-12');
-  expect(toValue(performanceRequest.gainFrom)).toBe('2025-10-02');
-  expect(toValue(comparisonRequest.gainFrom)).toBe('2025-10-02');
-  performance.findComponent({name:'AnalyticsPanel'}).vm.$emit('settings-change', {dashboardPeriod:'today'});
-  await nextTick();
-  expect(persist).not.toHaveBeenCalled();
-  for (const wrapper of [heatmap, performance, comparison]) wrapper.unmount();
-});
+it.each(['today', 'month'])(
+  'ignores legacy %s overrides and follows both Dashboard range boundaries',
+  async (dashboardPeriod) => {
+    const period = ref({ from: new Date(2025, 8, 1), to: new Date(2025, 8, 30) });
+    const persist = vi.fn();
+    const mountKind = (kind: string) =>
+      mount(InvestmentWidget, {
+        global: {
+          provide: {
+            'dashboard-widget-config': ref({
+              widgetId: 'investment-' + kind,
+              colSpan: 2,
+              config: { dashboardPeriod, dateRange: '1M', from: '2026-11-01', through: '2026-11-25', unit: 'gains' },
+            }),
+            'dashboard-period': period,
+            'dashboard-save-widget-config': persist,
+          },
+          stubs: { 'router-link': { template: '<a><slot/></a>' } },
+        },
+      });
+    const heatmap = mountKind('heatmap');
+    const performance = mountKind('performance');
+    const comparison = mountKind('portfolio-comparison');
+    const heatmapRequest = queryCalls[0]!;
+    const performanceRequest = historyCalls[1]!;
+    const comparisonRequest = historyCalls[2]!;
+    const settings = (wrapper: typeof heatmap) => wrapper.findComponent({ name: 'AnalyticsPanel' }).props('settings');
+    expect(toValue(heatmapRequest.performanceFrom)).toBe('2025-09-01');
+    expect(toValue(heatmapRequest.performanceThrough)).toBe('2025-09-30');
+    expect(toValue(performanceRequest.gainFrom)).toBe('2025-09-01');
+    expect(toValue(comparisonRequest.gainFrom)).toBe('2025-09-01');
+    for (const wrapper of [heatmap, performance, comparison]) {
+      expect(settings(wrapper)).toMatchObject({ dateRange: 'custom', from: '2025-09-01', through: '2025-09-30' });
+      expect(wrapper.find('[aria-label="Widget period"]').exists()).toBe(false);
+    }
+    period.value = { from: new Date(2025, 8, 1), to: new Date(2025, 8, 15) };
+    await nextTick();
+    expect(toValue(heatmapRequest.performanceThrough)).toBe('2025-09-15');
+    expect(settings(performance).through).toBe('2025-09-15');
+    period.value = { from: new Date(2025, 9, 2), to: new Date(2025, 9, 12) };
+    await nextTick();
+    expect(toValue(heatmapRequest.performanceFrom)).toBe('2025-10-02');
+    expect(toValue(heatmapRequest.performanceThrough)).toBe('2025-10-12');
+    expect(toValue(performanceRequest.gainFrom)).toBe('2025-10-02');
+    expect(toValue(comparisonRequest.gainFrom)).toBe('2025-10-02');
+    performance.findComponent({ name: 'AnalyticsPanel' }).vm.$emit('settings-change', { dashboardPeriod: 'today' });
+    await nextTick();
+    expect(persist).not.toHaveBeenCalled();
+    for (const wrapper of [heatmap, performance, comparison]) wrapper.unmount();
+  },
+);

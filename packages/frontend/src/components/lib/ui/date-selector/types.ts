@@ -17,6 +17,7 @@ export interface CellState {
 }
 
 export interface DateSelectorPreset {
+  id?: string;
   label: string;
   getValue: () => Period;
 }

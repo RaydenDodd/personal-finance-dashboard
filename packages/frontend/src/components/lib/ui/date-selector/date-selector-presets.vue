@@ -12,7 +12,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  apply: [value: Period];
+  apply: [value: Period, preset: DateSelectorPreset];
 }>();
 
 const { t } = useI18n();
@@ -41,7 +41,7 @@ function isPresetActive(preset: DateSelectorPreset): boolean {
           isPresetActive(preset) && 'bg-accent hover:bg-accent text-foreground font-medium',
         )
       "
-      @click="emit('apply', preset.getValue())"
+      @click="emit('apply', preset.getValue(), preset)"
     >
       {{ preset.label }}
     </button>

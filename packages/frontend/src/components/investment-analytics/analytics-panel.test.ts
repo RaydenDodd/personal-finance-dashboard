@@ -50,7 +50,7 @@ const stubs = {
   SeriesChart: true,
   HoldingsTable: true,
   Treemap: true,
-  DateRange: true,
+  InvestmentDateRange: true,
   HistoryCoverage: true,
   ModuleBody: { template: '<div><slot/></div>' },
 };
@@ -469,7 +469,6 @@ it('uses the existing account-return history instead of clipping benchmarks to t
   expect(points.at(-1).values.portfolio).toBeCloseTo(10);
 });
 
-
 it('shows signed gains and returns for a selected value-chart period and does not reuse another opening date', async () => {
   const analytics = base();
   analytics.accountHistory = {
@@ -486,10 +485,18 @@ it('shows signed gains and returns for a selected value-chart period and does no
     periodReturnPercent: [null, '5'],
   };
   analytics.history = analytics.accountHistory.dates.map((date, i) => ({
-    date, marketValue: analytics.accountHistory!.total[i], knownMarketValue: analytics.accountHistory!.total[i],
-    portfolios: {}, coverage: 100,
+    date,
+    marketValue: analytics.accountHistory!.total[i],
+    knownMarketValue: analytics.accountHistory!.total[i],
+    portfolios: {},
+    coverage: 100,
   })) as InvestmentAnalytics['history'];
-  const wrapper = panel('performance', analytics, { dateRange: '1D', from: '2026-11-20', through: '2026-11-20', unit: 'dollars' });
+  const wrapper = panel('performance', analytics, {
+    dateRange: '1D',
+    from: '2026-11-20',
+    through: '2026-11-20',
+    unit: 'dollars',
+  });
   const summary = wrapper.get('[data-testid="investment-performance-summary"]');
   expect(summary.text()).toContain('+$50.00');
   expect(summary.text()).toContain('+5.00%');

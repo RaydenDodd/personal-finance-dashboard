@@ -4,6 +4,8 @@ The original twenty optional investment widgets are registered in MoneyMatter's 
 Add Widget interface. Registration does not change a saved or default dashboard.
 Adapters use the shared `AnalyticsPanel` and either `useInvestmentAnalytics` or the focused `useInvestmentHistory` hook (benchmark uses both). No widget independently replays the financial ledger. See the current routing below.
 
+Date-aware widgets on the Investments pages and their security history dialogs share the Cash Flow calendar. Quick Select includes 1D, 1W, 1M, 3M, 6M, YTD, 1Y, 2Y, 5Y and MAX. Investment-page widgets also place 1D, 1W, 1M, YTD and MAX beside the gear, and the shortcuts update the same range as the calendar. The open-page link remains available on the Dashboard. Existing widget settings and investment query hooks continue to handle persistence and caching.
+
 Every type supports multiple instances identified by the existing `instanceId`,
 with separate portfolio selections, saved date ranges and chart settings. The
 existing editor handles adding, removing, moving, resizing and layout persistence.
@@ -98,23 +100,22 @@ On a Node 26 development host, run Vitest with
 `NODE_OPTIONS=--no-experimental-webstorage` so jsdom supplies browser storage.
 The repository's intended runtime remains the Node version in `package.json`.
 
-
 ## Current backend routing and performance header (2026-11-25)
 
 The original twenty widgets and the new dedicated underlying allocation widget use the shared backend. The original verification above refers to earlier release commits, not automatic verification of the latest optimizations.
 
-| Widget(s) | Backend path / section |
-| --- | --- |
-| Portfolio Performance, Value vs. Invested Capital, Portfolio Comparison | Focused history endpoint |
-| Investment Overview, Realized & Unrealized Gains | Read model: overview |
-| Combined Holdings, Best & Worst Performers, direct Portfolio Heatmap | Read model: holdings |
-| Investment Allocation, Investment Allocation – Underlying Companies, Sector Allocation, Geographical Allocation, Underlying Company Exposure, Portfolio Concentration, underlying Heatmap | Read model: exposure |
-| Dividend Income, Dividend Calendar | Read model: dividends |
-| Benchmark Comparison | Read model: benchmarks + focused history |
-| Investment Contributions | Read model: contributions |
-| ETF Overlap | Read model: overlap |
-| Risk & Drawdown | Read model: risk |
-| Market Data Health | Read model: health |
+| Widget(s)                                                                                                                                                                                 | Backend path / section                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Portfolio Performance, Value vs. Invested Capital, Portfolio Comparison                                                                                                                   | Focused history endpoint                 |
+| Investment Overview, Realized & Unrealized Gains                                                                                                                                          | Read model: overview                     |
+| Combined Holdings, Best & Worst Performers, direct Portfolio Heatmap                                                                                                                      | Read model: holdings                     |
+| Investment Allocation, Investment Allocation – Underlying Companies, Sector Allocation, Geographical Allocation, Underlying Company Exposure, Portfolio Concentration, underlying Heatmap | Read model: exposure                     |
+| Dividend Income, Dividend Calendar                                                                                                                                                        | Read model: dividends                    |
+| Benchmark Comparison                                                                                                                                                                      | Read model: benchmarks + focused history |
+| Investment Contributions                                                                                                                                                                  | Read model: contributions                |
+| ETF Overlap                                                                                                                                                                               | Read model: overlap                      |
+| Risk & Drawdown                                                                                                                                                                           | Read model: risk                         |
+| Market Data Health                                                                                                                                                                        | Read model: health                       |
 
 Sections are response projections, not independent replay jobs. Identical scope/section requests share client query state and backend projection work; different sections can reuse the same persisted result. Current heatmap and standard position periods use the undated base where supported; custom direct heatmap/performer dates use a sparse range overlay when the matching base exists. Underlying heatmap requests exposure without a custom position range. See [read-model architecture](INVESTMENT-READ-MODEL.md) and [focused history](INVESTMENT-HISTORY-ARCHITECTURE.md).
 

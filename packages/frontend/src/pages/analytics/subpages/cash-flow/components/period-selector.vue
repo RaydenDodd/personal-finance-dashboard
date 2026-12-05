@@ -1,44 +1,20 @@
 <template>
-  <div
-    :class="
-      cn(
-        'flex items-center justify-center gap-0.5',
-        fluid && 'min-w-0',
-        variant === 'solid' && 'border-input bg-input-background h-9 rounded-md border px-0.5',
-      )
-    "
-  >
-    <Button size="icon-sm" variant="ghost" class="shrink-0" @click="selectPrevPeriod">
-      <ChevronLeft :size="16" />
-    </Button>
-
-    <DateSelector v-model="period" :presets="quickPresets" :earliest-date="earliestDate">
-      <template #trigger="{ triggerText }">
-        <Button
-          variant="ghost"
-          :size="variant === 'solid' ? 'xs' : 'sm'"
-          :class="cn('font-medium', fluid ? 'min-w-0 flex-1' : 'min-w-55')"
-        >
-          <CalendarIcon class="size-3.5 shrink-0" />
-          <span class="truncate">{{ triggerText }}</span>
-        </Button>
-      </template>
-    </DateSelector>
-
-    <Button size="icon-sm" variant="ghost" class="shrink-0" :disabled="isNextDisabled" @click="selectNextPeriod">
-      <ChevronRight :size="16" />
-    </Button>
-  </div>
+  <PeriodSelector
+    v-model="period"
+    :presets="quickPresets"
+    :earliest-date="earliestDate"
+    :variant="variant"
+    :payday="payday"
+    :fluid="fluid"
+  />
 </template>
 
 <script lang="ts" setup>
-import Button from '@/components/lib/ui/button/Button.vue';
-import { DateSelector, type DateSelectorPreset } from '@/components/lib/ui/date-selector';
-import { cn } from '@/lib/utils';
+import type { DateSelectorPreset } from '@/components/lib/ui/date-selector';
+import PeriodSelector from '@/components/lib/ui/date-selector/period-selector.vue';
 import { useEarliestTransactionDate } from '@/composable/data-queries/earliest-transaction-date';
-import { type Period, getPayPeriod, usePeriodNavigation } from '@/composable/use-period-navigation';
-import { endOfYear, isAfter, startOfYear, subMonths, subYears } from 'date-fns';
-import { CalendarIcon, ChevronLeft, ChevronRight } from '@lucide/vue';
+import { type Period, getPayPeriod } from '@/composable/use-period-navigation';
+import { endOfYear, startOfYear, subMonths, subYears } from 'date-fns';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -64,22 +40,7 @@ const period = computed({
   set: (value: Period) => emit('update:modelValue', value),
 });
 
-const { prevPeriod, nextPeriod } = usePeriodNavigation({
-  period: () => props.modelValue,
-  payday: () => props.payday,
-});
-
 const { earliestDate } = useEarliestTransactionDate();
-
-const isNextDisabled = computed(() => isAfter(nextPeriod.value.from, new Date()));
-
-function selectPrevPeriod() {
-  period.value = prevPeriod.value;
-}
-
-function selectNextPeriod() {
-  period.value = nextPeriod.value;
-}
 
 const lastPayPeriods = (count: number) => (): Period => {
   const current = getPayPeriod({ date: new Date(), payday: props.payday });

@@ -5,9 +5,12 @@
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="isDashboard ? 'sm:py-3' : ''">
+    <CardHeader :class="[isDashboard && 'sm:py-3', stackActions && '@container/widget-header']">
       <slot name="header">
-        <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
+        <div
+          class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1"
+          :class="stackActions && '@max-md/widget-header:grid-cols-1'"
+        >
           <div class="min-w-0">
             <div
               class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
@@ -38,7 +41,10 @@
 
           <div
             class="relative z-10 flex shrink-0 items-center gap-1"
-            :class="mobileStackHeader ? 'max-sm:justify-end' : ''"
+            :class="[
+              mobileStackHeader && 'max-sm:justify-end',
+              stackActions && '@max-md/widget-header:flex-wrap @max-md/widget-header:justify-end',
+            ]"
             :data-chart-controls="compactHeader ? '' : undefined"
           >
             <slot name="action" />
@@ -77,6 +83,7 @@ withDefaults(
     higher?: boolean;
     compactHeader?: boolean;
     mobileStackHeader?: boolean;
+    stackActions?: boolean;
     contentClass?: string;
     isFetching?: boolean;
   }>(),

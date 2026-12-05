@@ -16,7 +16,6 @@ import { allocationDrilldown } from './allocation-drilldown';
 import ModuleBody from '@/components/widgets/components/module-body.vue';
 import { FINANCIAL_COLORS as financial } from '@bt/shared/financial-colors';
 import { CATEGORICAL_SERIES_PALETTE as colors } from '@/composable/charts/categorical-series-palette';
-import DateRange from '@/pages/income-management/payroll/date-range.vue';
 import { type PayrollRange } from '@/pages/income-management/payroll/date-range';
 import { INVESTMENT_ALLOCATION_MODES } from '@/components/widgets/investment-widgets';
 import { useChartInteraction } from '@/composable/charts/use-chart-interaction';
@@ -37,7 +36,8 @@ import {
   type InvestmentChartPoint,
   type InvestmentChartSeries,
 } from './chart-model';
-import { investmentRange, investmentRangeSettings } from './date-range';
+import { INVESTMENT_TIME_SERIES_WIDGETS, investmentRange, investmentRangeSettings } from './date-range';
+import InvestmentDateRange from './investment-date-range.vue';
 import PerformanceSummary from './performance-summary.vue';
 import { selectedPerformanceSummary } from './performance-summary';
 
@@ -66,19 +66,10 @@ const earliest = computed(() =>
       props.analytics.generatedAt.slice(0, 10))
     : (props.analytics.coverage.historyStart ?? props.analytics.generatedAt.slice(0, 10)),
 );
-const initialRange = (): PayrollRange => investmentRange(props.settings, earliest.value);
-const range = ref<PayrollRange>(initialRange());
-watch([() => props.settings.dateRange, () => props.settings.from, () => props.settings.through, earliest], () => {
-  const next = initialRange();
-  if (JSON.stringify(range.value) !== JSON.stringify(next)) range.value = next;
+const range = computed<PayrollRange>({
+  get: () => investmentRange(props.settings, earliest.value),
+  set: (value) => emit('settings-change', investmentRangeSettings(value)),
 });
-watch(
-  range,
-  (value) => {
-    emit('settings-change', investmentRangeSettings(value));
-  },
-  { deep: true },
-);
 const money = (value: string | number | null | undefined, currency = props.analytics.currencyCode) =>
   value == null
     ? 'Unavailable'
@@ -200,11 +191,7 @@ const secondary = [
   'xirr',
   'annualizedReturn',
 ];
-const showChart = computed(() =>
-  ['performance', 'value-capital', 'benchmark', 'dividends', 'contributions', 'portfolio-comparison', 'risk'].includes(
-    props.kind,
-  ),
-);
+const showChart = computed(() => INVESTMENT_TIME_SERIES_WIDGETS.includes(props.kind));
 const percent = computed(
   () =>
     props.kind === 'benchmark' ||
@@ -661,30 +648,24 @@ const chartPoints = computed<InvestmentChartPoint[]>(() => {
       .filter((date) => date.slice(0, 10) >= range.value.from && date.slice(0, 10) <= range.value.through)
       .sort();
     // Comparison starts only at an actual shared observation, with no forward-filled index values.
-    const benchmarkPoints = new Map(series.map((row) => [row.id, new Map(row.points.map((point) => [point.date, point.returnPercent]))]));
+    const benchmarkPoints = new Map(
+      series.map((row) => [row.id, new Map(row.points.map((point) => [point.date, point.returnPercent]))]),
+    );
     const portfolioPoints = new Map(comparablePortfolioPoints.value.map((row) => [row.date, row.returnPercent]));
     const common = dates.find((date) => series.every((row) => benchmarkPoints.get(row.id)?.has(date)));
     if (!common) return [];
     const portfolioBase = chartNumber(comparablePortfolioPoints.value.find((row) => row.date >= common)?.returnPercent);
-    const bases = new Map(
-      series.map((row) => [row.id, Number(benchmarkPoints.get(row.id)!.get(common))]),
-    );
+    const bases = new Map(series.map((row) => [row.id, Number(benchmarkPoints.get(row.id)!.get(common))]));
     return dates
       .filter((date) => date >= common)
       .map((date) => ({
         date,
         values: {
-          portfolio: rebase(
-            chartNumber(portfolioPoints.get(date)),
-            portfolioBase,
-          ),
+          portfolio: rebase(chartNumber(portfolioPoints.get(date)), portfolioBase),
           ...Object.fromEntries(
             series.map((row) => [
               row.id,
-              rebase(
-                chartNumber(benchmarkPoints.get(row.id)?.get(date)),
-                bases.get(row.id) ?? null,
-              ),
+              rebase(chartNumber(benchmarkPoints.get(row.id)?.get(date)), bases.get(row.id) ?? null),
             ]),
           ),
         },
@@ -749,12 +730,12 @@ const allocationMode = computed(() =>
     props.kind === 'allocation-underlying'
       ? 'underlying'
       : dashboardRange.value
-      ? props.kind === 'sector'
-        ? 'sector'
-        : props.kind === 'geography'
-          ? 'country'
-          : 'holdings'
-      : (props.settings.allocationMode ??
+        ? props.kind === 'sector'
+          ? 'sector'
+          : props.kind === 'geography'
+            ? 'country'
+            : 'holdings'
+        : (props.settings.allocationMode ??
           (props.kind === 'sector' ? 'sector' : props.kind === 'geography' ? 'country' : 'holdings')),
   ),
 );
@@ -864,9 +845,8 @@ const performanceRange = computed<PayrollRange>({
     const dates = positionPeriodDates(today);
     const opening = dates[period as keyof typeof dates];
     // Only normalize the current standard preset, never an explicitly custom or shifted range.
-    const normalized = opening && value.through === today && value.preset !== 'custom'
-      ? { ...value, from: opening }
-      : value;
+    const normalized =
+      opening && value.through === today && value.preset !== 'custom' ? { ...value, from: opening } : value;
     emit('settings-change', {
       ...investmentRangeSettings(normalized),
       [props.kind === 'heatmap' ? 'colorBy' : 'performerPeriod']: period,
@@ -995,7 +975,7 @@ const health = computed(() =>
         v-if="analytics.accountHistory && !compact && showInformation"
         :history="analytics.accountHistory"
       />
-      <DateRange v-model="range" :earliest="earliest" :compact="compact" subject="investment">
+      <InvestmentDateRange v-model="range" :earliest="earliest" :compact="compact" widget>
         <template #actions
           ><Popover v-if="['performance', 'portfolio-comparison'].includes(kind)"
             ><PopoverTrigger as-child
@@ -1049,10 +1029,14 @@ const health = computed(() =>
             ></Popover
           ></template
         >
-      </DateRange>
+      </InvestmentDateRange>
       <component
         :is="dashboardRange ? 'div' : WidgetHeaderControls"
-        v-if="!inlinePerformanceHeader && ((['performance', 'portfolio-comparison'].includes(kind) && performanceSummary) || (kind === 'performance' && dashboardRange))"
+        v-if="
+          !inlinePerformanceHeader &&
+          ((['performance', 'portfolio-comparison'].includes(kind) && performanceSummary) ||
+            (kind === 'performance' && dashboardRange))
+        "
       >
         <PerformanceSummary :summary="performanceSummary" :currency="analytics.currencyCode" />
       </component>
@@ -1219,12 +1203,12 @@ const health = computed(() =>
         class="text-muted-foreground text-xs"
       >
         <template v-if="gainView">
-          Returns and gains require dated funding and valuation evidence. Missing returns remain gaps, not inferred
-          from balance changes.
+          Returns and gains require dated funding and valuation evidence. Missing returns remain gaps, not inferred from
+          balance changes.
         </template>
         <template v-else>
-          Recorded portfolio values in {{ analytics.currencyCode }}. Cash flows affect balances; these are not comparable
-          investment returns.
+          Recorded portfolio values in {{ analytics.currencyCode }}. Cash flows affect balances; these are not
+          comparable investment returns.
         </template>
       </p>
       <p
@@ -1378,7 +1362,7 @@ const health = computed(() =>
       :security-id="String(settings.securityId ?? '')"
     />
     <template v-if="kind === 'heatmap'"
-      ><DateRange v-model="performanceRange" :earliest="earliest" :compact="compact" subject="investment" /><Treemap
+      ><InvestmentDateRange v-model="performanceRange" :earliest="earliest" :compact="compact" widget /><Treemap
         :analytics="analytics"
         :settings="settings"
         :compact="compact"
@@ -1516,7 +1500,7 @@ const health = computed(() =>
       </p></template
     >
     <template v-if="kind === 'dividend-calendar'"
-      ><DateRange v-if="!dashboardRange" v-model="range" :earliest="earliest" :compact="compact" subject="investment" />
+      ><InvestmentDateRange v-if="!dashboardRange" v-model="range" :earliest="earliest" :compact="compact" widget />
       <div class="flex items-center gap-2" :class="dashboardRange ? 'justify-center' : 'justify-between'">
         <Button
           v-if="!dashboardRange"
@@ -1614,7 +1598,7 @@ const health = computed(() =>
       </p></template
     >
     <template v-if="kind === 'performers'"
-      ><DateRange v-model="performanceRange" :earliest="earliest" :compact="compact" subject="investment" />
+      ><InvestmentDateRange v-model="performanceRange" :earliest="earliest" :compact="compact" widget />
       <p v-show="inlineInformation && showInformation" class="text-muted-foreground text-xs">
         {{
           performerPeriod === 'unrealized'

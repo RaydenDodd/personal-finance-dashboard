@@ -1,5 +1,15 @@
 import { payrollRange, type PayrollRange, type PayrollRangePreset } from '@/pages/income-management/payroll/date-range';
 
+export const INVESTMENT_TIME_SERIES_WIDGETS = [
+  'performance',
+  'value-capital',
+  'benchmark',
+  'dividends',
+  'contributions',
+  'portfolio-comparison',
+  'risk',
+];
+
 /** Retain shifted fixed-length periods when persisted settings are read back. */
 export function investmentRange(settings: Record<string, unknown>, earliest: string): PayrollRange {
   const preset = (

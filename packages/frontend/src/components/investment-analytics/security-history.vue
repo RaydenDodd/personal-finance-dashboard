@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/l
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import type { InvestmentHolding } from '@bt/shared/types/investment-analytics';
 import { investmentPriceDate, usEquityMarketOpen } from '@bt/shared/types/investment-market';
-import DateRange from '@/pages/income-management/payroll/date-range.vue';
 import { payrollRange, type PayrollRange } from '@/pages/income-management/payroll/date-range';
+import InvestmentDateRange from './investment-date-range.vue';
 import SeriesChart from './series-chart.vue';
 
 const open = defineModel<boolean>({ default: false });
@@ -89,7 +89,7 @@ const points = computed(() => {
                 : 'Market quotes may be delayed; mutual funds publish daily NAV.'
             }}
           </p>
-          <DateRange v-model="range" :earliest="earliest" subject="investment" compact />
+          <InvestmentDateRange v-model="range" :earliest="earliest" compact />
           <p v-if="query.isPending.value" class="text-muted-foreground py-12 text-center text-sm">
             Loading recorded prices…
           </p>

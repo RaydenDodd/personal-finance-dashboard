@@ -9,7 +9,7 @@ import type { DashboardWidgetConfig } from '@/api/user-settings';
 import { Button } from '@/components/lib/ui/button';
 import { payrollToday } from '@/pages/income-management/payroll/date-range';
 import { usesCustomPositionPeriod } from '@/components/investment-analytics/performers-model';
-import { investmentRange } from '@/components/investment-analytics/date-range';
+import { INVESTMENT_TIME_SERIES_WIDGETS, investmentRange } from '@/components/investment-analytics/date-range';
 import AnalyticsPanel from '@/components/investment-analytics/analytics-panel.vue';
 import PerformanceSummary from '@/components/investment-analytics/performance-summary.vue';
 import { selectedPerformanceSummary } from '@/components/investment-analytics/performance-summary';
@@ -65,6 +65,12 @@ const optimisticSettings = ref<Record<string, unknown>>(
 );
 const pageSettings = inject<Ref<Record<string, unknown>> | null>('investment-page-settings', null);
 const fullPage = inject('investment-full-page', false);
+const pagePeriodShortcuts = computed(
+  () =>
+    fullPage && [...INVESTMENT_TIME_SERIES_WIDGETS, 'heatmap', 'performers', 'dividend-calendar'].includes(kind.value),
+);
+const periodShortcutsTarget = ref<HTMLElement | null>(null);
+provide('investment-period-shortcuts', periodShortcutsTarget);
 const bodyRef = ref<InstanceType<typeof ScrollArea> | HTMLDivElement | null>(null);
 const availableHeight = ref(0);
 useResizeObserver(bodyRef, (entries) => {
@@ -274,6 +280,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
   <WidgetWrapper
     :is-fetching="isFetching || isPending"
     :mobile-stack-header="hasDashboardPresets"
+    :stack-actions="pagePeriodShortcuts"
     :data-investment-widget="kind"
   >
     <template #title
@@ -301,7 +308,8 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       ></template
     >
     <template #action>
-      <Button as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
+      <div v-if="pagePeriodShortcuts" ref="periodShortcutsTarget" class="empty:hidden" />
+      <Button v-if="!fullPage" as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
         ><router-link :to="`/finances/investments/${page}`"
           ><ArrowUpRightIcon class="text-muted-foreground size-4" /></router-link
       ></Button>

@@ -25,13 +25,14 @@ const props = defineProps<{
   period: Period;
   presets?: DateSelectorPreset[];
   earliestDate?: Date;
+  label?: string;
   allowedFilterModes?: DateSelectorFilterModeType[];
 }>();
 
 const emit = defineEmits<{
   apply: [value: Period];
   cancel: [];
-  presetApply: [value: Period];
+  presetApply: [value: Period, preset: DateSelectorPreset];
 }>();
 
 const { t } = useI18n();
@@ -126,8 +127,8 @@ function handleApply() {
   }
 }
 
-function handlePresetApply(value: Period) {
-  emit('presetApply', value);
+function handlePresetApply(value: Period, preset: DateSelectorPreset) {
+  emit('presetApply', value, preset);
 }
 
 function handleDayRangeUpdate({ start, end }: { start: Date; end: Date | null }) {
@@ -147,7 +148,7 @@ function setPeriodType(type: DateSelectorPeriodType) {
   <div class="flex max-w-[calc(100vw-3rem)] flex-col gap-3">
     <!-- Label + filter mode -->
     <div class="flex items-center gap-3">
-      <span class="text-sm font-semibold whitespace-nowrap">{{ t('common.dateSelector.dueDate') }}</span>
+      <span class="text-sm font-semibold whitespace-nowrap">{{ label ?? t('common.dateSelector.dueDate') }}</span>
       <DateSelectorFilterMode v-model="activeFilterMode" :allowed-modes="allowedFilterModes" />
     </div>
 

@@ -23,6 +23,7 @@ const props = withDefaults(
     modelValue: Period;
     presets?: DateSelectorPreset[];
     earliestDate?: Date;
+    label?: string;
     popoverClassName?: string;
     allowedFilterModes?: DateSelectorFilterMode[];
   }>(),
@@ -34,7 +35,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  'update:modelValue': [value: Period];
+  'update:modelValue': [value: Period, preset?: DateSelectorPreset];
 }>();
 
 const { t } = useI18n();
@@ -50,11 +51,22 @@ const triggerText = computed(() => {
   if (isSameDay(from, to)) return format(from, 'dd MMM yyyy');
 
   const fullMonth = isSameMonth(from, to) && isFirstDayOfMonth(from) && isLastDayOfMonth(to);
-  if (isSameMonth(new Date(), to) && isSameMonth(from, to) && isFirstDayOfMonth(from) && (fullMonth || isSameDay(to, new Date()))) {
+  if (
+    isSameMonth(new Date(), to) &&
+    isSameMonth(from, to) &&
+    isFirstDayOfMonth(from) &&
+    (fullMonth || isSameDay(to, new Date()))
+  ) {
     return t('common.dateSelector.currentMonth');
   }
 
-  if (from.getFullYear() === to.getFullYear() && from.getMonth() === 0 && from.getDate() === 1 && to.getMonth() === 11 && to.getDate() === 31) {
+  if (
+    from.getFullYear() === to.getFullYear() &&
+    from.getMonth() === 0 &&
+    from.getDate() === 1 &&
+    to.getMonth() === 11 &&
+    to.getDate() === 31
+  ) {
     return `${from.getFullYear()}`;
   }
 
@@ -69,8 +81,9 @@ const triggerText = computed(() => {
   return `${format(from, 'dd MMM yyyy')} – ${format(to, 'dd MMM yyyy')}`;
 });
 
-function applyAndClose(value: Period) {
-  emit('update:modelValue', value);
+function applyAndClose(value: Period, preset?: DateSelectorPreset) {
+  if (preset) emit('update:modelValue', value, preset);
+  else emit('update:modelValue', value);
   isOpen.value = false;
 }
 
@@ -85,6 +98,7 @@ function handleCancel() {
       :period="modelValue"
       :presets="presets"
       :earliest-date="earliestDate"
+      :label="label"
       :allowed-filter-modes="allowedFilterModes"
       @apply="applyAndClose"
       @cancel="handleCancel"
@@ -100,8 +114,8 @@ function handleCancel() {
       </DrawerTrigger>
       <DrawerContent class="px-4 pb-4">
         <VisuallyHidden>
-          <DrawerTitle>{{ t('common.dateSelector.currentMonth') }}</DrawerTitle>
-          <DrawerDescription>{{ t('common.dateSelector.currentMonth') }}</DrawerDescription>
+          <DrawerTitle>{{ label ?? t('common.dateSelector.currentMonth') }}</DrawerTitle>
+          <DrawerDescription>{{ label ?? t('common.dateSelector.currentMonth') }}</DrawerDescription>
         </VisuallyHidden>
         <div class="min-h-0 flex-1 overflow-y-auto pt-4">
           <SlotContent />
