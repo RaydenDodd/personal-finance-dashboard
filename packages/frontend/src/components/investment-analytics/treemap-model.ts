@@ -22,8 +22,16 @@ export function investmentTreemapRows(
   analytics: InvestmentAnalytics,
   settings: Record<string, unknown>,
 ): InvestmentTreemapRow[] {
-  const money = (value: number | null, currency = analytics.currencyCode) =>
-    value == null ? 'Unavailable' : new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value);
+  const formats = new Map<string, Intl.NumberFormat>();
+  const money = (value: number | null, currency = analytics.currencyCode) => {
+    if (value === null) return 'Unavailable';
+    let format = formats.get(currency);
+    if (!format) {
+      format = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+      formats.set(currency, format);
+    }
+    return format.format(value);
+  };
   const split = settings.grouping === 'brokerage' || settings.grouping === 'accountType';
   const total = chartNumber(analytics.metrics.marketValue?.value ?? analytics.metrics.knownMarketValue?.value);
   const weight = (value: number | null) =>

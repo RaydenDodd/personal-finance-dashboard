@@ -50,14 +50,14 @@ watch(
 );
 const drilldown = ref<string[][]>([]);
 const smallRows = computed(() => {
-  const ids = drilldown.value.at(-1);
+  const ids = drilldown.value.length ? new Set(drilldown.value.at(-1)) : null;
   const all = rows.value
-    .filter((row) => row.size > 0 && (!group.value || row.group === group.value) && (!ids || ids.includes(row.id)))
+    .filter((row) => row.size > 0 && (!group.value || row.group === group.value) && (!ids || ids.has(row.id)))
     .sort((a, b) => b.size - a.size);
   const total = all.reduce((sum, row) => sum + row.size, 0);
   const capacity = Math.max(4, Math.min(40, Math.floor((chartWidth.value * height.value) / 6500)));
-  const large = all.filter((row) => row.size >= total * 0.005).slice(0, capacity - 1);
-  const small = all.filter((row) => !large.includes(row));
+  const large = new Set(all.filter((row) => row.size >= total * 0.005).slice(0, capacity - 1));
+  const small = all.filter((row) => !large.has(row));
   return { all, small: small.length > 1 ? small : [], total };
 });
 const visible = computed(() => {
@@ -65,8 +65,9 @@ const visible = computed(() => {
   if (!small.length) return all;
   const size = small.reduce((sum, row) => sum + row.size, 0);
   const priced = small.filter((row) => row.change !== null);
+  const grouped = new Set(small);
   return [
-    ...all.filter((row) => !small.includes(row)),
+    ...all.filter((row) => !grouped.has(row)),
     {
       ...small[0]!,
       id: '__other__',
@@ -103,8 +104,14 @@ function render() {
   svg.selectAll('*').remove();
   const width = containerRef.value.clientWidth,
     height = containerRef.value.clientHeight;
+  const entries = visible.value;
+  // D3 treats an empty hierarchy's root as a leaf. It has no holding to render.
+  if (!entries.length || width <= 0 || height <= 0) {
+    tooltip.visible = false;
+    return;
+  }
   const grouped = props.settings.grouping && props.settings.grouping !== 'security' && !group.value;
-  const groups = [...d3.group(visible.value, (row) => (grouped ? row.group : 'Holdings'))];
+  const groups = [...d3.group(entries, (row) => (grouped ? row.group : 'Holdings'))];
   type TreeNode = { name: string; children?: TreeNode[]; row?: (typeof rows.value)[number]; size?: number };
   const root = d3
     .hierarchy<TreeNode>({
