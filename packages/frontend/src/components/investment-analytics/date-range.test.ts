@@ -1,10 +1,16 @@
 import { payrollRange, shiftPayrollRange } from '@/pages/income-management/payroll/date-range';
 import { describe, expect, it } from 'vitest';
 
-import { aggregateInvestmentFlows, chartNumber, withinRange } from './chart-model';
+import { aggregateInvestmentFlows, chartNumber, formatInvestmentTooltipDate, withinRange } from './chart-model';
 import { investmentRange, investmentRangeSettings } from './date-range';
 
 describe('investment chart selection', () => {
+  it('formats intraday tooltip timestamps in the selected local timezone', () => {
+    expect(formatInvestmentTooltipDate('2026-12-02T14:22:43.973Z', 'en-US', 'America/New_York')).toBe(
+      'Dec 2, 2026, 9:22 AM EST',
+    );
+    expect(formatInvestmentTooltipDate('2026-12-02', 'en-US', 'America/New_York')).toBe('2026-12-02');
+  });
   it('preserves a shifted annual range through parent settings persistence', () => {
     const current = payrollRange('1y', '2026-11-20', '2022-01-01');
     const shifted = shiftPayrollRange(current, -1, '2026-11-20');

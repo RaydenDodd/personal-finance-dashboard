@@ -13,6 +13,23 @@ export interface InvestmentChartEvent {
   label: string;
 }
 
+export function formatInvestmentTooltipDate(
+  date: string,
+  locale?: string,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  if (!date.includes('T')) return date;
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+    timeZoneName: 'short',
+  }).format(new Date(date));
+}
+
 /** Keep unavailable observations null: D3 splits the path at those observations. */
 export function chartNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;

@@ -372,6 +372,7 @@ it('persists the 1D dashboard period from its header button', async () => {
     },
   });
 
+  expect(toValue(historyCalls.at(-1)!.intraday)).toBe(false);
   const periodControls = wrapper.get('[aria-label="Investment period"]');
   await periodControls.findAll('button')[0]!.trigger('click');
 
@@ -380,6 +381,7 @@ it('persists the 1D dashboard period from its header button', async () => {
     config: { dashboardPeriod: '1D' },
   });
   expect(periodControls.findAll('button')[0]!.attributes('aria-pressed')).toBe('true');
+  expect(toValue(historyCalls.at(-1)!.intraday)).toBe(true);
   wrapper.unmount();
 });
 

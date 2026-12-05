@@ -10,6 +10,7 @@ import Big from 'big.js';
 import { accountGainSeries, accountPeriodSeries, sumGainSeries } from './account-history-gains';
 import { sqlRows, ACCOUNT_HISTORY_VERSION } from './daily-account-cache';
 import { intradayAccountHistory } from './intraday-account-history';
+import { shouldUseIntradayHistory } from './account-history-granularity';
 
 const decimal = (v: string | null) => (v === null ? null : new Big(v).toString());
 const historyFlights = new Map<string, Promise<InvestmentAccountHistoryResponse>>();
@@ -71,6 +72,7 @@ export async function getAccountHistory({
   through,
   includeCapital = false,
   gainFrom,
+  intraday,
   includeEvents = false,
   audit = false,
   coverageOnly = false,
@@ -81,6 +83,7 @@ export async function getAccountHistory({
   through?: string;
   includeCapital?: boolean;
   gainFrom?: string;
+  intraday?: boolean;
   includeEvents?: boolean;
   audit?: boolean;
   coverageOnly?: boolean;
@@ -141,7 +144,7 @@ export async function getAccountHistory({
     through: through && through < today ? through : today,
   };
   const [source] = await sqlRows<{ revision: string }>(`SELECT COALESCE(string_agg(source || ':' || revision::text, ',' ORDER BY source), '') AS revision FROM "InvestmentAnalyticsSourceRevisions"`);
-  const key = JSON.stringify([userId, currencyCode, today, params.from, params.through, gainFrom, includeCapital, includeEvents, audit, coverageOnly,
+  const key = JSON.stringify([userId, currencyCode, today, params.from, params.through, gainFrom, intraday, includeCapital, includeEvents, audit, coverageOnly,
     scope.map((p) => [p.id, p.name, p.portfolioType, p.isEnabled]), meta.toSorted((x, y) => x.id.localeCompare(y.id)), source?.revision]);
   const now = Date.now();
   for (const [cachedKey, entry] of historyCache) if (entry.expires <= now) removeHistoryCache(cachedKey);
@@ -153,7 +156,7 @@ export async function getAccountHistory({
     const rawKey = JSON.stringify([userId, params, meta.toSorted((x, y) => x.id.localeCompare(y.id)), source?.revision]);
     let { rows, totals } = coverageOnly ? { rows: [], totals: [] } : await sharedDailyRows(rawKey, params);
     const shortFrom = gainFrom ?? from;
-    if (!coverageOnly && shortFrom && Date.parse(today) - Date.parse(shortFrom) <= 7 * 86400000) {
+    if (!coverageOnly && shortFrom && shouldUseIntradayHistory({ override: intraday, shortFrom, today })) {
       const samples = await intradayAccountHistory(ids, currencyCode, shortFrom, params.through, source?.revision);
       if (samples.length) {
         const baseline = rows.filter((r) => r.date < shortFrom);

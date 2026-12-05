@@ -176,6 +176,7 @@ const narrow = useInvestmentHistory({
     return needsPeriodReturns || short ? range.from : undefined;
   },
   includeEvents: () => Boolean(settings.value.showEvents),
+  intraday: () => (hasDashboardPresets.value ? dashboardPreset.value === '1D' : undefined),
 });
 const data = computed(() =>
   focusedHistory.value

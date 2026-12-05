@@ -93,12 +93,14 @@ export function useInvestmentHistory({
   includeCapital = false,
   includeEvents = false,
   gainFrom,
+  intraday,
 }: {
   portfolioIds?: MaybeRefOrGetter<string[]>;
   enabled?: MaybeRefOrGetter<boolean>;
   includeCapital?: MaybeRefOrGetter<boolean>;
   includeEvents?: MaybeRefOrGetter<boolean>;
   gainFrom?: MaybeRefOrGetter<string | undefined>;
+  intraday?: MaybeRefOrGetter<boolean | undefined>;
 } = {}) {
   const { data: settings } = useUserSettings();
   const selection = computed(() => ({
@@ -106,6 +108,7 @@ export function useInvestmentHistory({
     includeCapital: toValue(includeCapital),
     includeEvents: toValue(includeEvents),
     gainFrom: toValue(gainFrom),
+    intraday: toValue(intraday),
   }));
   return useQuery({
     queryKey: computed(() => [

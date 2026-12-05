@@ -7,7 +7,7 @@ import { useChartTooltipPosition } from '@/composable/charts/use-chart-tooltip-p
 import { nearestChartPoint } from '@/composable/charts/chart-hit-testing';
 import { currentTheme } from '@/common/utils/color-theme';
 import { useFormatCurrency } from '@/composable/formatters';
-import type { InvestmentChartEvent, InvestmentChartPoint, InvestmentChartSeries } from './chart-model';
+import { formatInvestmentTooltipDate, type InvestmentChartEvent, type InvestmentChartPoint, type InvestmentChartSeries } from './chart-model';
 
 const props = withDefaults(
   defineProps<{
@@ -315,7 +315,7 @@ watch(
           data-testid="investment-chart-tooltip"
         >
           <ChartTooltip
-            ><ChartTooltipHeader>{{ tooltip.point?.date }}</ChartTooltipHeader>
+            ><ChartTooltipHeader>{{ tooltip.point && formatInvestmentTooltipDate(tooltip.point.date) }}</ChartTooltipHeader>
             <ChartTooltipRow
               v-for="series in tooltipSeries"
               :key="series.key"

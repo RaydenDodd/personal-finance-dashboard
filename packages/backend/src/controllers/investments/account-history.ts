@@ -17,6 +17,7 @@ export const getAccountHistoryController = createController(
       through: z.iso.date().optional(),
       includeCapital: flag,
       gainFrom: z.iso.date().optional(),
+      intraday: flag,
       includeEvents: flag,
       audit: flag,
       coverageOnly: flag,
