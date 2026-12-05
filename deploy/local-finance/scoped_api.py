@@ -8,6 +8,9 @@ from report_authorization import eligible, load_approvals
 def sql(statement):
  return subprocess.check_output(['docker','exec','personal-finance-dashboard-db-1','psql','-U','finance','-d','finance','-At','-v','ON_ERROR_STOP=1','-c',statement],text=True,timeout=15).strip()
 def literal(value):return "'"+str(value).replace("'","''")+"'"
+def find_classifier_user(email):
+ rows=sql('SELECT u.id FROM "Users" u JOIN ba_user b ON b.id=u."authUserId" WHERE lower(b.email)='+literal(email.casefold()))
+ return int(rows) if rows else None
 def registered_users():
  rows=sql('SELECT COALESCE(json_agg(json_build_object(\'userId\',u.id,\'email\',b.email)),\'[]\') FROM "Users" u JOIN ba_user b ON b.id=u."authUserId" WHERE b."emailVerified"=true AND b.email IS NOT NULL')
  return json.loads(rows)

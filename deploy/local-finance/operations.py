@@ -1,7 +1,7 @@
 """Local classifier and per-user weekly transaction reports."""
 import argparse
 import contextlib
-from scoped_api import create_session, remove_session, registered_users, report_users
+from scoped_api import create_session, find_classifier_user, remove_session, registered_users, report_users
 import collections
 import csv
 import datetime as dt
@@ -68,6 +68,10 @@ class Api:
         credentials=json.loads(pathlib.Path(path).read_text())
         self.request('/auth/sign-in/email',{key:credentials[key] for key in ('email','password')})
         return self
+
+    def session_email(self):
+        session = self.request('/auth/get-session')
+        return (session or {}).get('user', {}).get('email', '').casefold()
     def __exit__(self,*args):
         try:self.request('/auth/sign-out',{})
         except Exception:pass
@@ -137,12 +141,36 @@ def apply_saved_rules(api, rows, categories):
         if ids:rows=api.transactions()
     return changed
 
+def classifier_accounts():
+    # Keep the existing household scope separate from report subscriptions.
+    household = {'rayden@vt.edu', 'mhen9535@gmail.com'}
+    verified = {
+        user['email'].casefold(): (user['userId'], user['email'], ScopedApi(user['email']))
+        for user in registered_users() if user['email'].casefold() in household
+    }
+    config = pathlib.Path(os.environ.get('FINANCE_OWNER_CONFIG', '/etc/finance-operations/owner.json'))
+    if config.exists():
+        owner_email = json.loads(config.read_text())['email'].casefold()
+        if owner_email in household and owner_email not in verified:
+            owner = find_classifier_user(owner_email)
+            if owner is not None:
+                verified[owner_email] = (owner, owner_email, Api())
+    if len(verified) < len(household):
+        print('Classifier skipped household accounts without verified email or configured owner login.', flush=True)
+    return verified.values()
+
+@contextlib.contextmanager
+def classifier_session(email, session):
+    with session as api:
+        if api.session_email() != email.casefold():
+            raise RuntimeError('Classifier session identity mismatch')
+        yield api
+
 def classify_all():
     results={}
-    # Keep the classifier's existing household scope; weekly report subscriptions are independent.
-    for email in ['rayden@vt.edu','mhen9535@gmail.com']:
-        with ScopedApi(email) as api:
-            with user_scope(api.user_id): results[str(api.user_id)]=classify(api)
+    for user_id, email, session in classifier_accounts():
+        with classifier_session(email, session) as api:
+            with user_scope(user_id): results[str(user_id)]=classify(api)
     return results
 
 def model(rows,categories,cutoff=None,overrides=True,held_merchants=None):
@@ -270,7 +298,8 @@ def prepare_all(refresh_banks=True):
                     raise RuntimeError('Scoped session user does not match the report recipient')
                 with user_scope(user_id):
                     report=prepare(api,refresh_banks=refresh_banks)
-                    results[str(user_id)]={'prepared':True,'email':user['email'],'sync':report['sync']}
+                    results[str(user_id)]={'prepared':True,'email':user['email'],'sync':report['sync'],
+                                           'classificationComplete':report.get('classifier',{}).get('complete')}
         except Exception as error:
             results[str(user_id)]={'prepared':False,'email':user['email'],'error':str(error)}
     return results
@@ -420,4 +449,15 @@ if __name__=='__main__':
     elif args.mode in ('prepare','preview'):result=prepare_all(refresh_banks=args.mode=='prepare')
     else:
         with Api() as api: result=evaluate(api,dt.date.fromisoformat(args.start),dt.date.fromisoformat(args.end))
-    print(json.dumps(result))
+    if args.mode in ('prepare', 'preview'):
+        outcomes = list(result.values())
+        print(json.dumps({
+            'prepared': sum(row['prepared'] for row in outcomes),
+            'failed': sum(not row['prepared'] for row in outcomes),
+            'bankSyncIncomplete': sum(row.get('sync', {}).get('complete') is False for row in outcomes),
+            'classificationIncomplete': sum(row.get('classificationComplete') is False for row in outcomes),
+        }), flush=True)
+        if any(not row['prepared'] for row in outcomes):
+            raise SystemExit(1)
+    else:
+        print(json.dumps(result))

@@ -27,6 +27,11 @@ try:
             if accounts and all(a.get('status') == 'completed' for a in accounts):
                 print('All connected bank accounts synced successfully')
                 break
+            failed = [a for a in accounts if a.get('status') == 'failed']
+            active = any(a.get('status') in ('syncing', 'queued') for a in accounts)
+            if attempt >= 8 and failed and not active:
+                providers = ', '.join(sorted({a.get('providerType') or 'unknown' for a in failed}))
+                raise RuntimeError(f'{len(failed)} of {len(accounts)} bank accounts failed ({providers}); check connection status in MoneyMatter')
         else:
             raise RuntimeError('Bank sync incomplete; inspect application status')
 finally:

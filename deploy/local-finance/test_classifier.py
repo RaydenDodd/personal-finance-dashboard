@@ -18,6 +18,18 @@ def row(id='1',note='Chipotle',category='Restaurant, fast-food',date='2026-10-01
             'currencyCode':'USD','refCurrencyCode':'USD','amount':10,'refAmount':10,**extra}
 
 class LocalClassifierTests(unittest.TestCase):
+    def test_classifier_allows_native_owner_login_without_broadening_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = pathlib.Path(directory) / 'owner.json'
+            config.write_text(json.dumps({'email': 'rayden@vt.edu'}))
+            with patch.dict(os.environ, {'FINANCE_OWNER_CONFIG': str(config)}), \
+                 patch.object(operations, 'registered_users', return_value=[
+                     {'userId': 3, 'email': 'outside@example.com'},
+                 ]), patch.object(operations, 'find_classifier_user', return_value=1):
+                accounts = list(operations.classifier_accounts())
+        self.assertEqual([(user_id, email) for user_id, email, _ in accounts], [(1, 'rayden@vt.edu')])
+        self.assertIs(type(accounts[0][2]), operations.Api)
+
     def test_prediction_ignores_target_label_and_payee(self):
         model=Classifier([],CATEGORIES,CATALOG)
         a=model.predict({'note':'Chipotle','categoryId':'Fuel','payeeId':'x'})

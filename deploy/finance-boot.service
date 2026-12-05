@@ -6,8 +6,9 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/home/rayden/personal-finance-dashboard
+ExecStartPre=/usr/bin/python3 deploy/wait-finance-bind-address.py
 ExecStart=/usr/bin/docker compose --env-file .env.pi.local -f docker-compose.pi.yml up -d --no-build --no-recreate --wait --wait-timeout 180
-TimeoutStartSec=240
+TimeoutStartSec=300
 RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target

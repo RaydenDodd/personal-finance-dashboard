@@ -4,5 +4,6 @@ After=finance-boot.service
 [Service]
 Type=oneshot
 UMask=0077
-ExecStart=/usr/bin/flock -n /var/lib/finance-reports/pipeline.lock /usr/bin/python3 /home/rayden/personal-finance-dashboard/deploy/local-finance/post_sync.py
+ExecStart=/usr/bin/flock -E 75 -n /var/lib/finance-reports/pipeline.lock /usr/bin/python3 /home/rayden/personal-finance-dashboard/deploy/local-finance/post_sync.py
+SuccessExitStatus=75
 TimeoutStartSec=600
