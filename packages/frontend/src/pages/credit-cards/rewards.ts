@@ -62,16 +62,37 @@ export const getPointRedemption = ({ card }: { card: RewardCard }) => {
 export const pointValueInDollars = ({ points, centsPerPoint }: { points: number; centsPerPoint: number }) =>
   (points * centsPerPoint) / 100;
 
+const AMTRAK_CONCESSION = /^amtrak\b.*(?:\bcaf(?:e|é|washington)|\bf\s*&\s*b\b)/i;
+const TRANSIT_MERCHANT =
+  /^(?:amtrak(?:[ .*-]|$)|virginia railway express\b|wmata\b|metro (?:washington|\d+-metro)\b|smartrip\b|charmpass\b|septa\b|masabi prtready\b|tfl\b|transport for london\b|trenitalia\b|trenord\b|sncf\b|omny\b)/i;
+const GYM_MERCHANT =
+  /^(?:pure\s*gym|planet fitness|anytime fitness|crunch fitness|la fitness|gold['’]s gym)(?:[\s.*#-]|$)/i;
+const ENTERTAINMENT_MERCHANT =
+  /^(?:(?:seatgeek tickets|look cinemas|ticketmaster|vivid seats)(?:[\s.*#-]|$)|(?:tm\s*\*|pp\*vivid seats\b|paypal\s*\*frontgatetx\b))/i;
+
+function historicalRewardMerchant({
+  merchantName,
+  note,
+}: Pick<TransactionModel, 'merchantName' | 'note'>): PurchaseCategory | undefined {
+  const names = [merchantName?.trim() ?? '', note?.trim() ?? ''];
+  if (names.some((name) => AMTRAK_CONCESSION.test(name))) return 'other';
+  if (names.some((name) => TRANSIT_MERCHANT.test(name))) return 'transit';
+  if (names.some((name) => GYM_MERCHANT.test(name))) return 'fitness';
+  if (names.some((name) => ENTERTAINMENT_MERCHANT.test(name))) return 'entertainment';
+}
+
 export function classifyPurchase({
   mcc,
   name,
   issuerReportedOnlineRetail,
   issuerReportedDiscoverCategory,
+  historicalMerchantCategory,
 }: {
   mcc?: string | null;
   name?: string;
   issuerReportedOnlineRetail?: boolean;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
+  historicalMerchantCategory?: PurchaseCategory;
 }): PurchaseCategory {
   const categories = Object.entries(purchaseCategories) as [
     Exclude<PurchaseCategory, 'other'>,
@@ -84,6 +105,7 @@ export function classifyPurchase({
   if (issuerReportedOnlineRetail && match?.[0] === 'departmentStores') return 'onlineRetail';
   if (match) return match[0];
   if (!mcc && issuerReportedDiscoverCategory) return issuerReportedDiscoverCategory;
+  if (!mcc && historicalMerchantCategory) return historicalMerchantCategory;
   const namedCategory = categories.find(([, item]) => item.names.test(categoryName))?.[0];
   // Amex's internet purchase label can include digital purchases and services.
   if (
@@ -332,6 +354,7 @@ export function summarizeRewards({
       issuerCashPurchases++;
     }
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
+    const historicalMerchantCategory = historicalRewardMerchant(transaction);
     const merchantCategory = discoverMerchantCategory({
       merchantName: transaction.merchantName,
       note: transaction.note,
@@ -359,6 +382,7 @@ export function summarizeRewards({
             name,
             issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
             issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
+            historicalMerchantCategory,
           });
       const bucket =
         isDiscover &&

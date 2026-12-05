@@ -132,6 +132,51 @@ describe('credit card rewards', () => {
     ).toMatchObject([{ used: 2020, remaining: 3980 }]);
   });
 
+  it('classifies known Attune statement purchases without guessing from broad ledger categories', () => {
+    const card = { id: 'attune', product: cardProducts.attune };
+    const purchase = (id: string, note: string, amount: number, mcc?: string) =>
+      ({
+        id,
+        accountId: card.id,
+        time: new Date(2026, 0, 14, 12),
+        currencyCode: 'USD',
+        transactionType: TRANSACTION_TYPES.expense,
+        amount,
+        refAmount: amount,
+        categoryId: 'broad',
+        note,
+        mcc,
+      }) as TransactionModel;
+    const report = summarizeRewards({
+      cards: [card],
+      transactions: [
+        purchase('rail', 'AMTRAK MOBILE WASHINGTON DC', 505),
+        purchase('metro', 'METRO WASHINGTON DC', 15),
+        purchase('gym', 'PUREGYM US 1234 VA', 34),
+        purchase('show', 'SEATGEEK TICKETS NEW YORK NY', 80),
+        purchase('cafe', 'AMTRAK NRTHEAST CAFE Q12', 12),
+        purchase('explicit', 'AMTRAK-NORTHEAST CAFWASHINGTON DC', 9, '4112'),
+        purchase('sporting-goods', 'SPORTING GOODS STORE', 55),
+      ],
+      categoryName: () => 'Active sport, fitness',
+      from: '2026-01-01',
+      to: '2026-12-05',
+    });
+    const totals = report.byCard.get(card.id);
+    expect(getRewardCategorySpending({ totals, categories: ['transit'] })).toEqual({
+      spend: 529,
+      transactionIds: new Set(['rail', 'metro', 'explicit']),
+    });
+    expect(getRewardCategorySpending({ totals, categories: ['fitness'] })).toEqual({
+      spend: 34,
+      transactionIds: new Set(['gym']),
+    });
+    expect(getRewardCategorySpending({ totals, categories: ['entertainment'] })).toEqual({
+      spend: 80,
+      transactionIds: new Set(['show']),
+    });
+  });
+
   it('uses precise Discover export labels when the processor did not provide a merchant code', () => {
     expect(classifyPurchase({ name: 'Bars, alcohol', issuerReportedDiscoverCategory: 'dining' })).toBe('dining');
     expect(classifyPurchase({ name: 'Restaurant, fast-food', issuerReportedDiscoverCategory: 'gas' })).toBe('gas');

@@ -68,7 +68,6 @@ export function discoverMerchantCategory({
       return 'amazon';
     if (/^(?:(?:wal[ -]?mart(?:\.com)?|wm\s+supercenter|wm\.com)(?:\s|\*|#|$)|wmt\s*\*)/i.test(text)) return 'walmart';
     if (/^target(?:\.com|\s+stores?)?(?:\s*(?:[T#*][\s-]*\d|\d|\*)|$)/i.test(text)) return 'target';
-    if (/^(?:amtrak|tfl|transport for london|trenitalia|trenord|sncf|omny)(?:\s|\.|\*|$)/i.test(text)) return 'transit';
     if (/^(?:uber[\s*]+trip|lyft|bolt[\s*]+ride)(?:[\s*]|$)/i.test(text)) return 'rideshare';
   }
 }
