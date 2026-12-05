@@ -1,4 +1,4 @@
-import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type TransactionModel } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type RecordId, type TransactionModel } from '@bt/shared/types';
 import { describe, expect, it } from 'vitest';
 
 import { cardProducts, identifyProduct } from './card-catalog';
@@ -37,9 +37,9 @@ describe('credit card rewards', () => {
       cards: [{ id: 'navy', product: cardProducts.navyCash }],
       transactions: [
         purchase,
-        { ...purchase, id: 'outside', time: new Date(2026, 9, 31, 12) },
-        { ...purchase, id: 'foreign-account', accountId: 'other' },
-        { ...purchase, id: 'estimated', issuerReportedCashReward: undefined },
+        { ...purchase, id: 'outside' as RecordId, time: new Date(2026, 9, 31, 12) },
+        { ...purchase, id: 'foreign-account' as RecordId, accountId: 'other' as RecordId },
+        { ...purchase, id: 'estimated' as RecordId, issuerReportedCashReward: undefined },
       ],
       categoryName: () => 'Other',
       from: '2026-11-01',
