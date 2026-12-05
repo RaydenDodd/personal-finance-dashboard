@@ -18,6 +18,8 @@
   },
   "creditCardSpending": {
     "amountSpent": "Витрачено {amount}",
+    "spendShare": "{percent} % витрат за карткою",
+    "spendShareLabel": "Частка витрат за карткою в категорії «{category}»",
     "viewTransactions": "Переглянути операції",
     "viewCategoryTransactions": "Переглянути операції в категорії «{category}»"
   },

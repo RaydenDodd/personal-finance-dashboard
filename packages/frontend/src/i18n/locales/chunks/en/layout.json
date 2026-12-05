@@ -18,6 +18,8 @@
   },
   "creditCardSpending": {
     "amountSpent": "{amount} spent",
+    "spendShare": "{percent}% of card spend",
+    "spendShareLabel": "{category} share of card spending",
     "viewTransactions": "View transactions",
     "viewCategoryTransactions": "View {category} transactions"
   },

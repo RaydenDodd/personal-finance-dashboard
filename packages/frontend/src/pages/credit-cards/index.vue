@@ -122,29 +122,34 @@ const expandedRewardRules = computed(() => {
   const card = cards.value.find(({ id }) => id === expanded.value);
   if (!card?.product) return [];
   const totals = summary.value.byCard.get(card.id);
+  const cardSpend = [...(totals?.categories.values() ?? [])].reduce((total, category) => total + category.spend, 0);
   const firstQuarter = format(startOfQuarter(reportStart.value), 'yyyy-MM');
   const lastQuarter = format(startOfQuarter(reportEnd.value), 'yyyy-MM');
   return card.product.rules
     .filter(({ quarter }) => !quarter || (quarter >= firstQuarter && quarter <= lastQuarter))
-    .map((rule) => ({
-      rule,
-      spending:
+    .map((rule) => {
+      const spending =
         !rule.cap && dataReady.value && !card.account.excludeFromStats
           ? getRewardCategorySpending({ totals, categories: rule.categories })
-          : undefined,
-      isOnlineRetailCap:
-        rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
-      caps:
-        dataReady.value && card.rewardsModeled
-          ? getRewardCapProgress({
-              card,
-              rule,
-              ...reportPeriod.value,
-              usage: summary.value.usage,
-              capSpending: summary.value.capSpending,
-            })
-          : [],
-    }));
+          : undefined;
+      return {
+        rule,
+        spending,
+        spendShare: spending && cardSpend > 0 ? Math.min(100, (spending.spend / cardSpend) * 100) : undefined,
+        isOnlineRetailCap:
+          rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
+        caps:
+          dataReady.value && card.rewardsModeled
+            ? getRewardCapProgress({
+                card,
+                rule,
+                ...reportPeriod.value,
+                usage: summary.value.usage,
+                capSpending: summary.value.capSpending,
+              })
+            : [],
+      };
+    });
 });
 const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
 const earnRate = (product: CardProduct, rate: number) =>
@@ -573,7 +578,7 @@ function viewRewardPurchases({
                         {{ $t('discoverCalendar.assumption') }}
                       </p>
                       <details
-                        v-for="{ rule, spending, caps, isOnlineRetailCap } in expandedRewardRules"
+                        v-for="{ rule, spending, spendShare, caps, isOnlineRetailCap } in expandedRewardRules"
                         :key="rule.label"
                         class="group/reward border-border rounded-md border px-3 py-2 text-sm"
                       >
@@ -601,6 +606,19 @@ function viewRewardPurchases({
                         <p class="text-muted-foreground mt-2">
                           {{ rule.detail || rule.categories.map((category) => categoryLabel({ category })).join(', ') }}
                         </p>
+                        <div v-if="spendShare !== undefined" class="mt-3 flex items-center gap-2.5">
+                          <div
+                            class="bg-muted h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
+                            role="meter"
+                            :aria-label="$t('creditCardSpending.spendShareLabel', { category: rule.label })"
+                            :aria-valuenow="spendShare"
+                          >
+                            <div class="bg-primary h-full rounded-full" :style="{ width: `${spendShare}%` }" />
+                          </div>
+                          <span class="text-muted-foreground text-xs tabular-nums">
+                            {{ $t('creditCardSpending.spendShare', { percent: spendShare.toFixed(1) }) }}
+                          </span>
+                        </div>
                         <Button
                           v-if="spending?.transactionIds.size"
                           variant="link"
