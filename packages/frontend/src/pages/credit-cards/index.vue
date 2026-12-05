@@ -8,7 +8,9 @@ import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
 import { useFormatCurrency } from '@/composable/formatters';
+import type { Period } from '@/composable/use-period-navigation';
 import { cn } from '@/lib/utils';
+import PeriodSelector from '@/pages/analytics/subpages/cash-flow/components/period-selector.vue';
 import { ROUTES_NAMES } from '@/routes/constants';
 import { useAccountsStore, useCategoriesStore, useUserStore } from '@/stores';
 import {
@@ -38,7 +40,7 @@ import {
 } from '@lucide/vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useStorage } from '@vueuse/core';
-import { endOfDay, endOfYear, format, parseISO, startOfMonth, startOfYear, subYears } from 'date-fns';
+import { endOfDay, endOfYear, format, isSameDay, min, parseISO, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 
@@ -69,22 +71,19 @@ const { formatBaseCurrency, formatAmountByCurrencyCode } = useFormatCurrency();
 const storageKey = computed(() => `credit-card-wallet:${user.value?.id ?? 'signed-out'}`);
 const preferences = useStorage<Record<string, CardPreferences>>(storageKey, {});
 const expanded = ref<string>();
-const period = ref<'ytd' | 'month' | 'lastYear'>('ytd');
 const category = ref<PurchaseCategory>('other');
 const purchaseAmount = ref<number>();
 const foreign = ref(false);
 const today = new Date();
 const todayKey = format(today, 'yyyy-MM-dd');
 const thisYear = startOfYear(today);
-const lastYear = startOfYear(subYears(today, 1));
-const reportStart = computed(() =>
-  period.value === 'month' ? startOfMonth(today) : period.value === 'lastYear' ? lastYear : thisYear,
-);
-const reportEnd = computed(() => (period.value === 'lastYear' ? endOfYear(lastYear) : today));
+const selectedPeriod = ref<Period>({ from: thisYear, to: endOfYear(today) });
+const reportStart = computed(() => selectedPeriod.value.from);
+const reportEnd = computed(() => min([selectedPeriod.value.to, today]));
 const reportRange = computed(
   () => `${format(reportStart.value, 'MMM d, yyyy')} – ${format(reportEnd.value, 'MMM d, yyyy')}`,
 );
-const fetchStart = computed(() => (period.value === 'lastYear' ? lastYear : thisYear));
+const reportIncludesToday = computed(() => isSameDay(reportEnd.value, today));
 
 const cards = computed(() =>
   activeAccounts.value
@@ -123,48 +122,65 @@ const cards = computed(() =>
     }),
 );
 const accountIds = computed(() => cards.value.map(({ id }) => id).sort());
+function useRewardTransactions({ period, enabled }: { period: () => Period; enabled: () => boolean }) {
+  return useQuery({
+    queryKey: computed(() => {
+      const { from, to } = period();
+      return [
+        VUE_QUERY_GLOBAL_PREFIXES.transactionChange,
+        'credit-card-purchases',
+        user.value?.id,
+        accountIds.value,
+        from.toISOString(),
+        endOfDay(to).toISOString(),
+      ] as const;
+    }),
+    enabled: computed(() => accountIds.value.length > 0 && enabled()),
+    staleTime: 60_000,
+    queryFn: async ({ signal, queryKey: [, , , ids, from, to] }) => {
+      const rows: TransactionModel[] = [];
+      const limit = 500;
+      for (let offset = 0; ; offset += limit) {
+        signal.throwIfAborted();
+        const page = await loadTransactions({
+          accountIds: ids,
+          from,
+          to,
+          limit,
+          offset,
+          isPlanned: false,
+          includeRefundedAmount: true,
+          excludeTransfer: true,
+          excludeBalanceAdjustments: true,
+          excludeRefundTxs: true,
+          sortBy: TRANSACTION_SORT_FIELD.time,
+          order: SORT_DIRECTIONS.asc,
+        });
+        rows.push(...page);
+        if (page.length < limit) return rows;
+      }
+    },
+  });
+}
+
 const {
   data: transactions,
   isPending,
   isError,
   refetch,
-} = useQuery({
-  queryKey: computed(() => [
-    VUE_QUERY_GLOBAL_PREFIXES.transactionChange,
-    'credit-card-purchases',
-    user.value?.id,
-    accountIds.value,
-    format(fetchStart.value, 'yyyy-MM-dd'),
-    todayKey,
-  ]),
-  enabled: computed(() => accountIds.value.length > 0),
-  staleTime: 60_000,
-  queryFn: async ({ signal }) => {
-    const rows: TransactionModel[] = [];
-    const ids = accountIds.value;
-    const from = fetchStart.value.toISOString();
-    const to = endOfDay(today).toISOString();
-    const limit = 500;
-    for (let offset = 0; ; offset += limit) {
-      signal.throwIfAborted();
-      const page = await loadTransactions({
-        accountIds: ids,
-        from,
-        to,
-        limit,
-        offset,
-        isPlanned: false,
-        includeRefundedAmount: true,
-        excludeTransfer: true,
-        excludeBalanceAdjustments: true,
-        excludeRefundTxs: true,
-        sortBy: TRANSACTION_SORT_FIELD.time,
-        order: SORT_DIRECTIONS.asc,
-      });
-      rows.push(...page);
-      if (page.length < limit) return rows;
-    }
-  },
+} = useRewardTransactions({
+  // Start with the first cap window even when a custom range starts partway through the year.
+  period: () => ({ from: startOfYear(reportStart.value), to: reportEnd.value }),
+  enabled: () => true,
+});
+const {
+  data: currentTransactions,
+  isPending: currentTransactionsPending,
+  isError: currentTransactionsError,
+  refetch: refetchCurrentTransactions,
+} = useRewardTransactions({
+  period: () => ({ from: thisYear, to: today }),
+  enabled: () => !reportIncludesToday.value && Number(purchaseAmount.value) > 0,
 });
 
 const analyticsInput = computed(() => ({
@@ -180,9 +196,14 @@ const summary = computed(() =>
   }),
 );
 const currentUsage = computed(() =>
-  period.value === 'lastYear'
-    ? summarizeRewards({ ...analyticsInput.value, from: format(thisYear, 'yyyy-MM-dd'), to: todayKey }).usage
-    : summary.value.usage,
+  reportIncludesToday.value
+    ? summary.value.usage
+    : summarizeRewards({
+        ...analyticsInput.value,
+        transactions: currentTransactions.value ?? [],
+        from: format(thisYear, 'yyyy-MM-dd'),
+        to: todayKey,
+      }).usage,
 );
 const rows = computed(() =>
   [...summary.value.rows].sort(([a, x], [b, y]) => (a === 'other' ? 1 : b === 'other' ? -1 : y.spend - x.spend)),
@@ -265,7 +286,10 @@ const stats = computed(() => [
 
 const comparisons = computed(() => {
   const amount = Number(purchaseAmount.value);
-  if (!dataReady.value || !Number.isFinite(amount) || amount <= 0) return [];
+  const ready = reportIncludesToday.value
+    ? dataReady.value
+    : categoriesFetched.value && !currentTransactionsPending.value && !currentTransactionsError.value;
+  if (!ready || !Number.isFinite(amount) || amount <= 0) return [];
   return cards.value
     .flatMap((card) => {
       if (!card.product || card.account.currencyCode !== 'USD') return [];
@@ -306,18 +330,12 @@ function updateActivation(id: string, quarter: string, event: Event) {
 <template>
   <PageWrapper>
     <main class="@container/wallet mx-auto max-w-6xl space-y-7 pb-8">
-      <header class="flex flex-wrap items-center justify-between gap-3">
+      <header>
         <h1 class="text-3xl font-semibold tracking-tight">{{ $t('navigation.creditCards') }}</h1>
-        <label v-if="cards.length" class="text-muted-foreground flex items-center gap-2 text-sm">
-          <CalendarDaysIcon class="size-4" aria-hidden="true" />
-          <span class="sr-only">Rewards period</span>
-          <select v-model="period" :class="controlClass">
-            <option value="ytd">Year to date</option>
-            <option value="month">This month</option>
-            <option value="lastYear">Last calendar year</option>
-          </select>
-        </label>
       </header>
+      <div v-if="cards.length" role="group" aria-label="Rewards period" class="w-full max-w-72">
+        <PeriodSelector v-model="selectedPeriod" :payday="settings?.payday ?? 1" fluid />
+      </div>
 
       <Card v-if="!isAccountsFetched || isAccountsError || !cards.length">
         <CardContent class="p-6 text-sm" role="status">
@@ -810,6 +828,15 @@ function updateActivation(id: string, quarter: string, event: Event) {
                   <GlobeIcon class="size-3.5" aria-hidden="true" />
                   Foreign purchase
                 </label>
+                <template v-if="!reportIncludesToday && Number(purchaseAmount) > 0">
+                  <p v-if="currentTransactionsError" class="text-destructive-text text-sm">
+                    Could not load current purchases.
+                    <Button variant="link" @click="refetchCurrentTransactions()">Retry</Button>
+                  </p>
+                  <p v-else-if="currentTransactionsPending" class="text-muted-foreground text-sm" role="status">
+                    Loading current purchases…
+                  </p>
+                </template>
                 <ul v-if="comparisons.length" class="divide-border divide-y" aria-live="polite">
                   <li
                     v-for="(item, index) in comparisons"
