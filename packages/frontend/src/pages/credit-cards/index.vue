@@ -25,7 +25,6 @@ import {
   ArrowDownRightIcon,
   BarChart3Icon,
   CalendarDaysIcon,
-  ChevronDownIcon,
   CircleHelpIcon,
   CreditCardIcon,
   ExternalLinkIcon,
@@ -417,30 +416,15 @@ function updateActivation(id: string, quarter: string, event: Event) {
                       class="from-primary/30 to-accent text-primary-text absolute inset-x-0 top-0 grid aspect-[1.586] w-full place-items-center bg-linear-to-br"
                       ><CreditCardIcon class="size-10" aria-hidden="true"
                     /></span>
+                    <span class="sr-only">{{ card.name }}</span>
                     <span
-                      class="absolute inset-x-2 top-2 flex items-center justify-between gap-2 rounded-xl bg-black/75 px-2.5 py-1.5 text-white @xs/deck:px-3"
+                      class="absolute top-2.5 right-2.5 rounded-full bg-black/80 px-2.5 py-1 text-xs font-medium text-white tabular-nums"
                     >
-                      <span class="min-w-0 truncate text-xs font-semibold @xs/deck:text-sm">{{ card.name }}</span>
-                      <span class="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
-                        {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode)
-                        }}<span class="sr-only"> owed</span>
-                        <ChevronDownIcon
-                          aria-hidden="true"
-                          class="size-4 transition-transform"
-                          :class="{ 'rotate-180': expanded === card.id }"
-                        />
-                      </span>
+                      {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode)
+                      }}<span class="sr-only"> owed</span>
                     </span>
-                    <span
-                      v-if="card.pref?.dueDate"
-                      :class="
-                        expanded === card.id || index === cards.length - 1
-                          ? 'absolute bottom-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/75 px-2 py-1 text-xs text-white'
-                          : 'sr-only'
-                      "
-                    >
-                      <CalendarDaysIcon class="size-3.5" aria-hidden="true" />
-                      <span class="sr-only">Payment due </span>{{ format(parseISO(card.pref.dueDate), 'MMM d, yyyy') }}
+                    <span v-if="card.pref?.dueDate" class="sr-only">
+                      Payment due {{ format(parseISO(card.pref.dueDate), 'MMM d, yyyy') }}
                     </span>
                   </button>
                 </div>
