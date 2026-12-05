@@ -5,8 +5,8 @@ type RedactedAiSettings = Omit<StoredAiSettings, 'connections'> & {
   connections?: Omit<StoredConnection, 'keyEncrypted'>[];
 };
 
-/** Settings without any stored ciphertext, the shape the settings endpoints return. */
-export type RedactedSettingsSchema = Omit<SettingsSchema, 'ai'> & { ai?: RedactedAiSettings };
+/** General settings exclude the private score history and stored credentials. */
+export type RedactedSettingsSchema = Omit<SettingsSchema, 'ai' | 'creditScoreHistory'> & { ai?: RedactedAiSettings };
 
 /**
  * Drops the encrypted key material before settings leave the server. The ciphertext is only
@@ -14,7 +14,7 @@ export type RedactedSettingsSchema = Omit<SettingsSchema, 'ai'> & { ai?: Redacte
  * Stored settings are untouched.
  */
 export const redactKeyMaterial = ({ settings }: { settings: SettingsSchema }): RedactedSettingsSchema => {
-  const { ai, ...rest } = settings;
+  const { ai, ...rest } = omit(settings, 'creditScoreHistory');
 
   if (!ai) return rest;
 

@@ -5,6 +5,7 @@ import {
   AI_FEATURE,
   AI_PROVIDER,
   CATEGORY_ORDER_ROOT_KEY,
+  CREDIT_SCORE_HISTORY_LIMIT,
   CURRENCY_DISPLAY_PREFERENCES,
   type CategoryMappingPreset,
   type Equals,
@@ -38,6 +39,7 @@ import {
   UNREALIZED_LOSS_ALERT_LIMITS,
   type UnrealizedLossAlertsSettings,
 } from '@bt/shared/types';
+import { creditScoreObservationSchema } from '@common/lib/zod/credit-scores';
 import { dateRange, withDateOrder } from '@common/lib/zod/custom-types';
 import { IdColumn } from '@common/types/id-column';
 import {
@@ -431,6 +433,7 @@ export const ZodSettingsSchema = z.object({
   fire: ZodFireSettingsSchema.optional(),
   // Server-owned, oldest first: written by the PATCH that changes `fire`.
   fireHistory: z.array(ZodFireSettingsSnapshotSchema).max(FIRE_HISTORY_MAX_ENTRIES).optional(),
+  creditScoreHistory: z.array(creditScoreObservationSchema).max(CREDIT_SCORE_HISTORY_LIMIT).optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
@@ -560,7 +563,7 @@ type DeepPartial<T> = {
       : T[K];
 };
 
-type PatchableSettings = Omit<SettingsSchema, 'onboarding' | 'ai' | 'fireHistory'> & {
+type PatchableSettings = Omit<SettingsSchema, 'onboarding' | 'ai' | 'fireHistory' | 'creditScoreHistory'> & {
   ai?: Omit<NonNullable<SettingsSchema['ai']>, 'connections' | 'featureConfigs'>;
 };
 

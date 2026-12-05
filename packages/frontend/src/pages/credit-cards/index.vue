@@ -51,6 +51,7 @@ import {
   identifyProduct,
   purchaseCategories,
 } from './card-catalog';
+import CreditScoreHistory from './components/credit-score-history.vue';
 import {
   type CardPreferences,
   categoryLabel,
@@ -66,7 +67,7 @@ const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 
 const router = useRouter();
 const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
 const { categoriesMap, isFetched: categoriesFetched } = storeToRefs(useCategoriesStore());
-const { user } = storeToRefs(useUserStore());
+const { user, isDemo } = storeToRefs(useUserStore());
 const { data: settings } = useUserSettings();
 const { formatBaseCurrency, formatAmountByCurrencyCode } = useFormatCurrency();
 const storageKey = computed(() => `credit-card-wallet:${user.value?.id ?? 'signed-out'}`);
@@ -933,6 +934,7 @@ function viewRewardPurchases({
           </div>
         </div>
       </template>
+      <CreditScoreHistory v-if="user && !isDemo" :key="user.id" :user-id="user.id" />
     </main>
   </PageWrapper>
 </template>

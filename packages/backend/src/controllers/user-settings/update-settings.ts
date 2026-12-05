@@ -8,7 +8,11 @@ import { z } from 'zod';
  * client's cached copy, which can be older than the stored one, and a stored `fire` that fails a
  * later-tightened limit must not break unrelated PUTs.
  */
-const ZodUpdateSettingsBodySchema = ZodSettingsSchema.omit({ fire: true, fireHistory: true }).extend({
+const ZodUpdateSettingsBodySchema = ZodSettingsSchema.omit({
+  fire: true,
+  fireHistory: true,
+  creditScoreHistory: true,
+}).extend({
   ai: ZodSettingsSchema.shape.ai.unwrap().omit({ connections: true, featureConfigs: true }).optional(),
 });
 

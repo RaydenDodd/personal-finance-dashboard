@@ -34,6 +34,7 @@ import {
   resetFeatureConfigController,
   setFeatureConfigController,
 } from '@controllers/user-settings/ai-feature-settings';
+import { addCreditScores, deleteCreditScore, listCreditScores } from '@controllers/user-settings/credit-score-history';
 import getUserSettings from '@controllers/user-settings/get-settings';
 import { getOnboarding, updateOnboarding } from '@controllers/user-settings/onboarding';
 import patchUserSettings from '@controllers/user-settings/patch-settings';
@@ -117,6 +118,9 @@ router.delete('/currency/rates', checkBaseCurrencyLock, removeUserCurrencyExchan
 router.get('/settings', getUserSettings);
 router.put('/settings', updateUserSettings);
 router.patch('/settings', requireFireSettingsAccess, patchUserSettings);
+router.get('/credit-scores', blockDemoUsers, listCreditScores);
+router.post('/credit-scores', blockDemoUsers, addCreditScores);
+router.delete('/credit-scores/:source/:date', blockDemoUsers, deleteCreditScore);
 
 // The controller derives the account from the authenticated session.
 router.get('/settings/report-verification', blockDemoUsers, reportVerificationStatus);
