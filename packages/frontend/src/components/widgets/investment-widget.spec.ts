@@ -51,7 +51,7 @@ vi.mock('./investment-widget-settings.vue', () => ({
 vi.mock('./components/widget-wrapper.vue', () => ({
   default: {
     template:
-      '<div><slot name="title" /><slot name="action" /><div data-testid="widget-header-bottom"><slot name="header-bottom" /></div><slot /></div>',
+      '<div><slot name="title" /><div data-testid="widget-header-action"><slot name="action" /></div><div data-testid="widget-header-bottom"><slot name="header-bottom" /></div><slot /></div>',
   },
 }));
 vi.mock('./components/loading-state.vue', () => ({
@@ -386,8 +386,12 @@ it.each([
   expect(summary.text()).toContain('+$247.82');
   expect(summary.text()).toContain('+0.83%');
   expect(wrapper.find('[aria-label="Widget period"]').exists()).toBe(false);
+  await nextTick();
   const modes = wrapper.get('[aria-label="Portfolio performance chart mode"]');
   expect(modes.findAll('button').map((button) => button.text())).toEqual(['$', '+/-', '%']);
+  expect(modes.element.closest('[data-testid]')?.getAttribute('data-testid')).toBe(
+    fullPage ? 'widget-header-action' : 'widget-header-bottom',
+  );
   expect(wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(!fullPage);
   expect(
     wrapper.get('[data-testid="widget-header-bottom"]').find('[data-testid="investment-performance-summary"]').exists(),

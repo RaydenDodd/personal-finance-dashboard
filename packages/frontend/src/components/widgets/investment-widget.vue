@@ -71,6 +71,7 @@ const pagePeriodShortcuts = computed(
 );
 const periodShortcutsTarget = ref<HTMLElement | null>(null);
 provide('investment-period-shortcuts', periodShortcutsTarget);
+const performanceModesTarget = ref<HTMLElement | null>(null);
 const bodyRef = ref<InstanceType<typeof ScrollArea> | HTMLDivElement | null>(null);
 const availableHeight = ref(0);
 useResizeObserver(bodyRef, (entries) => {
@@ -309,6 +310,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
     >
     <template #action>
       <div v-if="pagePeriodShortcuts" ref="periodShortcutsTarget" class="empty:hidden" />
+      <div v-if="inlinePerformanceHeader && fullPage" ref="performanceModesTarget" class="empty:hidden" />
       <Button v-if="!fullPage" as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
         ><router-link :to="`/finances/investments/${page}`"
           ><ArrowUpRightIcon class="text-muted-foreground size-4" /></router-link
@@ -349,26 +351,31 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
           >{{ period }}</Button
         >
       </div>
-      <div
-        v-if="inlinePerformanceHeader"
-        class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
-        role="group"
-        aria-label="Portfolio performance chart mode"
-        data-chart-controls
+      <Teleport
+        v-if="inlinePerformanceHeader && (!fullPage || performanceModesTarget)"
+        :to="performanceModesTarget"
+        :disabled="!fullPage"
       >
-        <Button
-          v-for="mode in chartModes"
-          :key="mode.value"
-          size="icon-sm"
-          class="font-semibold tabular-nums"
-          :aria-label="mode.title"
-          :title="mode.title"
-          :variant="settings.unit === mode.value ? 'secondary' : 'ghost'"
-          :aria-pressed="settings.unit === mode.value"
-          @click="saveSettings({ unit: mode.value, series: undefined })"
-          >{{ mode.label }}</Button
+        <div
+          class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
+          role="group"
+          aria-label="Portfolio performance chart mode"
+          data-chart-controls
         >
-      </div>
+          <Button
+            v-for="mode in chartModes"
+            :key="mode.value"
+            size="icon-sm"
+            class="font-semibold tabular-nums"
+            :aria-label="mode.title"
+            :title="mode.title"
+            :variant="settings.unit === mode.value ? 'secondary' : 'ghost'"
+            :aria-pressed="settings.unit === mode.value"
+            @click="saveSettings({ unit: mode.value, series: undefined })"
+            >{{ mode.label }}</Button
+          >
+        </div>
+      </Teleport>
     </template>
     <div v-if="inlinePerformanceHeader && !fullPage" class="mb-2 flex min-w-0 items-center gap-x-3">
       <PerformanceSummary
