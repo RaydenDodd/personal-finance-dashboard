@@ -5,7 +5,7 @@
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="[isDashboard && 'sm:py-3', stackActions && '@container/widget-header']">
+    <CardHeader :class="cn(isDashboard && 'sm:py-3', stackActions && '@container/widget-header')">
       <slot name="header">
         <div
           class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1"
