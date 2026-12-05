@@ -13,7 +13,7 @@ describe('transaction issuer category evidence', () => {
       refCommissionRate: zero,
       cashbackAmount: zero,
       externalData: { historicalSources },
-    } as Transactions);
+    } as unknown as Transactions);
 
   it('retains the Amex internet purchase signal across overlapping imports', () => {
     const result = serializeSources([
