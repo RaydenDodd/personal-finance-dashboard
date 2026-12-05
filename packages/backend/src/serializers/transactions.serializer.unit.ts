@@ -35,6 +35,13 @@ describe('transaction issuer category evidence', () => {
     expect(serializeSources({}).issuerReportedOnlineRetail).toBeUndefined();
   });
 
+  it('reads a single Navy Federal purchase reward even when source evidence overlaps', () => {
+    const reward = { institution: 'Navy Federal Credit Union', cashRewardCents: 163 };
+    expect(serializeSources([reward, reward]).issuerReportedCashReward).toBe(1.63);
+    expect(serializeSources([reward, { ...reward, cashRewardCents: 165 }]).issuerReportedCashReward).toBeUndefined();
+    expect(serializeSources([{ ...reward, institution: 'Other bank' }]).issuerReportedCashReward).toBeUndefined();
+  });
+
   it('uses exact Discover labels and keeps mixed issuer categories unclassified', () => {
     expect(
       serializeSources([

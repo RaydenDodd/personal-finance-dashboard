@@ -52,6 +52,7 @@ export interface TransactionApiResponse {
   merchantName?: string | null;
   /** An Amex export labeled this transaction as an internet purchase. */
   issuerReportedOnlineRetail?: true;
+  issuerReportedCashReward?: number;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
   id: string;
@@ -256,14 +257,35 @@ const discoverCategoryLabels = new Map<string, DiscoverIssuerPurchaseCategory>([
 
 function historicalRewardEvidence(
   sources: unknown,
-): Pick<TransactionApiResponse, 'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory'> {
-  const evidence: Pick<TransactionApiResponse, 'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory'> = {};
+): Pick<
+  TransactionApiResponse,
+  'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory' | 'issuerReportedCashReward'
+> {
+  const evidence: Pick<
+    TransactionApiResponse,
+    'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory' | 'issuerReportedCashReward'
+  > = {};
   if (!Array.isArray(sources)) return evidence;
 
   const discoverCategories = new Set<DiscoverIssuerPurchaseCategory>();
-  for (const source of sources as Array<{ institution?: unknown; category?: unknown } | null>) {
-    if (typeof source?.institution !== 'string' || typeof source.category !== 'string') continue;
+  const cashRewards = new Set<number>();
+  for (const source of sources as Array<{
+    institution?: unknown;
+    category?: unknown;
+    cashRewardCents?: unknown;
+  } | null>) {
+    if (typeof source?.institution !== 'string') continue;
     const institution = source.institution.trim().toLowerCase();
+    const cashReward = source.cashRewardCents;
+    if (
+      institution === 'navy federal credit union' &&
+      typeof cashReward === 'number' &&
+      Number.isSafeInteger(cashReward) &&
+      cashReward > 0
+    ) {
+      cashRewards.add(cashReward);
+    }
+    if (typeof source.category !== 'string') continue;
     const label = source.category.trim().toLowerCase();
     if (institution === 'american express' && /^merchandise & supplies\s*-\s*internet purchase$/.test(label)) {
       evidence.issuerReportedOnlineRetail = true;
@@ -276,6 +298,7 @@ function historicalRewardEvidence(
   if (discoverCategories.size === 1) {
     evidence.issuerReportedDiscoverCategory = discoverCategories.values().next().value;
   }
+  if (cashRewards.size === 1) evidence.issuerReportedCashReward = cashRewards.values().next().value! / 100;
   return evidence;
 }
 

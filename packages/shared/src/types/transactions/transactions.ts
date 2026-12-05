@@ -92,6 +92,7 @@ export interface TransactionModel {
   mcc?: string | null;
   merchantName?: string | null;
   issuerReportedOnlineRetail?: true;
+  issuerReportedCashReward?: number;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
   id: RecordId;

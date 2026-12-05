@@ -51,6 +51,23 @@ describe('historical import request validation', () => {
     }
   });
 
+  it('accepts evidence in integer cents only for a Navy Federal purchase', () => {
+    const valid = row();
+    const purchase = {
+      ...valid,
+      source: { ...valid.source, institution: 'Navy Federal Credit Union', cashRewardCents: 26 },
+    };
+    expect(previewSchema.safeParse({ body: { rows: [purchase] } }).success).toBe(true);
+    for (const invalid of [
+      { ...purchase, isTransfer: true },
+      { ...purchase, signedAmountCents: 500 },
+      { ...purchase, source: { ...purchase.source, cashRewardCents: 0.26 } },
+      { ...purchase, source: { ...purchase.source, institution: 'Other bank' } },
+    ]) {
+      expect(previewSchema.safeParse({ body: { rows: [invalid] } }).success).toBe(false);
+    }
+  });
+
   it('checks source hashes, source row identity, account UUIDs, and posting evidence', () => {
     const valid = row();
     for (const input of [

@@ -192,17 +192,22 @@ export const executeHistoricalImport = withTransaction(
           const transaction = resolved.get(decision.transactionId!);
           if (!transaction) throw new Error('Historical reconciliation target was not resolved');
           const sources = historicalCandidate({ transaction }).sources!;
-          if (
-            !sources.some(
-              (source) =>
-                source.fileHash === row.source.fileHash &&
-                source.sheet === row.source.sheet &&
-                source.row === row.source.row &&
-                source.key === row.source.key,
-            )
-          ) {
+          const sourceIndex = sources.findIndex(
+            (source) =>
+              source.fileHash === row.source.fileHash &&
+              source.sheet === row.source.sheet &&
+              source.row === row.source.row &&
+              source.key === row.source.key,
+          );
+          const existingSource = sources[sourceIndex];
+          const addsCashReward =
+            existingSource && existingSource.cashRewardCents === undefined && row.source.cashRewardCents !== undefined;
+          if (!existingSource || addsCashReward) {
             // Preserve every bank field, original id, category, correction, and import batch.
-            const externalData = { ...transaction.externalData, historicalSources: [...sources, row.source] };
+            const historicalSources = existingSource
+              ? sources.with(sourceIndex, { ...existingSource, cashRewardCents: row.source.cashRewardCents })
+              : [...sources, row.source];
+            const externalData = { ...transaction.externalData, historicalSources };
             // Provenance alone has no balance effect. Avoid rerunning financial
             // hooks on a cached instance already updated by another source row.
             await updateTransactions({

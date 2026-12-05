@@ -26,6 +26,7 @@ const source = z.object({
   transactionDate: day,
   postedDate: day.optional(),
   balanceCents: z.number().int().safe().optional(),
+  cashRewardCents: z.number().int().safe().positive().optional(),
 });
 const row = z
   .object({
@@ -53,6 +54,14 @@ const row = z
     reviewReason: z.string().min(1).max(255).optional(),
   })
   .refine((value) => value.date === value.source.transactionDate && value.postedDate === value.source.postedDate)
+  .refine(
+    (value) =>
+      value.source.cashRewardCents === undefined ||
+      (value.signedAmountCents < 0 &&
+        !value.isTransfer &&
+        !value.isRefund &&
+        value.source.institution === 'Navy Federal Credit Union'),
+  )
   .refine((value) => !value.isRefund || (value.signedAmountCents > 0 && !value.isTransfer))
   .refine((value) => !(value.refundForTransactionId && value.refundForSourceKey))
   .refine((value) => value.isRefund || !(value.refundForTransactionId || value.refundForSourceKey));

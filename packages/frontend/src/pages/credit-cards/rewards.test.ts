@@ -21,6 +21,34 @@ describe('credit card rewards', () => {
     expect(isOwnedCreditCard({ account })).toBe(false);
   });
 
+  it('keeps issuer-reported Navy Federal cash rewards scoped to the card and period', () => {
+    const purchase = {
+      id: 'purchase',
+      accountId: 'navy',
+      time: new Date(2026, 10, 8, 12),
+      transactionType: TRANSACTION_TYPES.expense,
+      amount: 100,
+      refAmount: 100,
+      currencyCode: 'USD',
+      categoryId: 'other',
+      issuerReportedCashReward: 2.53,
+    } as TransactionModel;
+    const result = summarizeRewards({
+      cards: [{ id: 'navy', product: cardProducts.navyCash }],
+      transactions: [
+        purchase,
+        { ...purchase, id: 'outside', time: new Date(2026, 9, 31, 12) },
+        { ...purchase, id: 'foreign-account', accountId: 'other' },
+        { ...purchase, id: 'estimated', issuerReportedCashReward: undefined },
+      ],
+      categoryName: () => 'Other',
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(result).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1, posted: 0, earned: 4 });
+    expect(result.byCard.get('navy')).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1 });
+  });
+
   it('recognizes card products without guessing from an opaque account name', () => {
     expect(identifyProduct({ name: 'Visa Signature cashRewards Plus' })).toBe('navyCash');
     expect(identifyProduct({ name: 'Credit Card' })).toBeUndefined();

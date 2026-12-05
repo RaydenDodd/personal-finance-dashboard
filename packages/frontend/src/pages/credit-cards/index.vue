@@ -177,6 +177,17 @@ const stats = computed(() => [
     icon: ArrowDownLeftIcon,
     tone: 'bg-success/10 text-success-text',
   },
+  ...(dataReady.value && summary.value.issuerCashPurchases
+    ? [
+        {
+          label: 'Issuer-reported cash back',
+          detail: `${summary.value.issuerCashPurchases.toLocaleString()} purchases with issuer data`,
+          value: formatAmountByCurrencyCode(summary.value.issuerCashCents / 100, 'USD'),
+          icon: SparklesIcon,
+          tone: 'bg-success/10 text-success-text',
+        },
+      ]
+    : []),
   {
     label: 'Est. rewards',
     detail: 'From synced purchases',
@@ -418,6 +429,18 @@ function viewRewardPurchases({
                     <div>
                       <dt class="text-muted-foreground">Foreign fee</dt>
                       <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
+                    </div>
+                    <div v-if="dataReady && summary.byCard.get(card.id)?.issuerCashPurchases">
+                      <dt class="text-muted-foreground">Issuer-reported cash back</dt>
+                      <dd class="text-success-text font-medium">
+                        {{
+                          formatAmountByCurrencyCode((summary.byCard.get(card.id)?.issuerCashCents ?? 0) / 100, 'USD')
+                        }}
+                      </dd>
+                      <dd class="text-muted-foreground text-xs">
+                        {{ summary.byCard.get(card.id)?.issuerCashPurchases.toLocaleString() }} purchases with issuer
+                        data
+                      </dd>
                     </div>
                     <div>
                       <dt class="text-muted-foreground">Est. rewards earned</dt>

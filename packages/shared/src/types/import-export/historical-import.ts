@@ -13,6 +13,8 @@ export interface HistoricalTransactionSource {
   postedDate?: string;
   /** Evidence only. This must never be applied to Accounts or Balances. */
   balanceCents?: number;
+  /** Gross cash rewards earned on this purchase, as reported by the issuer. */
+  cashRewardCents?: number;
 }
 
 export interface HistoricalTransactionRow {

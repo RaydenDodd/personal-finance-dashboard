@@ -20,6 +20,8 @@ Reconciliation considers account, signed amount, transaction and posting dates, 
 
 Execution reuses the existing import-batch audit and canonical transaction creation service. Original source evidence is stored in `externalData.historicalSources`, beside existing `importDetails` and provider metadata. Matching an existing transaction adds evidence without replacing its identity, date, amount, category, payee, transfer link, original provider identifier, or user correction. Provenance writes use a scoped metadata update without balance hooks.
 
+Navy Federal cashRewards Plus exports may include positive `cashRewardCents` in purchase source evidence. Replaying an already linked source row can add the recorded reward to that source without duplicating the purchase or the provenance record. The transaction API exposes a cash reward when issuer amounts agree across sources.
+
 New rows keep the account's actual SimpleFIN type, so the existing account and balance hooks do not apply imported cash movements to live balances or historical balance snapshots. The workflow never creates accounts, changes inclusion settings, fabricates an opposite transfer leg, or invokes opening-balance reconciliation.
 
 Existing user, payee, and subscription categorization rules remain available through canonical creation. An imported category is a fallback suggestion. Reclassification of existing Other records is separately previewed and applied through existing supported rules, with manual corrections, locks, splits, investment records, and uncertain classifications protected.

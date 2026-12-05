@@ -22,6 +22,7 @@ import {
   type CardProduct,
   type PurchaseCategory,
   type RewardRule,
+  cardProducts,
   purchaseCategories,
 } from './card-catalog';
 import { type DiscoverCalendarOverrides, discoverMerchantCategory } from './discover-calendar';
@@ -238,6 +239,8 @@ interface CardTotals {
   earned: number;
   units: number;
   posted: number;
+  issuerCashCents: number;
+  issuerCashPurchases: number;
   categories: Map<PurchaseCategory, CategorySpending & { units: number }>;
 }
 
@@ -280,6 +283,8 @@ export function summarizeRewards({
   let modeledSpend = 0;
   let earned = 0;
   let posted = 0;
+  let issuerCashCents = 0;
+  let issuerCashPurchases = 0;
   let matched = 0;
   let purchases = 0;
   let opportunities = 0;
@@ -292,7 +297,14 @@ export function summarizeRewards({
     const date = format(transaction.time, 'yyyy-MM-dd');
     if (date > to) continue;
     const visible = date >= from;
-    const totals: CardTotals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0, categories: new Map() };
+    const totals: CardTotals = byCard.get(card.id) ?? {
+      earned: 0,
+      units: 0,
+      posted: 0,
+      issuerCashCents: 0,
+      issuerCashPurchases: 0,
+      categories: new Map(),
+    };
     byCard.set(card.id, totals);
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
       if (visible && REWARDS_CREDIT.test(transaction.note?.trim() ?? '')) {
@@ -303,6 +315,20 @@ export function summarizeRewards({
     }
     const category = categoryName(transaction.categoryId);
     if (NON_PURCHASE.test(category ?? '') || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
+    if (
+      visible &&
+      card.product === cardProducts.navyCash &&
+      transaction.transactionType === TRANSACTION_TYPES.expense &&
+      transaction.currencyCode === 'USD' &&
+      transaction.issuerReportedCashReward &&
+      transaction.issuerReportedCashReward > 0
+    ) {
+      const cents = Math.round(transaction.issuerReportedCashReward * 100);
+      totals.issuerCashCents += cents;
+      totals.issuerCashPurchases++;
+      issuerCashCents += cents;
+      issuerCashPurchases++;
+    }
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
     const merchantCategory = discoverMerchantCategory({
       merchantName: transaction.merchantName,
@@ -420,6 +446,8 @@ export function summarizeRewards({
     modeledSpend,
     earned,
     posted,
+    issuerCashCents,
+    issuerCashPurchases,
     matched,
     purchases,
     opportunities,
