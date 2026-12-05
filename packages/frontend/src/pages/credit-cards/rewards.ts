@@ -9,12 +9,14 @@ export interface CardPreferences {
   statementBalance?: string;
   minimumDue?: string;
   rewardBalance?: string;
+  pointRedemptionId?: string;
   activations?: Record<string, string>;
 }
 
 export interface RewardCard {
   id: string;
   product?: CardProduct;
+  pointRedemptionId?: string;
   activations?: Record<string, string>;
 }
 
@@ -28,6 +30,14 @@ export const isOwnedCreditCard = ({
 
 export const categoryLabel = ({ category }: { category: PurchaseCategory }) =>
   category === 'other' ? 'Other' : purchaseCategories[category].label;
+
+export const getPointRedemption = ({ card }: { card: RewardCard }) => {
+  const methods = card.product?.pointRedemptions;
+  return methods?.find(({ id }) => id === card.pointRedemptionId) ?? methods?.[0];
+};
+
+export const pointValueInDollars = ({ points, centsPerPoint }: { points: number; centsPerPoint: number }) =>
+  (points * centsPerPoint) / 100;
 
 export function classifyPurchase({ mcc, name }: { mcc?: string | null; name?: string }): PurchaseCategory {
   const categories = Object.entries(purchaseCategories) as [
@@ -78,7 +88,8 @@ export function estimatePurchase({
   const left = key && rule?.cap ? Math.max(0, rule.cap - (usage.get(key) ?? 0)) : amount;
   const bonusSpend = rule ? Math.min(amount, left) : 0;
   const units = amount * product.baseRate + bonusSpend * ((rule?.rate ?? product.baseRate) - product.baseRate);
-  return { earned: (units * (product.centsPerPoint ?? 1)) / 100, units, bonusSpend, key };
+  const centsPerPoint = getPointRedemption({ card })?.centsPerPoint ?? 1;
+  return { earned: pointValueInDollars({ points: units, centsPerPoint }), units, bonusSpend, key };
 }
 
 const REWARDS_CREDIT =
@@ -90,6 +101,13 @@ interface CategoryTotals {
   spend: number;
   modeledSpend: number;
   earned: number;
+}
+
+interface CardTotals {
+  earned: number;
+  units: number;
+  posted: number;
+  pointCategories?: Map<PurchaseCategory, { spend: number; units: number }>;
 }
 
 export function summarizeRewards({
@@ -108,7 +126,7 @@ export function summarizeRewards({
   const byAccount = new Map(cards.map((card) => [card.id, card]));
   const usage = new Map<string, number>();
   const rows = new Map<PurchaseCategory, CategoryTotals>();
-  const byCard = new Map<string, { earned: number; units: number; posted: number }>();
+  const byCard = new Map<string, CardTotals>();
   let spend = 0;
   let modeledSpend = 0;
   let earned = 0;
@@ -125,7 +143,7 @@ export function summarizeRewards({
     const date = format(transaction.time, 'yyyy-MM-dd');
     if (date > to) continue;
     const visible = date >= from;
-    const totals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0 };
+    const totals: CardTotals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0 };
     byCard.set(card.id, totals);
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
       if (visible && REWARDS_CREDIT.test(transaction.note?.trim() ?? '')) {
@@ -165,7 +183,16 @@ export function summarizeRewards({
         spend += base;
         earned += reward;
         totals.earned += reward;
-        if (isUsd) totals.units += estimated.units;
+        if (isUsd) {
+          totals.units += estimated.units;
+          if (card.product?.pointRedemptions) {
+            totals.pointCategories ??= new Map();
+            const pointCategory = totals.pointCategories.get(bucket) ?? { spend: 0, units: 0 };
+            pointCategory.spend += amount;
+            pointCategory.units += estimated.units;
+            totals.pointCategories.set(bucket, pointCategory);
+          }
+        }
         countsAsPurchase = true;
         matchesCategory ||= bucket !== 'other';
         if (isUsd) {

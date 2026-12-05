@@ -50,13 +50,20 @@ export interface RewardRule {
   domesticOnly?: boolean;
 }
 
+export interface PointRedemption {
+  id: string;
+  method: string;
+  centsPerPoint: number;
+}
+
 export interface CardProduct {
   name: string;
   match: RegExp;
   art?: string;
   unit: string;
   baseRate: number;
-  centsPerPoint?: number;
+  /** First method is the default for the dashboard and purchase comparison. */
+  pointRedemptions?: [PointRedemption, ...PointRedemption[]];
   foreignFee: number;
   source: string;
   benefits: string;
@@ -240,19 +247,23 @@ export const cardProducts = {
     art: 'altitude-go.png',
     unit: 'Points',
     baseRate: 1,
-    centsPerPoint: 1,
+    pointRedemptions: [
+      { id: 'statement-credit', method: 'Statement credit', centsPerPoint: 0.75 },
+      { id: 'bank-deposit', method: 'Eligible U.S. Bank deposit', centsPerPoint: 1 },
+    ],
     foreignFee: 3,
-    source: 'https://www.usbank.com/credit-cards/altitude-go-visa-signature-credit-card.html',
+    source: 'https://rewards.usbank.com/benefits/card/AltitudeGoBenefits/program-rules',
     benefits:
       'No annual fee. Earn a $15 statement credit after 11 consecutive months of eligible streaming purchases. Check your own agreement for the foreign fee.',
     redemptions: [
       {
-        method: 'Deposit to an eligible U.S. Bank account',
-        value: '1¢ per point per the issuer notice. Used for estimates here.',
+        method: 'Bank deposit eligibility',
+        value: 'Redeem into an eligible U.S. Bank checking or savings account for the 1¢ rate.',
       },
       {
-        method: 'Statement credit, travel, gift cards, Real-Time Rewards or merchandise',
-        value: 'Value and redemption minimum vary. Check the issuer’s quote.',
+        method: 'Travel, gift cards, merchandise, Real-Time Rewards and prepaid rewards cards',
+        value:
+          'Check the Rewards Center for the rate and minimum for each option. A quote at 0.75¢ per point has the same value as the statement-credit estimate above.',
       },
     ],
     rules: [

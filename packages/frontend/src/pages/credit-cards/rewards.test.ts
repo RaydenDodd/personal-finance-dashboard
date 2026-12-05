@@ -2,7 +2,13 @@ import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type TransactionModel } from '@b
 import { describe, expect, it } from 'vitest';
 
 import { cardProducts, identifyProduct } from './card-catalog';
-import { classifyPurchase, estimatePurchase, isOwnedCreditCard, summarizeRewards } from './rewards';
+import {
+  classifyPurchase,
+  estimatePurchase,
+  isOwnedCreditCard,
+  pointValueInDollars,
+  summarizeRewards,
+} from './rewards';
 
 describe('credit card rewards', () => {
   it('scopes wallets to active-user ownership even when another user shares a credit card', () => {
@@ -50,8 +56,46 @@ describe('credit card rewards', () => {
     const input = { card, amount: 100, foreign: false, category: 'dining' as const, usage: new Map<string, number>() };
     const march = estimatePurchase({ ...input, date: '2026-03-30' });
     input.usage.set(march.key!, 1950);
-    expect(estimatePurchase({ ...input, date: '2026-03-31' })).toMatchObject({ units: 250, earned: 2.5 });
-    expect(estimatePurchase({ ...input, date: '2026-04-01' })).toMatchObject({ units: 400, earned: 4 });
+    expect(estimatePurchase({ ...input, date: '2026-03-31' })).toMatchObject({ units: 250, earned: 1.875 });
+    expect(estimatePurchase({ ...input, date: '2026-04-01' })).toMatchObject({ units: 400, earned: 3 });
+    expect(
+      estimatePurchase({
+        ...input,
+        card: { ...card, pointRedemptionId: 'bank-deposit' },
+        date: '2026-04-01',
+      }),
+    ).toMatchObject({ units: 400, earned: 4 });
+  });
+
+  it('values the same point total separately for statement credit and bank deposit', () => {
+    const [credit, deposit] = cardProducts.altitudeGo.pointRedemptions;
+    expect(pointValueInDollars({ points: 11736, centsPerPoint: credit.centsPerPoint })).toBe(88.02);
+    expect(pointValueInDollars({ points: 11736, centsPerPoint: deposit.centsPerPoint })).toBe(117.36);
+  });
+
+  it('shows point categories for the report range while earlier purchases consume cap capacity', () => {
+    const purchase = ({ amount, date }: { amount: number; date: number }) =>
+      ({
+        accountId: 'go',
+        mcc: '5812',
+        amount,
+        refAmount: amount,
+        currencyCode: 'USD',
+        time: new Date(2026, date, 15, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+      }) as TransactionModel;
+    const result = summarizeRewards({
+      transactions: [purchase({ amount: 1950, date: 9 }), purchase({ amount: 100, date: 10 })],
+      cards: [{ id: 'go', product: cardProducts.altitudeGo }],
+      categoryName: () => undefined,
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(result.byCard.get('go')).toMatchObject({
+      units: 250,
+      earned: 1.875,
+      pointCategories: new Map([['dining', { spend: 100, units: 250 }]]),
+    });
   });
 
   it('uses earlier spend for caps and excludes pending rows, fees and refunds from visible spend', () => {

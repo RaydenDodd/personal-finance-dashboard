@@ -50,7 +50,15 @@ import {
   identifyProduct,
   purchaseCategories,
 } from './card-catalog';
-import { type CardPreferences, categoryLabel, estimatePurchase, isOwnedCreditCard, summarizeRewards } from './rewards';
+import {
+  type CardPreferences,
+  categoryLabel,
+  estimatePurchase,
+  getPointRedemption,
+  isOwnedCreditCard,
+  pointValueInDollars,
+  summarizeRewards,
+} from './rewards';
 
 const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 py-1.5 text-sm';
 const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
@@ -73,6 +81,9 @@ const reportStart = computed(() =>
   period.value === 'month' ? startOfMonth(today) : period.value === 'lastYear' ? lastYear : thisYear,
 );
 const reportEnd = computed(() => (period.value === 'lastYear' ? endOfYear(lastYear) : today));
+const reportRange = computed(
+  () => `${format(reportStart.value, 'MMM d, yyyy')} – ${format(reportEnd.value, 'MMM d, yyyy')}`,
+);
 const fetchStart = computed(() => (period.value === 'lastYear' ? lastYear : thisYear));
 
 const cards = computed(() =>
@@ -96,6 +107,8 @@ const cards = computed(() =>
         id: account.id,
         account,
         product,
+        rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
+        pointRedemptionId: pref?.pointRedemptionId,
         activations: pref?.activations,
         pref,
         simpleFin,
@@ -189,7 +202,8 @@ const knownLimitDebt = computed(() =>
 const unknownLimits = computed(() => cards.value.filter(({ account }) => account.creditLimit <= 0).length);
 const dataReady = computed(() => !isPending.value && !isError.value && categoriesFetched.value);
 const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
-const earnRate = (product: CardProduct, rate: number) => (product.centsPerPoint ? `${rate}× points` : `${rate}% back`);
+const earnRate = (product: CardProduct, rate: number) =>
+  product.pointRedemptions ? `${rate}× points` : `${rate}% back`;
 const stats = computed(() => [
   {
     label: 'Current debt',
@@ -464,25 +478,109 @@ function updateActivation(id: string, quarter: string, event: Event) {
                       <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
                     </div>
                     <div>
-                      <dt class="text-muted-foreground">Est. rewards in period</dt>
+                      <dt class="text-muted-foreground">Est. rewards earned</dt>
                       <dd class="font-medium">
                         {{
-                          dataReady &&
-                          card.product &&
-                          card.account.currencyCode === 'USD' &&
-                          !card.account.excludeFromStats
+                          dataReady && card.rewardsModeled
                             ? formatBaseCurrency(summary.byCard.get(card.id)?.earned ?? 0)
                             : '—'
                         }}
                       </dd>
-                      <dd
-                        v-if="dataReady && card.product?.centsPerPoint && summary.byCard.has(card.id)"
-                        class="text-muted-foreground text-xs"
-                      >
-                        {{ Math.round(summary.byCard.get(card.id)?.units ?? 0).toLocaleString() }} points
+                      <dd class="text-muted-foreground text-xs">
+                        {{ reportRange }}
+                      </dd>
+                      <dd v-if="card.product?.pointRedemptions" class="text-muted-foreground text-xs">
+                        {{ getPointRedemption({ card })?.method }} value
                       </dd>
                     </div>
                   </dl>
+
+                  <section v-if="card.product?.pointRedemptions" class="border-border space-y-3 border-t pt-4">
+                    <div>
+                      <h3 class="flex items-center gap-2 font-semibold">
+                        <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
+                        Points earned
+                      </h3>
+                      <p v-if="dataReady && card.rewardsModeled" class="mt-1 text-lg font-semibold tabular-nums">
+                        {{
+                          (summary.byCard.get(card.id)?.units ?? 0).toLocaleString(undefined, {
+                            maximumFractionDigits: 2,
+                          })
+                        }}
+                        <span class="text-muted-foreground text-sm font-normal">estimated points</span>
+                      </p>
+                    </div>
+                    <dl class="grid grid-cols-2 gap-2 text-xs">
+                      <div
+                        v-for="method in card.product.pointRedemptions"
+                        :key="method.id"
+                        class="bg-muted/50 rounded-lg p-2.5"
+                      >
+                        <dt class="font-medium">{{ method.method }}</dt>
+                        <dd class="text-success-text mt-0.5 text-base font-semibold tabular-nums">
+                          {{
+                            dataReady && card.rewardsModeled
+                              ? formatAmountByCurrencyCode(
+                                  pointValueInDollars({
+                                    points: summary.byCard.get(card.id)?.units ?? 0,
+                                    centsPerPoint: method.centsPerPoint,
+                                  }),
+                                  'USD',
+                                )
+                              : '—'
+                          }}
+                        </dd>
+                        <dd class="text-muted-foreground">{{ method.centsPerPoint }}¢ per point</dd>
+                      </div>
+                    </dl>
+                    <label class="flex flex-wrap items-center gap-2 text-xs">
+                      Value used in dashboard and purchase comparison
+                      <select
+                        :class="controlClass"
+                        :value="getPointRedemption({ card })?.id"
+                        @change="
+                          updatePreferences(card.id, { pointRedemptionId: ($event.target as HTMLSelectElement).value })
+                        "
+                      >
+                        <option v-for="method in card.product.pointRedemptions" :key="method.id" :value="method.id">
+                          {{ method.method }}
+                        </option>
+                      </select>
+                    </label>
+                    <details class="text-muted-foreground text-xs">
+                      <summary class="w-fit cursor-pointer">How these points are estimated</summary>
+                      <p class="my-2">
+                        Booked purchases in the date range are reduced by linked refunds, then multiplied by category
+                        earn rates. Earlier purchases count toward caps. The dollar estimate multiplies those points by
+                        the redemption rate. Check your issuer for your current rewards balance.
+                      </p>
+                      <table
+                        v-if="summary.byCard.get(card.id)?.pointCategories?.size"
+                        class="divide-border w-full divide-y text-xs"
+                      >
+                        <thead>
+                          <tr>
+                            <th scope="col" class="text-left">Category</th>
+                            <th scope="col" class="text-right">Net spend</th>
+                            <th scope="col" class="text-right">Est. points</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-border divide-y">
+                          <tr v-for="[bucket, amounts] in summary.byCard.get(card.id)?.pointCategories" :key="bucket">
+                            <th scope="row" class="py-1.5 text-left font-medium">
+                              {{ categoryLabel({ category: bucket }) }}
+                            </th>
+                            <td class="text-right tabular-nums">
+                              {{ formatAmountByCurrencyCode(amounts.spend, 'USD') }}
+                            </td>
+                            <td class="text-right tabular-nums">
+                              {{ amounts.units.toLocaleString(undefined, { maximumFractionDigits: 2 }) }}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </details>
+                  </section>
 
                   <div class="border-border space-y-3 border-t pt-4">
                     <h3 class="flex items-center gap-2 font-semibold">
@@ -517,7 +615,7 @@ function updateActivation(id: string, quarter: string, event: Event) {
                         :label="`${card.product?.unit ?? 'Rewards'} balance`"
                         type="number"
                         only-positive
-                        :step="card.product?.centsPerPoint ? 1 : 0.01"
+                        :step="card.product?.pointRedemptions ? 1 : 0.01"
                         :model-value="card.pref?.rewardBalance ?? ''"
                         @update:model-value="updatePreferences(card.id, { rewardBalance: String($event ?? '') })"
                       />
@@ -601,6 +699,7 @@ function updateActivation(id: string, quarter: string, event: Event) {
                   <BarChart3Icon class="text-primary-text size-4" aria-hidden="true" />
                   Spend by category
                 </CardTitle>
+                <p class="text-muted-foreground text-xs">{{ reportRange }}</p>
               </CardHeader>
               <CardContent class="px-4 pb-4">
                 <p v-if="isError" class="text-destructive-text text-sm">
@@ -669,7 +768,8 @@ function updateActivation(id: string, quarter: string, event: Event) {
                     {{ formatBaseCurrency(summary.modeledSpend) }} of spend has modeled rates based on issuer rules,
                     merchant codes and categories. Coverage counts mapped purchases. Bonus capture counts purchases that
                     earned a modeled bonus out of those with a bonus opportunity. Posted rewards count identifiable
-                    statement credits. SimpleFIN history may cover part of the period.
+                    statement credits. Points use each card’s selected redemption method. SimpleFIN history may cover
+                    part of the period.
                   </p>
                 </details>
               </CardContent>
