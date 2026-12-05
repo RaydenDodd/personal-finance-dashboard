@@ -196,7 +196,7 @@ export const cardProducts = {
       amexRule(
         'U.S. online retail',
         'onlineRetail',
-        'Qualifying goods bought online from U.S. retailers. The estimate uses Amex import labels and transactions categorized as online retail. Restaurants, travel and services are excluded.',
+        'Qualifying goods bought online from U.S. retailers. The estimate uses Amex import labels, online retail categories and purchases tagged Amex online retail. Restaurants, travel and services are excluded.',
       ),
     ],
   },

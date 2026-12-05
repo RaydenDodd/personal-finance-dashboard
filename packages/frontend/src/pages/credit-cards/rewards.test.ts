@@ -80,6 +80,58 @@ describe('credit card rewards', () => {
     expect(classifyPurchase({ name: 'Shopping' })).toBe('other');
   });
 
+  it('counts a tagged Blue Cash Everyday purchase toward online retail while retaining the original ledger category', () => {
+    const blue = { id: 'blue', product: cardProducts.blueCash };
+    const other = { id: 'other', product: cardProducts.navyCash };
+    const purchase = {
+      id: 'purchase',
+      accountId: blue.id,
+      time: new Date(2026, 5, 24, 12),
+      currencyCode: 'USD',
+      amount: 2020,
+      refAmount: 2020,
+      categoryId: 'sport',
+      transactionType: TRANSACTION_TYPES.expense,
+      tags: [
+        {
+          id: 'online-retail' as RecordId,
+          userId: 1,
+          name: 'Amex online retail',
+          color: '#7c6aca',
+          icon: null,
+          description: null,
+          createdAt: new Date(2026, 11, 5),
+        },
+      ],
+    } as TransactionModel;
+    const report = {
+      cards: [blue, other],
+      categoryName: () => 'Active sport, fitness',
+      from: '2026-01-01',
+      to: '2026-12-05',
+    };
+    const tagged = summarizeRewards({
+      ...report,
+      transactions: [purchase, { ...purchase, id: 'other-purchase' as RecordId, accountId: other.id as RecordId }],
+    });
+    const before = summarizeRewards({ ...report, transactions: [{ ...purchase, tags: [] }] });
+    expect(tagged.rows.get('onlineRetail')).toMatchObject({ spend: 2020, earned: 60.6 });
+    expect(tagged.byCard.get(other.id)?.categories.has('onlineRetail')).toBe(false);
+    expect(before.rows.has('onlineRetail')).toBe(false);
+    expect(purchase.categoryId).toBe('sport');
+    const rule = blue.product.rules.find(({ categories }) => categories.includes('onlineRetail'))!;
+    expect(
+      getRewardCapProgress({
+        card: blue,
+        rule,
+        from: new Date(2026, 0),
+        to: new Date(2026, 11, 5),
+        usage: tagged.usage,
+        capSpending: tagged.capSpending,
+      }),
+    ).toMatchObject([{ used: 2020, remaining: 3980 }]);
+  });
+
   it('uses precise Discover export labels when the processor did not provide a merchant code', () => {
     expect(classifyPurchase({ name: 'Bars, alcohol', issuerReportedDiscoverCategory: 'dining' })).toBe('dining');
     expect(classifyPurchase({ name: 'Restaurant, fast-food', issuerReportedDiscoverCategory: 'gas' })).toBe('gas');

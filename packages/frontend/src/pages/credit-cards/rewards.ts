@@ -27,6 +27,8 @@ import {
 } from './card-catalog';
 import { type DiscoverCalendarOverrides, discoverMerchantCategory } from './discover-calendar';
 
+const AMEX_ONLINE_RETAIL_TAG = 'amex online retail';
+
 export interface CardPreferences {
   product?: string;
   pointRedemptionId?: string;
@@ -334,6 +336,9 @@ export function summarizeRewards({
       merchantName: transaction.merchantName,
       note: transaction.note,
     });
+    const confirmedOnlineRetail =
+      card.product === cardProducts.blueCash &&
+      transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
     const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
     const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
     let countsAsPurchase = false;
@@ -347,12 +352,14 @@ export function summarizeRewards({
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!amount || !gross) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
-      const classified = classifyPurchase({
-        mcc: transaction.mcc,
-        name,
-        issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
-        issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
-      });
+      const classified = confirmedOnlineRetail
+        ? 'onlineRetail'
+        : classifyPurchase({
+            mcc: transaction.mcc,
+            name,
+            issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
+            issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
+          });
       const bucket =
         isDiscover &&
         merchantCategory &&
