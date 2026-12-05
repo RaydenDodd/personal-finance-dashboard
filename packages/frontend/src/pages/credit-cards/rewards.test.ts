@@ -6,6 +6,7 @@ import {
   classifyPurchase,
   estimatePurchase,
   getRewardCapProgress,
+  getRewardCategorySpending,
   isOwnedCreditCard,
   pointValueInDollars,
   summarizeRewards,
@@ -175,7 +176,59 @@ describe('credit card rewards', () => {
       units: 250,
       earned: 1.875,
     });
-    expect(result.byCard.get('go')?.pointCategories?.get('dining')).toMatchObject({ spend: 100, units: 250 });
+    expect(result.byCard.get('go')?.categories.get('dining')).toMatchObject({ spend: 100, units: 250 });
+  });
+
+  it('totals uncapped categories for the selected card and dates, including splits and linked refunds', () => {
+    const categoryNames: Record<string, string> = { gas: 'Fuel', charging: 'EV charging' };
+    const purchase = (id: string, fields: Partial<TransactionModel> = {}) =>
+      ({
+        id,
+        accountId: 'go',
+        categoryId: 'gas',
+        amount: 40,
+        refAmount: 36,
+        currencyCode: 'USD',
+        time: new Date(2026, 10, 15, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        ...fields,
+      }) as TransactionModel;
+    const result = summarizeRewards({
+      transactions: [
+        purchase('before', { time: new Date(2026, 9, 31, 12) }),
+        purchase('other-card', { accountId: 'attune' as TransactionModel['accountId'] }),
+        purchase('pending', { isPending: true }),
+        purchase('gas', { refundedAmount: 10 }),
+        purchase('split', {
+          splits: [
+            { categoryId: 'gas', amount: 10, refAmount: 9 },
+            { categoryId: 'charging', amount: 30, refAmount: 27 },
+          ] as TransactionModel['splits'],
+        }),
+      ],
+      cards: [
+        { id: 'go', product: cardProducts.altitudeGo },
+        { id: 'attune', product: cardProducts.attune },
+      ],
+      categoryName: (id) => categoryNames[id],
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+
+    expect(
+      getRewardCategorySpending({
+        totals: result.byCard.get('go'),
+        categories: ['gas', 'charging'],
+      }),
+    ).toEqual({ spend: 70, transactionIds: new Set(['gas', 'split']) });
+    expect(getRewardCategorySpending({ totals: result.byCard.get('attune'), categories: ['gas'] })).toEqual({
+      spend: 40,
+      transactionIds: new Set(['other-card']),
+    });
+    expect(getRewardCategorySpending({ categories: ['streaming'] })).toEqual({
+      spend: 0,
+      transactionIds: new Set(),
+    });
   });
 
   it('tracks quarterly dining without merchant codes, after refunds, and shows the amount over the cap', () => {

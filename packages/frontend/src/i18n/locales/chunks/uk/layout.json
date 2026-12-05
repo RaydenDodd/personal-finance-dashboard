@@ -6,6 +6,11 @@
     "markReached": "Позначити ліміт як вичерпаний",
     "clearConfirmation": "Скасувати підтвердження"
   },
+  "creditCardSpending": {
+    "amountSpent": "Витрачено {amount}",
+    "viewTransactions": "Переглянути операції",
+    "viewCategoryTransactions": "Переглянути операції в категорії «{category}»"
+  },
   "navigation": {
     "dashboard": "Головна",
     "accounts": "Рахунки",

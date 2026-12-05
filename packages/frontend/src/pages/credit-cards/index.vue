@@ -25,6 +25,7 @@ import {
   ArrowDownRightIcon,
   ArrowUpRightIcon,
   BarChart3Icon,
+  ChevronRightIcon,
   CreditCardIcon,
   ExternalLinkIcon,
   GlobeIcon,
@@ -58,6 +59,7 @@ import {
   estimatePurchase,
   getPointRedemption,
   getRewardCapProgress,
+  getRewardCategorySpending,
   isOwnedCreditCard,
   pointValueInDollars,
   summarizeRewards,
@@ -236,8 +238,13 @@ const dataReady = computed(() => !isPending.value && !isError.value && categorie
 const expandedRewardRules = computed(() => {
   const card = cards.value.find(({ id }) => id === expanded.value);
   if (!card?.product) return [];
+  const totals = summary.value.byCard.get(card.id);
   return card.product.rules.map((rule) => ({
     rule,
+    spending:
+      !rule.cap && dataReady.value && !card.account.excludeFromStats
+        ? getRewardCategorySpending({ totals, categories: rule.categories })
+        : undefined,
     isOnlineRetailCap:
       rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
     caps:
@@ -642,7 +649,7 @@ function viewRewardPurchases({
                         Your issuer shows your actual points balance.
                       </p>
                       <table
-                        v-if="summary.byCard.get(card.id)?.pointCategories?.size"
+                        v-if="card.rewardsModeled && summary.byCard.get(card.id)?.categories.size"
                         class="divide-border w-full divide-y text-xs"
                       >
                         <thead>
@@ -653,7 +660,7 @@ function viewRewardPurchases({
                           </tr>
                         </thead>
                         <tbody class="divide-border divide-y">
-                          <tr v-for="[bucket, amounts] in summary.byCard.get(card.id)?.pointCategories" :key="bucket">
+                          <tr v-for="[bucket, amounts] in summary.byCard.get(card.id)?.categories" :key="bucket">
                             <th scope="row" class="py-1.5 text-left font-medium">
                               <button
                                 type="button"
@@ -692,17 +699,50 @@ function viewRewardPurchases({
                         {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
                       </p>
                       <details
-                        v-for="{ rule, caps, isOnlineRetailCap } in expandedRewardRules"
+                        v-for="{ rule, spending, caps, isOnlineRetailCap } in expandedRewardRules"
                         :key="rule.label"
-                        class="border-border rounded-md border px-3 py-2 text-sm"
+                        class="group/reward border-border rounded-md border px-3 py-2 text-sm"
                       >
-                        <summary class="cursor-pointer font-medium">
-                          {{ rule.label }}
-                          <span class="text-warning-text ml-1.5 text-xs tabular-nums">{{
-                            earnRate(card.product, rule.rate)
-                          }}</span>
+                        <summary class="cursor-pointer list-none font-medium [&::-webkit-details-marker]:hidden">
+                          <span class="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-1.5">
+                            <ChevronRightIcon
+                              class="mt-1 size-3.5 self-start group-open/reward:rotate-90"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {{ rule.label }}
+                              <span class="text-warning-text ml-1 text-xs whitespace-nowrap tabular-nums">{{
+                                earnRate(card.product, rule.rate)
+                              }}</span>
+                            </span>
+                            <span v-if="spending" class="text-muted-foreground whitespace-nowrap tabular-nums">
+                              {{
+                                $t('creditCardSpending.amountSpent', {
+                                  amount: formatAmountByCurrencyCode(spending.spend, card.account.currencyCode),
+                                })
+                              }}
+                            </span>
+                          </span>
                         </summary>
                         <p class="text-muted-foreground mt-2">{{ rule.detail }}</p>
+                        <Button
+                          v-if="spending?.transactionIds.size"
+                          variant="link"
+                          size="xs"
+                          type="button"
+                          class="text-primary-text px-0"
+                          :aria-label="$t('creditCardSpending.viewCategoryTransactions', { category: rule.label })"
+                          @click="
+                            viewRewardPurchases({
+                              label: rule.label,
+                              transactionIds: spending.transactionIds,
+                              accounts: [card.id],
+                            })
+                          "
+                        >
+                          {{ $t('creditCardSpending.viewTransactions') }}
+                          <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
+                        </Button>
                         <p v-if="rule.cap" class="mt-1">
                           Bonus cap {{ formatAmountByCurrencyCode(rule.cap, 'USD') }} in eligible spend
                           {{ rule.quarter || rule.quarterlyCap ? 'per quarter' : 'per calendar year' }}.

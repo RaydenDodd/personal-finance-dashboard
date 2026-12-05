@@ -207,18 +207,38 @@ const REWARDS_CREDIT =
 const NON_PURCHASE =
   /^(?:interest(?: charge| charged)?|fees?|annual (?:membership )?fee|late (?:payment )?fee|balance transfer|cash advance|credit card (?:payment|interest|fees?))$/i;
 
-interface CategoryTotals {
+interface CategorySpending {
   spend: number;
+  transactionIds: Set<RecordId>;
+}
+
+interface CategoryTotals extends CategorySpending {
   modeledSpend: number;
   earned: number;
-  transactionIds: Set<RecordId>;
 }
 
 interface CardTotals {
   earned: number;
   units: number;
   posted: number;
-  pointCategories?: Map<PurchaseCategory, { spend: number; units: number; transactionIds: Set<RecordId> }>;
+  categories: Map<PurchaseCategory, CategorySpending & { units: number }>;
+}
+
+export function getRewardCategorySpending({
+  totals,
+  categories,
+}: {
+  totals?: CardTotals;
+  categories: readonly PurchaseCategory[];
+}): CategorySpending {
+  const spending = { spend: 0, transactionIds: new Set<RecordId>() };
+  for (const category of categories) {
+    const bucket = totals?.categories.get(category);
+    if (!bucket) continue;
+    spending.spend += bucket.spend;
+    for (const id of bucket.transactionIds) spending.transactionIds.add(id);
+  }
+  return spending;
 }
 
 export function summarizeRewards({
@@ -255,7 +275,7 @@ export function summarizeRewards({
     const date = format(transaction.time, 'yyyy-MM-dd');
     if (date > to) continue;
     const visible = date >= from;
-    const totals: CardTotals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0 };
+    const totals: CardTotals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0, categories: new Map() };
     byCard.set(card.id, totals);
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
       if (visible && REWARDS_CREDIT.test(transaction.note?.trim() ?? '')) {
@@ -300,21 +320,17 @@ export function summarizeRewards({
         spend += base;
         earned += reward;
         totals.earned += reward;
-        if (isUsd) {
-          totals.units += estimated.units;
-          if (card.product?.pointRedemptions) {
-            totals.pointCategories ??= new Map();
-            const pointCategory = totals.pointCategories.get(bucket) ?? {
-              spend: 0,
-              units: 0,
-              transactionIds: new Set<RecordId>(),
-            };
-            pointCategory.spend += amount;
-            pointCategory.units += estimated.units;
-            pointCategory.transactionIds.add(transaction.id);
-            totals.pointCategories.set(bucket, pointCategory);
-          }
-        }
+        const units = isUsd ? estimated.units : 0;
+        totals.units += units;
+        const cardCategory = totals.categories.get(bucket) ?? {
+          spend: 0,
+          units: 0,
+          transactionIds: new Set<RecordId>(),
+        };
+        cardCategory.spend += amount;
+        cardCategory.units += units;
+        cardCategory.transactionIds.add(transaction.id);
+        totals.categories.set(bucket, cardCategory);
         countsAsPurchase = true;
         matchesCategory ||= bucket !== 'other';
         if (isUsd) {

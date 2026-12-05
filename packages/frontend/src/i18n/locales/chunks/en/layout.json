@@ -6,6 +6,11 @@
     "markReached": "Mark cap reached",
     "clearConfirmation": "Clear confirmation"
   },
+  "creditCardSpending": {
+    "amountSpent": "{amount} spent",
+    "viewTransactions": "View transactions",
+    "viewCategoryTransactions": "View {category} transactions"
+  },
   "navigation": {
     "dashboard": "Dashboard",
     "personalNetWorth": "Personal net worth",
