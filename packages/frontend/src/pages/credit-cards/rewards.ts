@@ -1,0 +1,178 @@
+import { TRANSACTION_TYPES, type TransactionModel } from '@bt/shared/types';
+import { format } from 'date-fns';
+
+import { type CardProduct, type PurchaseCategory, type RewardRule, purchaseCategories } from './card-catalog';
+
+export interface CardPreferences {
+  product?: string;
+  dueDate?: string;
+  statementBalance?: string;
+  minimumDue?: string;
+  rewardBalance?: string;
+  activations?: Record<string, string>;
+}
+
+export interface RewardCard {
+  id: string;
+  product?: CardProduct;
+  activations?: Record<string, string>;
+}
+
+export const categoryLabel = ({ category }: { category: PurchaseCategory }) =>
+  category === 'other' ? 'Other' : purchaseCategories[category].label;
+
+export function classifyPurchase({ mcc, name }: { mcc?: string | null; name?: string }): PurchaseCategory {
+  const categories = Object.entries(purchaseCategories) as [
+    Exclude<PurchaseCategory, 'other'>,
+    (typeof purchaseCategories)[Exclude<PurchaseCategory, 'other'>],
+  ][];
+  const explicitOnlineRetail = purchaseCategories.onlineRetail.names.test(name ?? '');
+  if (explicitOnlineRetail) return 'onlineRetail';
+  const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
+  if (match) return match[0];
+  return categories.find(([, item]) => item.names.test(name?.trim() ?? ''))?.[0] ?? 'other';
+}
+
+export function estimatePurchase({
+  card,
+  category,
+  amount,
+  date,
+  foreign,
+  usage,
+}: {
+  card: RewardCard;
+  category: PurchaseCategory;
+  amount: number;
+  date: string;
+  foreign: boolean;
+  usage: Map<string, number>;
+}) {
+  const { product } = card;
+  if (!product) return { earned: 0, units: 0, bonusSpend: 0, key: undefined };
+  const rule = product.rules.find((rule: RewardRule) => {
+    if ((foreign && rule.domesticOnly) || category === 'other' || !rule.categories.includes(category)) return false;
+    if (!rule.quarter) return true;
+    const activation = card.activations?.[rule.quarter];
+    const month = Number(rule.quarter.slice(5));
+    return Boolean(
+      activation &&
+      date >= activation &&
+      date >= rule.quarter &&
+      date.slice(0, 4) === rule.quarter.slice(0, 4) &&
+      Number(date.slice(5, 7)) < month + 3,
+    );
+  });
+  const quarter = Math.ceil(Number(date.slice(5, 7)) / 3);
+  const window = rule?.quarter ?? (rule?.quarterlyCap ? `${date.slice(0, 4)}-Q${quarter}` : date.slice(0, 4));
+  const key = rule?.cap ? `${card.id}:${window}:${rule.label}` : undefined;
+  const left = key && rule?.cap ? Math.max(0, rule.cap - (usage.get(key) ?? 0)) : amount;
+  const bonusSpend = rule ? Math.min(amount, left) : 0;
+  const units = amount * product.baseRate + bonusSpend * ((rule?.rate ?? product.baseRate) - product.baseRate);
+  return { earned: (units * (product.centsPerPoint ?? 1)) / 100, units, bonusSpend, key };
+}
+
+const REWARDS_CREDIT =
+  /\b(?:cash\s?back(?: bonus)? (?:redemption|reward(?:s)? credit|statement credit)|rewards? (?:redemption|statement credit)|redeem(?:ed)? (?:cash|rewards?))\b/i;
+const NON_PURCHASE =
+  /^(?:interest(?: charge| charged)?|fees?|annual (?:membership )?fee|late (?:payment )?fee|balance transfer|cash advance|credit card (?:payment|interest|fees?))$/i;
+
+interface CategoryTotals {
+  spend: number;
+  modeledSpend: number;
+  earned: number;
+}
+
+export function summarizeRewards({
+  transactions,
+  cards,
+  categoryName,
+  from,
+  to,
+}: {
+  transactions: TransactionModel[];
+  cards: RewardCard[];
+  categoryName: (id: string) => string | undefined;
+  from: string;
+  to: string;
+}) {
+  const byAccount = new Map(cards.map((card) => [card.id, card]));
+  const usage = new Map<string, number>();
+  const rows = new Map<PurchaseCategory, CategoryTotals>();
+  const byCard = new Map<string, { earned: number; units: number; posted: number }>();
+  let spend = 0;
+  let modeledSpend = 0;
+  let earned = 0;
+  let posted = 0;
+  let matched = 0;
+  let purchases = 0;
+  let opportunities = 0;
+  let captured = 0;
+
+  const ordered = [...transactions].sort((a, b) => +new Date(a.time) - +new Date(b.time));
+  for (const transaction of ordered) {
+    const card = byAccount.get(transaction.accountId);
+    if (!card || transaction.isPending || transaction.isPlanned || transaction.excludeFromStats) continue;
+    const date = format(transaction.time, 'yyyy-MM-dd');
+    if (date > to) continue;
+    const visible = date >= from;
+    const totals = byCard.get(card.id) ?? { earned: 0, units: 0, posted: 0 };
+    byCard.set(card.id, totals);
+    if (transaction.transactionType === TRANSACTION_TYPES.income) {
+      if (visible && REWARDS_CREDIT.test(transaction.note ?? '')) {
+        totals.posted += Math.abs(transaction.refAmount);
+        posted += Math.abs(transaction.refAmount);
+      }
+      continue;
+    }
+    const category = categoryName(transaction.categoryId);
+    if (NON_PURCHASE.test(category ?? '') || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
+    const parts = transaction.splits?.length ? transaction.splits : [transaction];
+    let countsAsPurchase = false;
+    let matchesCategory = false;
+    let hasOpportunity = false;
+    let usedOpportunity = false;
+    for (const part of parts) {
+      const name = categoryName(part.categoryId);
+      if (NON_PURCHASE.test(name ?? '')) continue;
+      const gross = Math.abs(part.amount);
+      const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
+      if (!amount || !gross) continue;
+      const base = (Math.abs(part.refAmount) * amount) / gross;
+      const bucket = classifyPurchase({ mcc: transaction.mcc, name });
+      const foreign = Boolean(transaction.originalCurrencyCode && transaction.originalCurrencyCode !== 'USD');
+      const isUsd = transaction.currencyCode === 'USD';
+      const estimated = estimatePurchase({ card, category: bucket, amount, date, foreign, usage });
+      const reward = isUsd ? (estimated.earned * base) / amount : 0;
+      if (visible) {
+        const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0 };
+        row.spend += base;
+        row.earned += reward;
+        if (card.product && isUsd) {
+          row.modeledSpend += base;
+          modeledSpend += base;
+        }
+        rows.set(bucket, row);
+        spend += base;
+        earned += reward;
+        totals.earned += reward;
+        if (isUsd) totals.units += estimated.units;
+        countsAsPurchase = true;
+        matchesCategory ||= bucket !== 'other';
+        if (isUsd) {
+          hasOpportunity ||= cards.some(
+            (candidate) =>
+              estimatePurchase({ card: candidate, category: bucket, amount, date, foreign, usage }).bonusSpend > 0,
+          );
+          usedOpportunity ||= estimated.bonusSpend > 0;
+        }
+      }
+      if (isUsd && estimated.key) usage.set(estimated.key, (usage.get(estimated.key) ?? 0) + estimated.bonusSpend);
+    }
+    purchases += Number(countsAsPurchase);
+    matched += Number(matchesCategory);
+    opportunities += Number(hasOpportunity);
+    captured += Number(usedOpportunity);
+  }
+  return { rows, byCard, spend, modeledSpend, earned, posted, matched, purchases, opportunities, captured, usage };
+}

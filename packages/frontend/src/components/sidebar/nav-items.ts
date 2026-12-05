@@ -95,6 +95,11 @@ export const SIDEBAR_NAV_CHILDREN = {
       activeRouteNames: [ROUTES_NAMES.portfolioDetail, ROUTES_NAMES.portfolioTransactionsImport],
     },
     {
+      routeName: ROUTES_NAMES.creditCards,
+      labelKey: 'navigation.creditCards',
+      icon: CreditCardIcon,
+    },
+    {
       routeName: ROUTES_NAMES.venture,
       labelKey: 'navigation.venture',
       icon: RocketIcon,
