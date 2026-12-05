@@ -11,7 +11,6 @@ import { useFormatCurrency } from '@/composable/formatters';
 import { ROUTES_NAMES } from '@/routes/constants';
 import { useAccountsStore, useCategoriesStore, useUserStore } from '@/stores';
 import {
-  ACCOUNT_CATEGORIES,
   ACCOUNT_TYPES,
   BANK_PROVIDER_TYPE,
   SORT_DIRECTIONS,
@@ -33,7 +32,7 @@ import {
   identifyProduct,
   purchaseCategories,
 } from './card-catalog';
-import { type CardPreferences, categoryLabel, estimatePurchase, summarizeRewards } from './rewards';
+import { type CardPreferences, categoryLabel, estimatePurchase, isOwnedCreditCard, summarizeRewards } from './rewards';
 
 const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 py-1.5 text-sm';
 const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
@@ -60,7 +59,7 @@ const fetchStart = computed(() => (period.value === 'lastYear' ? lastYear : this
 
 const cards = computed(() =>
   activeAccounts.value
-    .filter((account) => account.accountCategory === ACCOUNT_CATEGORIES.creditCard)
+    .filter((account) => isOwnedCreditCard({ account, userId: user.value?.id }))
     .map((account) => {
       const pref = preferences.value[account.id];
       const productId =
@@ -79,7 +78,6 @@ const cards = computed(() =>
         id: account.id,
         account,
         product,
-        productId,
         activations: pref?.activations,
         pref,
         simpleFin,

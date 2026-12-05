@@ -1,10 +1,17 @@
-import { TRANSACTION_TYPES, type TransactionModel } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type TransactionModel } from '@bt/shared/types';
 import { describe, expect, it } from 'vitest';
 
 import { cardProducts, identifyProduct } from './card-catalog';
-import { classifyPurchase, estimatePurchase, summarizeRewards } from './rewards';
+import { classifyPurchase, estimatePurchase, isOwnedCreditCard, summarizeRewards } from './rewards';
 
 describe('credit card rewards', () => {
+  it('scopes wallets to active-user ownership even when another user shares a credit card', () => {
+    const account = { accountCategory: ACCOUNT_CATEGORIES.creditCard, userId: 2 };
+    expect(isOwnedCreditCard({ account, userId: 1 })).toBe(false);
+    expect(isOwnedCreditCard({ account, userId: 2 })).toBe(true);
+    expect(isOwnedCreditCard({ account })).toBe(false);
+  });
+
   it('recognizes card products without guessing from an opaque account name', () => {
     expect(identifyProduct({ name: 'Visa Signature cashRewards Plus' })).toBe('navyCash');
     expect(identifyProduct({ name: 'Credit Card' })).toBeUndefined();

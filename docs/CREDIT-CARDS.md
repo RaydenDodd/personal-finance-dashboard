@@ -1,6 +1,6 @@
 # Credit cards
 
-Open **Accounts → Credit cards** to see active credit card accounts, including cards linked through SimpleFIN. Balances and limits come from the existing account records. The account link on each card opens its account details. A card can be assigned a product under its wallet details when its account name is generic.
+Open **Accounts → Credit cards** to see the active credit card accounts you own, including cards linked through SimpleFIN. Balances and limits come from the existing account records. The account link on each card opens its account details. A card can be assigned a product under its wallet details when its account name is generic.
 
 The report defaults to year to date. The current-month report reads earlier purchases in the same year to account for existing rewards caps. Category coverage is the share of purchases with a mapped category. Bonus capture is the share of purchases with a modeled wallet bonus opportunity that received a modeled bonus on the card used. Spending and rewards reflect booked transactions, linked refunds and report exclusions. Posted rewards credits are identifiable statement redemptions. The separate estimate uses card rates, imported merchant codes, category names, caps and recorded Discover activation dates. Issuer reward balances, promotional rewards, deposit redemptions, precise eligibility and complete historical coverage depend on issuer data.
 

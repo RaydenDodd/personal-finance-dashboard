@@ -1,7 +1,7 @@
-import { TRANSACTION_TYPES, type TransactionModel } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type AccountModel, type TransactionModel } from '@bt/shared/types';
 import { format } from 'date-fns';
 
-import { type CardProduct, type PurchaseCategory, type RewardRule, purchaseCategories } from './card-catalog';
+import { type CardProduct, type PurchaseCategory, purchaseCategories } from './card-catalog';
 
 export interface CardPreferences {
   product?: string;
@@ -17,6 +17,14 @@ export interface RewardCard {
   product?: CardProduct;
   activations?: Record<string, string>;
 }
+
+export const isOwnedCreditCard = ({
+  account,
+  userId,
+}: {
+  account: Pick<AccountModel, 'accountCategory' | 'userId'>;
+  userId?: number;
+}) => account.accountCategory === ACCOUNT_CATEGORIES.creditCard && account.userId === userId;
 
 export const categoryLabel = ({ category }: { category: PurchaseCategory }) =>
   category === 'other' ? 'Other' : purchaseCategories[category].label;
@@ -50,16 +58,17 @@ export function estimatePurchase({
 }) {
   const { product } = card;
   if (!product) return { earned: 0, units: 0, bonusSpend: 0, key: undefined };
-  const rule = product.rules.find((rule: RewardRule) => {
-    if ((foreign && rule.domesticOnly) || category === 'other' || !rule.categories.includes(category)) return false;
-    if (!rule.quarter) return true;
-    const activation = card.activations?.[rule.quarter];
-    const month = Number(rule.quarter.slice(5));
+  const rule = product.rules.find((candidate) => {
+    if ((foreign && candidate.domesticOnly) || category === 'other' || !candidate.categories.includes(category))
+      return false;
+    if (!candidate.quarter) return true;
+    const activation = card.activations?.[candidate.quarter];
+    const month = Number(candidate.quarter.slice(5));
     return Boolean(
       activation &&
       date >= activation &&
-      date >= rule.quarter &&
-      date.slice(0, 4) === rule.quarter.slice(0, 4) &&
+      date >= candidate.quarter &&
+      date.slice(0, 4) === candidate.quarter.slice(0, 4) &&
       Number(date.slice(5, 7)) < month + 3,
     );
   });
