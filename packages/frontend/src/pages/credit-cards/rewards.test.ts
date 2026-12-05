@@ -2,6 +2,7 @@ import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type TransactionModel } from '@b
 import { describe, expect, it } from 'vitest';
 
 import { cardProducts, identifyProduct } from './card-catalog';
+import { discoverMerchantCategory, discoverQuarterRules } from './discover-calendar';
 import {
   classifyPurchase,
   estimatePurchase,
@@ -49,6 +50,13 @@ describe('credit card rewards', () => {
     expect(classifyPurchase({ issuerReportedOnlineRetail: true, name: 'Software, apps, games' })).toBe('other');
     expect(classifyPurchase({ issuerReportedOnlineRetail: true, mcc: '5411', name: 'Shopping' })).toBe('groceries');
     expect(classifyPurchase({ name: 'Shopping' })).toBe('other');
+  });
+
+  it('uses precise Discover export labels when the processor did not provide a merchant code', () => {
+    expect(classifyPurchase({ name: 'Bars, alcohol', issuerReportedDiscoverCategory: 'dining' })).toBe('dining');
+    expect(classifyPurchase({ name: 'Restaurant, fast-food', issuerReportedDiscoverCategory: 'gas' })).toBe('gas');
+    expect(classifyPurchase({ name: 'Public transport' })).toBe('transit');
+    expect(classifyPurchase({ mcc: '5411', issuerReportedDiscoverCategory: 'gas' })).toBe('groceries');
   });
 
   it('uses a confirmed cap for future purchases and preserves historical estimates', () => {
@@ -111,8 +119,8 @@ describe('credit card rewards', () => {
     expect(estimatePurchase({ ...purchase, date: '2027-01-01' }).earned).toBe(3);
   });
 
-  it('uses the activation date and the shared quarterly Discover cap', () => {
-    const card = { id: 'd', product: cardProducts.discover, activations: { '2026-10': '2026-10-10' } };
+  it('starts Discover bonuses on the first day and shares the cap across eligible categories', () => {
+    const card = { id: 'd', product: cardProducts.discover };
     const input = {
       card,
       amount: 100,
@@ -120,8 +128,8 @@ describe('credit card rewards', () => {
       category: 'utilities' as const,
       usage: new Map<string, number>(),
     };
-    expect(estimatePurchase({ ...input, date: '2026-10-09' }).earned).toBe(1);
-    const qualifying = estimatePurchase({ ...input, date: '2026-10-10' });
+    expect(estimatePurchase({ ...input, date: '2026-09-30' }).earned).toBe(1);
+    const qualifying = estimatePurchase({ ...input, date: '2026-10-01' });
     expect(qualifying.earned).toBe(5);
     input.usage.set(qualifying.key!, 1475);
     expect(estimatePurchase({ ...input, category: 'dining', date: '2026-10-15' })).toMatchObject({
@@ -130,6 +138,72 @@ describe('credit card rewards', () => {
     });
     expect(estimatePurchase({ ...input, date: '2026-10-15', foreign: true }).earned).toBe(1);
     expect(estimatePurchase({ ...input, date: '2027-01-01' }).earned).toBe(1);
+  });
+
+  it.each([
+    ['2024-01-01', 'dining'],
+    ['2024-04-01', 'charging'],
+    ['2024-07-01', 'walmart'],
+    ['2024-10-01', 'target'],
+    ['2025-01-01', 'streaming'],
+    ['2025-04-01', 'wholesale'],
+    ['2025-07-01', 'utilities'],
+    ['2025-10-01', 'amazon'],
+    ['2026-01-01', 'groceries'],
+    ['2026-04-01', 'dining'],
+    ['2026-07-01', 'airlines'],
+    ['2026-10-01', 'entertainment'],
+    ['2027-01-01', 'departmentStores'],
+  ] as const)('applies the published %s bonus to %s', (date, category) => {
+    const params = {
+      card: { id: 'd', product: cardProducts.discover },
+      category,
+      amount: 100,
+      date,
+      foreign: false,
+      usage: new Map(),
+    };
+    expect(estimatePurchase(params).earned).toBe(5);
+    expect(estimatePurchase({ ...params, category: 'rideshare' }).earned).toBe(1);
+  });
+
+  it('supports newly entered quarters without affecting another card or an unconfigured quarter', () => {
+    const card = {
+      id: 'd',
+      product: { ...cardProducts.discover, rules: discoverQuarterRules({ overrides: { '2027-04': ['dining'] } }) },
+    };
+    const input = {
+      card,
+      category: 'dining' as const,
+      amount: 100,
+      date: '2027-04-01',
+      foreign: false,
+      usage: new Map(),
+    };
+    expect(estimatePurchase(input).earned).toBe(5);
+    expect(estimatePurchase({ ...input, standaloneBar: true }).earned).toBe(1);
+    expect(estimatePurchase({ ...input, card: { id: 'other', product: cardProducts.discover } }).earned).toBe(1);
+    expect(estimatePurchase({ ...input, date: '2027-07-01' }).earned).toBe(1);
+  });
+
+  it('recognizes retailer and streaming descriptors without counting generic online shopping', () => {
+    expect(discoverMerchantCategory({ note: 'AMZN Mktp US*123' })).toBe('amazon');
+    expect(discoverMerchantCategory({ note: 'WAL-MART #123' })).toBe('walmart');
+    expect(discoverMerchantCategory({ note: 'TARGET T-123' })).toBe('target');
+    expect(discoverMerchantCategory({ note: 'Amazon Prime Video' })).toBe('streaming');
+    expect(discoverMerchantCategory({ note: 'PAYPAL *ONLINE STORE' })).toBeUndefined();
+    const input = {
+      card: { id: 'd', product: cardProducts.discover },
+      category: 'onlineRetail' as const,
+      amount: 100,
+      date: '2025-10-01',
+      foreign: false,
+      usage: new Map(),
+    };
+    expect(estimatePurchase({ ...input, merchantCategory: 'amazon' }).earned).toBe(5);
+    expect(estimatePurchase(input).earned).toBe(1);
+    expect(classifyPurchase({ mcc: '3058' })).toBe('airlines');
+    expect(classifyPurchase({ mcc: '5311', issuerReportedOnlineRetail: true })).toBe('onlineRetail');
   });
 
   it('resets Altitude Go dining caps each quarter and reports points separately', () => {

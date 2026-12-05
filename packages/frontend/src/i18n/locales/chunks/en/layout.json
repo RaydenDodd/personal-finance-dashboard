@@ -1,4 +1,14 @@
 {
+  "discoverCalendar": {
+    "assumption": "Estimates assume activation at the start of each quarter.",
+    "missing": "No Discover bonus categories are recorded for this period.",
+    "edit": "Edit Discover bonus calendar",
+    "instructions": "Choose the year and quarter, then select the categories Discover announced. Changes are saved in this browser.",
+    "year": "Year",
+    "quarter": "Quarter",
+    "save": "Save quarter",
+    "clear": "Clear custom categories"
+  },
   "creditCardCaps": {
     "estimatedRemaining": "{amount} left by estimate",
     "trackedOverCap": "{amount} tracked over cap",

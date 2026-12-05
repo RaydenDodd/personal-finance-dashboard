@@ -85,11 +85,14 @@ export interface TransactionLocation {
   longitude: number;
 }
 
+export type DiscoverIssuerPurchaseCategory = 'dining' | 'gas' | 'groceries';
+
 export interface TransactionModel {
   /** Bank-supplied merchant category code. Null when unavailable; never inferred. */
   mcc?: string | null;
   merchantName?: string | null;
   issuerReportedOnlineRetail?: true;
+  issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
   id: RecordId;
   amount: number;

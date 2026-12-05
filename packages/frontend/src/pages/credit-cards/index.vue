@@ -53,6 +53,8 @@ import {
   purchaseCategories,
 } from './card-catalog';
 import CreditScoreHistory from './components/credit-score-history.vue';
+import DiscoverCalendarEditor from './components/discover-calendar-editor.vue';
+import { discoverQuarterRules } from './discover-calendar';
 import {
   type CardPreferences,
   categoryLabel,
@@ -108,7 +110,12 @@ const cards = computed(() =>
           : account.id === import.meta.env.VITE_ALTITUDE_GO_ACCOUNT_ID
             ? 'altitudeGo'
             : identifyProduct({ name: account.name });
-      const product: CardProduct | undefined = productId ? cardProducts[productId] : undefined;
+      const product: CardProduct | undefined =
+        productId === 'discover' && pref?.discoverCalendarOverrides
+          ? { ...cardProducts.discover, rules: discoverQuarterRules({ overrides: pref.discoverCalendarOverrides }) }
+          : productId
+            ? cardProducts[productId]
+            : undefined;
       const simpleFin =
         account.type === ACCOUNT_TYPES.simplefin || account.bankProviderType === BANK_PROVIDER_TYPE.SIMPLEFIN;
       const balanceIncludesCreditLimit = !simpleFin && account.type !== ACCOUNT_TYPES.system && account.creditLimit > 0;
@@ -120,7 +127,7 @@ const cards = computed(() =>
         product,
         rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
         pointRedemptionId: pref?.pointRedemptionId,
-        activations: pref?.activations,
+        productId,
         onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
         pref,
         simpleFin,
@@ -239,25 +246,29 @@ const expandedRewardRules = computed(() => {
   const card = cards.value.find(({ id }) => id === expanded.value);
   if (!card?.product) return [];
   const totals = summary.value.byCard.get(card.id);
-  return card.product.rules.map((rule) => ({
-    rule,
-    spending:
-      !rule.cap && dataReady.value && !card.account.excludeFromStats
-        ? getRewardCategorySpending({ totals, categories: rule.categories })
-        : undefined,
-    isOnlineRetailCap:
-      rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
-    caps:
-      dataReady.value && card.rewardsModeled && (!rule.quarter || card.activations?.[rule.quarter])
-        ? getRewardCapProgress({
-            card,
-            rule,
-            ...reportPeriod.value,
-            usage: summary.value.usage,
-            capSpending: summary.value.capSpending,
-          })
-        : [],
-  }));
+  const firstQuarter = format(startOfQuarter(reportStart.value), 'yyyy-MM');
+  const lastQuarter = format(startOfQuarter(reportEnd.value), 'yyyy-MM');
+  return card.product.rules
+    .filter(({ quarter }) => !quarter || (quarter >= firstQuarter && quarter <= lastQuarter))
+    .map((rule) => ({
+      rule,
+      spending:
+        !rule.cap && dataReady.value && !card.account.excludeFromStats
+          ? getRewardCategorySpending({ totals, categories: rule.categories })
+          : undefined,
+      isOnlineRetailCap:
+        rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
+      caps:
+        dataReady.value && card.rewardsModeled
+          ? getRewardCapProgress({
+              card,
+              rule,
+              ...reportPeriod.value,
+              usage: summary.value.usage,
+              capSpending: summary.value.capSpending,
+            })
+          : [],
+    }));
 });
 const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
 const earnRate = (product: CardProduct, rate: number) =>
@@ -359,11 +370,6 @@ const comparisons = computed(() => {
 
 function updatePreferences(id: string, change: Partial<CardPreferences>) {
   preferences.value = { ...preferences.value, [id]: { ...preferences.value[id], ...change } };
-}
-
-function updateActivation(id: string, quarter: string, event: Event) {
-  const value = (event.target as HTMLInputElement).value;
-  updatePreferences(id, { activations: { ...preferences.value[id]?.activations, [quarter]: value } });
 }
 
 function updateOnlineRetailCap({ id, year, confirmed }: { id: string; year: string; confirmed: boolean }) {
@@ -698,6 +704,9 @@ function viewRewardPurchases({
                       <p class="text-muted-foreground text-sm">
                         {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
                       </p>
+                      <p v-if="card.productId === 'discover'" class="text-muted-foreground text-sm">
+                        {{ $t('discoverCalendar.assumption') }}
+                      </p>
                       <details
                         v-for="{ rule, spending, caps, isOnlineRetailCap } in expandedRewardRules"
                         :key="rule.label"
@@ -724,7 +733,9 @@ function viewRewardPurchases({
                             </span>
                           </span>
                         </summary>
-                        <p class="text-muted-foreground mt-2">{{ rule.detail }}</p>
+                        <p class="text-muted-foreground mt-2">
+                          {{ rule.detail || rule.categories.map((category) => categoryLabel({ category })).join(', ') }}
+                        </p>
                         <Button
                           v-if="spending?.transactionIds.size"
                           variant="link"
@@ -838,17 +849,20 @@ function viewRewardPurchases({
                             </Button>
                           </li>
                         </ul>
-                        <label v-if="rule.quarter" class="mt-2 flex flex-wrap items-center gap-2">
-                          Activation date
-                          <input
-                            :class="controlClass"
-                            type="date"
-                            :value="card.pref?.activations?.[rule.quarter] ?? ''"
-                            :min="`${rule.quarter}-01`"
-                            @input="updateActivation(card.id, rule.quarter, $event)"
-                          />
-                        </label>
                       </details>
+                      <p
+                        v-if="card.productId === 'discover' && !expandedRewardRules.length"
+                        class="text-muted-foreground text-sm"
+                      >
+                        {{ $t('discoverCalendar.missing') }}
+                      </p>
+                      <DiscoverCalendarEditor
+                        v-if="card.productId === 'discover'"
+                        :key="card.id"
+                        :year="format(reportStart, 'yyyy')"
+                        :overrides="card.pref?.discoverCalendarOverrides"
+                        @save="updatePreferences(card.id, { discoverCalendarOverrides: $event })"
+                      />
                     </div>
                     <div class="border-border space-y-2 border-t pt-4">
                       <h3 class="flex items-center gap-2 font-semibold">

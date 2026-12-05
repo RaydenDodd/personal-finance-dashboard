@@ -2,6 +2,7 @@ import {
   ACCOUNT_CATEGORIES,
   TRANSACTION_TYPES,
   type AccountModel,
+  type DiscoverIssuerPurchaseCategory,
   type RecordId,
   type TransactionModel,
 } from '@bt/shared/types';
@@ -16,12 +17,19 @@ import {
   parseISO,
 } from 'date-fns';
 
-import { type CardProduct, type PurchaseCategory, type RewardRule, purchaseCategories } from './card-catalog';
+import {
+  type BonusCategory,
+  type CardProduct,
+  type PurchaseCategory,
+  type RewardRule,
+  purchaseCategories,
+} from './card-catalog';
+import { type DiscoverCalendarOverrides, discoverMerchantCategory } from './discover-calendar';
 
 export interface CardPreferences {
   product?: string;
   pointRedemptionId?: string;
-  activations?: Record<string, string>;
+  discoverCalendarOverrides?: DiscoverCalendarOverrides;
   onlineRetailCapConfirmedOn?: Record<string, string>;
 }
 
@@ -29,7 +37,6 @@ export interface RewardCard {
   id: string;
   product?: CardProduct;
   pointRedemptionId?: string;
-  activations?: Record<string, string>;
   onlineRetailCapConfirmedOn?: Record<string, string>;
 }
 
@@ -56,10 +63,12 @@ export function classifyPurchase({
   mcc,
   name,
   issuerReportedOnlineRetail,
+  issuerReportedDiscoverCategory,
 }: {
   mcc?: string | null;
   name?: string;
   issuerReportedOnlineRetail?: boolean;
+  issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
 }): PurchaseCategory {
   const categories = Object.entries(purchaseCategories) as [
     Exclude<PurchaseCategory, 'other'>,
@@ -67,8 +76,11 @@ export function classifyPurchase({
   ][];
   const categoryName = name?.trim() ?? '';
   if (purchaseCategories.onlineRetail.names.test(categoryName)) return 'onlineRetail';
+  if (mcc && /^3[012]\d{2}$/.test(mcc)) return 'airlines';
   const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
+  if (issuerReportedOnlineRetail && match?.[0] === 'departmentStores') return 'onlineRetail';
   if (match) return match[0];
+  if (!mcc && issuerReportedDiscoverCategory) return issuerReportedDiscoverCategory;
   const namedCategory = categories.find(([, item]) => item.names.test(categoryName))?.[0];
   // Amex's internet purchase label can include digital purchases and services.
   if (
@@ -159,6 +171,8 @@ export function estimatePurchase({
   date,
   foreign,
   usage,
+  merchantCategory,
+  standaloneBar = false,
   prospective = false,
 }: {
   card: RewardCard;
@@ -167,22 +181,25 @@ export function estimatePurchase({
   date: string;
   foreign: boolean;
   usage: Map<string, number>;
+  merchantCategory?: BonusCategory;
+  standaloneBar?: boolean;
   prospective?: boolean;
 }) {
   const { product } = card;
   if (!product) return { earned: 0, units: 0, bonusSpend: 0, key: undefined };
   const rule = product.rules.find((candidate) => {
-    if ((foreign && candidate.domesticOnly) || category === 'other' || !candidate.categories.includes(category))
-      return false;
-    if (!candidate.quarter) return true;
-    const activation = card.activations?.[candidate.quarter];
+    if (foreign && candidate.domesticOnly) return false;
+    const categoryMatches =
+      category !== 'other' &&
+      candidate.categories.includes(category) &&
+      !(candidate.quarter && category === 'dining' && standaloneBar);
+    if (!candidate.quarter) return categoryMatches;
     const month = Number(candidate.quarter.slice(5));
-    return Boolean(
-      activation &&
-      date >= activation &&
+    return (
+      (categoryMatches || (merchantCategory !== undefined && candidate.categories.includes(merchantCategory))) &&
       date >= candidate.quarter &&
       date.slice(0, 4) === candidate.quarter.slice(0, 4) &&
-      Number(date.slice(5, 7)) < month + 3,
+      Number(date.slice(5, 7)) < month + 3
     );
   });
   const key =
@@ -287,6 +304,12 @@ export function summarizeRewards({
     const category = categoryName(transaction.categoryId);
     if (NON_PURCHASE.test(category ?? '') || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
+    const merchantCategory = discoverMerchantCategory({
+      merchantName: transaction.merchantName,
+      note: transaction.note,
+    });
+    const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
+    const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
     let countsAsPurchase = false;
     let matchesCategory = false;
     let hasOpportunity = false;
@@ -298,14 +321,36 @@ export function summarizeRewards({
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!amount || !gross) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
-      const bucket = classifyPurchase({
+      const classified = classifyPurchase({
         mcc: transaction.mcc,
         name,
         issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
+        issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
       });
+      const bucket =
+        isDiscover &&
+        merchantCategory &&
+        (classified === 'other' ||
+          (identifiedTransport && !transaction.mcc && !transaction.issuerReportedDiscoverCategory))
+          ? merchantCategory
+          : classified;
+      const standaloneBar =
+        transaction.mcc === '5813' ||
+        (!transaction.mcc &&
+          !transaction.issuerReportedDiscoverCategory &&
+          /^(bars?|pubs?)$/i.test(name?.trim() ?? ''));
       const foreign = Boolean(transaction.originalCurrencyCode && transaction.originalCurrencyCode !== 'USD');
       const isUsd = transaction.currencyCode === 'USD';
-      const estimated = estimatePurchase({ card, category: bucket, amount, date, foreign, usage });
+      const estimated = estimatePurchase({
+        card,
+        category: bucket,
+        amount,
+        date,
+        foreign,
+        usage,
+        merchantCategory,
+        standaloneBar,
+      });
       const reward = isUsd ? (estimated.earned * base) / amount : 0;
       if (visible) {
         const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0, transactionIds: new Set<RecordId>() };
@@ -336,7 +381,16 @@ export function summarizeRewards({
         if (isUsd) {
           hasOpportunity ||= cards.some(
             (candidate) =>
-              estimatePurchase({ card: candidate, category: bucket, amount, date, foreign, usage }).bonusSpend > 0,
+              estimatePurchase({
+                card: candidate,
+                category: bucket,
+                amount,
+                date,
+                foreign,
+                usage,
+                merchantCategory,
+                standaloneBar,
+              }).bonusSpend > 0,
           );
           usedOpportunity ||= estimated.bonusSpend > 0;
         }

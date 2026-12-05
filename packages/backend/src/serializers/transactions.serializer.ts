@@ -8,6 +8,7 @@
 import { PAYMENT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
 import type {
   CategorizationMeta,
+  DiscoverIssuerPurchaseCategory,
   ImportSource,
   PaymentLegInput,
   RecordId,
@@ -51,6 +52,7 @@ export interface TransactionApiResponse {
   merchantName?: string | null;
   /** An Amex export labeled this transaction as an internet purchase. */
   issuerReportedOnlineRetail?: true;
+  issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
   id: string;
   amount: number;
@@ -246,9 +248,38 @@ function extractPlannedMerge({ externalData }: { externalData: unknown }): { mer
   return typeof mergedAt === 'string' ? { mergedAt } : null;
 }
 
-/**
- * Serialize a transaction from DB format to API response
- */
+const discoverCategoryLabels = new Map<string, DiscoverIssuerPurchaseCategory>([
+  ['restaurants', 'dining'],
+  ['gasoline', 'gas'],
+  ['supermarkets', 'groceries'],
+]);
+
+function historicalRewardEvidence(
+  sources: unknown,
+): Pick<TransactionApiResponse, 'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory'> {
+  const evidence: Pick<TransactionApiResponse, 'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory'> = {};
+  if (!Array.isArray(sources)) return evidence;
+
+  const discoverCategories = new Set<DiscoverIssuerPurchaseCategory>();
+  for (const source of sources as Array<{ institution?: unknown; category?: unknown } | null>) {
+    if (typeof source?.institution !== 'string' || typeof source.category !== 'string') continue;
+    const institution = source.institution.trim().toLowerCase();
+    const label = source.category.trim().toLowerCase();
+    if (institution === 'american express' && /^merchandise & supplies\s*-\s*internet purchase$/.test(label)) {
+      evidence.issuerReportedOnlineRetail = true;
+    }
+    if (institution === 'discover') {
+      const category = discoverCategoryLabels.get(label);
+      if (category) discoverCategories.add(category);
+    }
+  }
+  if (discoverCategories.size === 1) {
+    evidence.issuerReportedDiscoverCategory = discoverCategories.values().next().value;
+  }
+  return evidence;
+}
+
+/** Serialize a transaction from DB format to API response. */
 export function serializeTransaction(
   tx: Transactions & {
     splits?: TransactionSplits[];
@@ -265,17 +296,6 @@ export function serializeTransaction(
   // Aliased literal: a plain property on raw rows, dataValues-only on model instances.
   const hasAttachments = (tx.getDataValue?.('hasAttachments' as keyof Transactions) ??
     (tx as { hasAttachments?: boolean }).hasAttachments) as boolean | undefined;
-  const sources: unknown = tx.externalData?.historicalSources;
-  const issuerReportedOnlineRetail =
-    Array.isArray(sources) &&
-    sources.some(
-      (source: { institution?: unknown; category?: unknown } | null) =>
-        typeof source?.institution === 'string' &&
-        source.institution.trim().toLowerCase() === 'american express' &&
-        typeof source.category === 'string' &&
-        /^merchandise & supplies\s*-\s*internet purchase$/i.test(source.category.trim()),
-    );
-
   return {
     id: tx.id,
     amount: centsToApiDecimal(tx.amount),
@@ -288,7 +308,7 @@ export function serializeTransaction(
     note: tx.note,
     mcc: normalizeMerchantCategoryCode(tx.externalData?.mcc),
     merchantName: typeof tx.externalData?.payee === 'string' ? tx.externalData.payee : null,
-    ...(issuerReportedOnlineRetail && { issuerReportedOnlineRetail: true as const }),
+    ...historicalRewardEvidence(tx.externalData?.historicalSources),
     isBalanceAdjustment: tx.externalData?.balanceAdjustment === true,
     externalUrl: tx.externalUrl ?? null,
     externalReference: tx.externalReference ?? null,

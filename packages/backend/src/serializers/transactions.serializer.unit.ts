@@ -34,4 +34,26 @@ describe('transaction issuer category evidence', () => {
     expect(result.issuerReportedOnlineRetail).toBeUndefined();
     expect(serializeSources({}).issuerReportedOnlineRetail).toBeUndefined();
   });
+
+  it('uses exact Discover labels and keeps mixed issuer categories unclassified', () => {
+    expect(
+      serializeSources([
+        { institution: 'Discover', category: 'Gas/Automotive' },
+        { institution: 'Discover', category: 'Gasoline' },
+      ]).issuerReportedDiscoverCategory,
+    ).toBe('gas');
+    expect(
+      serializeSources([
+        { institution: 'Discover', category: 'Dining' },
+        { institution: 'Discover', category: 'Gas/Automotive' },
+        { institution: 'Another bank', category: 'Restaurants' },
+      ]).issuerReportedDiscoverCategory,
+    ).toBeUndefined();
+    expect(
+      serializeSources([
+        { institution: 'Discover', category: 'Restaurants' },
+        { institution: 'Discover', category: 'Supermarkets' },
+      ]).issuerReportedDiscoverCategory,
+    ).toBeUndefined();
+  });
 });

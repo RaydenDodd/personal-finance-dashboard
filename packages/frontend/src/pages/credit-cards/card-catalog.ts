@@ -1,3 +1,5 @@
+import { discoverQuarterRules } from './discover-calendar';
+
 export const purchaseCategories = {
   groceries: { label: 'Groceries', mcc: ['5411'], names: /^(groceries|grocery stores?|supermarkets?)$/i },
   gas: { label: 'Gas stations', mcc: ['5541', '5542'], names: /^(gas|fuel|gas stations?)$/i },
@@ -10,9 +12,14 @@ export const purchaseCategories = {
   transit: {
     label: 'Public transit',
     mcc: ['4111', '4112', '4131'],
-    names: /^(public transit|transit|rail|train|bus)$/i,
+    names: /^(public transit|public transport(?:ation)?|transit|rail|train|bus)$/i,
   },
   rideshare: { label: 'Taxis & rideshare', mcc: ['4121'], names: /^(rideshare|taxi|taxis)$/i },
+  airlines: { label: 'Airlines', mcc: ['4511'], names: /^(airlines?|airfare|flights?|air travel)$/i },
+  departmentStores: { label: 'Department stores', mcc: ['5311'], names: /^department stores?$/i },
+  amazon: { label: 'Amazon.com', mcc: [], names: /^amazon(?:\.com)?$/i },
+  target: { label: 'Target', mcc: [], names: /^target(?:\.com)?$/i },
+  walmart: { label: 'Walmart', mcc: [], names: /^wal[ -]?mart(?:\.com)?$/i },
   charging: { label: 'EV charging', mcc: ['5552'], names: /^ev charging$/i },
   thrift: { label: 'Secondhand stores', mcc: ['5931'], names: /^(thrift stores?|secondhand stores?)$/i },
   fitness: { label: 'Fitness', mcc: ['7997'], names: /^(gym|gym memberships?|fitness)$/i },
@@ -41,7 +48,7 @@ export const purchaseCategories = {
 } as const;
 
 export type PurchaseCategory = keyof typeof purchaseCategories | 'other';
-type BonusCategory = Exclude<PurchaseCategory, 'other'>;
+export type BonusCategory = Exclude<PurchaseCategory, 'other'>;
 
 export interface RewardRule {
   categories: BonusCategory[];
@@ -87,15 +94,6 @@ const amexRule = (label: string, category: BonusCategory, detail: string): Rewar
   detail,
   rate: 3,
   cap: 6000,
-  domesticOnly: true,
-});
-const discoverRule = (quarter: string, label: string, categories: BonusCategory[], detail: string): RewardRule => ({
-  label,
-  categories,
-  detail,
-  rate: 5,
-  cap: 1500,
-  quarter,
   domesticOnly: true,
 });
 
@@ -169,32 +167,7 @@ export const cardProducts = {
       { method: 'Amazon or PayPal checkout', value: '$1 per $1 in Cashback Bonus' },
       { method: 'Gift cards', value: 'Value and minimum depend on the gift card' },
     ],
-    rules: [
-      discoverRule(
-        '2026-01',
-        'January–March 2026',
-        ['groceries', 'wholesale', 'streaming'],
-        'Grocery stores, wholesale clubs and select streaming services.',
-      ),
-      discoverRule(
-        '2026-04',
-        'April–June 2026',
-        ['dining', 'homeImprovement'],
-        'Restaurants and home improvement stores.',
-      ),
-      discoverRule(
-        '2026-07',
-        'July–September 2026',
-        ['gas', 'transit', 'rideshare', 'pharmacy'],
-        'Gas stations, eligible transportation and drugstores. See the issuer calendar for the full transportation list.',
-      ),
-      discoverRule(
-        '2026-10',
-        'October–December 2026',
-        ['dining', 'entertainment', 'utilities'],
-        'Restaurants, eligible entertainment and utilities.',
-      ),
-    ],
+    rules: discoverQuarterRules(),
   },
   blueCash: {
     name: 'Amex Blue Cash Everyday',
