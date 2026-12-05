@@ -1,6 +1,26 @@
+import { ACCOUNT_TYPES, BANK_PROVIDER_TYPE } from '@bt/shared/types';
 import { describe, expect, it } from 'vitest';
 
-import { computeAccountDisplayBalances, computeCreditUsed } from './account-balance';
+import { computeAccountDisplayBalances, computeCreditUsed, getCreditBalanceMode } from './account-balance';
+
+describe('getCreditBalanceMode', () => {
+  it('treats SimpleFIN balances as debt or overpayment even with the available-credit setting', () => {
+    const mode = getCreditBalanceMode({
+      account: { type: ACCOUNT_TYPES.simplefin, bankProviderType: BANK_PROVIDER_TYPE.SIMPLEFIN, creditLimit: 5000 },
+      includeCreditLimit: true,
+    });
+    expect(computeCreditUsed({ balance: -300, creditLimit: 5000, ...mode })).toBe(300);
+    expect(computeCreditUsed({ balance: 20, creditLimit: 5000, ...mode })).toBe(0);
+  });
+
+  it('retains the available-credit option for manual accounts', () => {
+    const mode = getCreditBalanceMode({
+      account: { type: ACCOUNT_TYPES.system, creditLimit: 5000 },
+      includeCreditLimit: true,
+    });
+    expect(computeCreditUsed({ balance: 4700, creditLimit: 5000, ...mode })).toBe(300);
+  });
+});
 
 describe('computeCreditUsed', () => {
   const manual = { balanceIncludesCreditLimit: false };

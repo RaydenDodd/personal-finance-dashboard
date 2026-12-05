@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computeCreditUsed } from '@/common/utils/account-balance';
+import { computeCreditUsed, getCreditBalanceMode } from '@/common/utils/account-balance';
 import AccountLogo from '@/components/common/account-logo.vue';
 import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
@@ -9,7 +9,7 @@ import { useFormatCurrency } from '@/composable/formatters';
 import { useAnimatedNumber } from '@/composable/use-animated-number';
 import { ROUTES_NAMES } from '@/routes/constants';
 import { useAccountsStore, useCurrenciesStore } from '@/stores';
-import { ACCOUNT_STATUSES, ACCOUNT_TYPES } from '@bt/shared/types';
+import { ACCOUNT_STATUSES } from '@bt/shared/types';
 import { CircleCheckIcon, InfoIcon } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
@@ -36,11 +36,10 @@ const creditAccounts = computed(() => {
   return accounts.value
     .filter((a) => a.status === ACCOUNT_STATUSES.active && !a.excludeFromStats && a.creditLimit > 0)
     .map((a) => {
-      // Provider-synced (non-system) cards report a balance that already nets off the
-      // credit limit, so their drawn amount is the limit minus the balance at any sign.
-      const balanceIncludesCreditLimit = a.type !== ACCOUNT_TYPES.system;
-      // With the setting off, manual cards track debt, so a positive balance is an overpayment.
-      const balanceIsAvailableCredit = !!userSettings.value?.includeCreditLimitInStats;
+      const { balanceIncludesCreditLimit, balanceIsAvailableCredit } = getCreditBalanceMode({
+        account: a,
+        includeCreditLimit: Boolean(userSettings.value?.includeCreditLimitInStats),
+      });
       const used = computeCreditUsed({
         balance: a.currentBalance,
         creditLimit: a.creditLimit,
@@ -72,6 +71,9 @@ const creditAccounts = computed(() => {
 
 const totalRefUsed = computed(() => creditAccounts.value.reduce((sum, a) => sum + a.refUsed, 0));
 const totalRefLimit = computed(() => creditAccounts.value.reduce((sum, a) => sum + a.refLimit, 0));
+const totalRefAvailable = computed(() =>
+  creditAccounts.value.reduce((sum, a) => sum + Math.max(0, a.refLimit - a.refUsed), 0),
+);
 const totalUtilization = computed(() => {
   if (totalRefLimit.value <= 0) return 0;
   return Math.min(Math.round((totalRefUsed.value / totalRefLimit.value) * 100), 100);
@@ -124,14 +126,16 @@ const getUtilizationColors = ({ utilization }: { utilization: number }) => {
               {{ $t('dashboard.widgets.creditUtilization.utilized') }}
             </span>
           </div>
-          <template v-if="!isEmpty">
-            <DesktopOnlyTooltip :content="`${formatBaseCurrency(totalRefUsed)} / ${formatBaseCurrency(totalRefLimit)}`">
-              <div class="text-muted-foreground text-right text-xs">
-                {{ formatCompactAmount(totalRefUsed, baseCurrencyCode) }}
-                / {{ formatCompactAmount(totalRefLimit, baseCurrencyCode) }}
-              </div>
-            </DesktopOnlyTooltip>
-          </template>
+          <dl v-if="!isEmpty" class="text-muted-foreground grid gap-0.5 text-right text-xs tabular-nums">
+            <div class="flex flex-wrap justify-end gap-x-1">
+              <dt>{{ $t('dashboard.widgets.creditUtilization.totalLimit') }}</dt>
+              <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefLimit) }}</dd>
+            </div>
+            <div class="flex flex-wrap justify-end gap-x-1">
+              <dt>{{ $t('dashboard.widgets.creditUtilization.available') }}</dt>
+              <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefAvailable) }}</dd>
+            </div>
+          </dl>
         </div>
 
         <!-- Total utilization bar -->

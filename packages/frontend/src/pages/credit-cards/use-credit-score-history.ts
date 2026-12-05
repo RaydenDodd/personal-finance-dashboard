@@ -1,0 +1,46 @@
+import { loadCreditScores } from '@/api/credit-scores';
+import type { CreditScoreSource } from '@bt/shared/types';
+import { useQuery } from '@tanstack/vue-query';
+import { computed, ref } from 'vue';
+
+export const creditScoreSources = [
+  {
+    value: 'creditwise',
+    label: 'Capital One CreditWise',
+    model: 'FICO Score 8',
+    bureau: 'TransUnion',
+    url: 'https://www.capitalone.com/creditwise/',
+  },
+  {
+    value: 'amex',
+    label: 'Amex MyCredit Guide',
+    model: 'FICO Score 8',
+    bureau: 'Experian',
+    url: 'https://www.americanexpress.com/us/credit-cards/features-benefits/free-credit-score/',
+  },
+  {
+    value: 'wells-fargo',
+    label: 'Wells Fargo Credit Close-Up',
+    model: 'FICO Score 9',
+    bureau: 'Experian',
+    url: 'https://www.wellsfargo.com/financial-education/credit-management/check-credit-score/',
+  },
+] satisfies { value: CreditScoreSource; label: string; model: string; bureau: string; url: string }[];
+
+export function useCreditScoreHistory({ userId }: { userId: () => number | undefined }) {
+  const queryKey = computed(() => ['credit-score-history', userId()] as const);
+  const query = useQuery({ queryKey, queryFn: loadCreditScores, enabled: () => userId() !== undefined });
+  const selected = ref<CreditScoreSource>();
+  const activeSource = computed(
+    () =>
+      creditScoreSources.find(({ value }) => value === (selected.value ?? query.data.value?.at(-1)?.source)) ??
+      creditScoreSources[0]!,
+  );
+  const history = computed(() => (query.data.value ?? []).filter(({ source }) => source === activeSource.value.value));
+  const latest = computed(() => history.value.at(-1));
+  const change = computed(() => {
+    const previous = history.value.at(-2);
+    return previous && latest.value ? latest.value.score - previous.score : undefined;
+  });
+  return { ...query, queryKey, selected, activeSource, history, latest, change };
+}

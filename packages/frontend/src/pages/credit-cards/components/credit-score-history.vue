@@ -1,58 +1,26 @@
 <script setup lang="ts">
-import { addCreditScores, deleteCreditScore, loadCreditScores } from '@/api/credit-scores';
+import { addCreditScores, deleteCreditScore } from '@/api/credit-scores';
 import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
 import SelectField from '@/components/fields/select-field.vue';
 import TextareaField from '@/components/fields/textarea-field.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
-import { type CreditScoreObservation, type CreditScoreSource } from '@bt/shared/types';
-import { ArrowUpRightIcon, ChartNoAxesCombinedIcon, PlusIcon, Trash2Icon } from '@lucide/vue';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { type CreditScoreObservation } from '@bt/shared/types';
+import { ArrowUpRightIcon, GaugeIcon, PlusIcon, Trash2Icon } from '@lucide/vue';
+import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { format, parseISO } from 'date-fns';
 import { computed, ref } from 'vue';
 
+import { creditScoreSources, useCreditScoreHistory } from '../use-credit-score-history';
 import { parseCreditScores } from '../credit-score-import';
+import CreditScoreGauge from './credit-score-gauge.vue';
 import CreditScoreChart from './credit-score-chart.vue';
 
 const props = defineProps<{ userId: number }>();
-const sources = [
-  {
-    value: 'creditwise',
-    label: 'Capital One CreditWise',
-    model: 'FICO Score 8',
-    bureau: 'TransUnion',
-    url: 'https://www.capitalone.com/creditwise/',
-  },
-  {
-    value: 'amex',
-    label: 'Amex MyCredit Guide',
-    model: 'FICO Score 8',
-    bureau: 'Experian',
-    url: 'https://www.americanexpress.com/us/credit-cards/features-benefits/free-credit-score/',
-  },
-  {
-    value: 'wells-fargo',
-    label: 'Wells Fargo Credit Close-Up',
-    model: 'FICO Score 9',
-    bureau: 'Experian',
-    url: 'https://www.wellsfargo.com/financial-education/credit-management/check-credit-score/',
-  },
-] satisfies { value: CreditScoreSource; label: string; model: string; bureau: string; url: string }[];
-
+const { queryKey, isPending, isError, refetch, selected, activeSource, history, latest, change } =
+  useCreditScoreHistory({ userId: () => props.userId });
 const client = useQueryClient();
-const queryKey = ['credit-score-history', props.userId] as const;
-const { data, isPending, isError, refetch } = useQuery({ queryKey, queryFn: loadCreditScores });
-const selected = ref<CreditScoreSource>();
-const activeSource = computed(
-  () => sources.find(({ value }) => value === (selected.value ?? data.value?.at(-1)?.source)) ?? sources[0]!,
-);
-const history = computed(() => (data.value ?? []).filter(({ source }) => source === activeSource.value.value));
-const latest = computed(() => history.value.at(-1));
 const recent = computed(() => history.value.slice(-12).reverse());
-const change = computed(() => {
-  const previous = history.value.at(-2);
-  return previous && latest.value ? latest.value.score - previous.score : undefined;
-});
 const dateLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 
 const importOpen = ref(false);
@@ -62,8 +30,8 @@ const target = ref<CreditScoreObservation>();
 const add = useMutation({
   mutationFn: addCreditScores,
   onSuccess: async (updated) => {
-    await client.cancelQueries({ queryKey });
-    client.setQueryData(queryKey, updated);
+    await client.cancelQueries({ queryKey: queryKey.value });
+    client.setQueryData(queryKey.value, updated);
     importOpen.value = false;
     entry.value = '';
   },
@@ -74,19 +42,34 @@ const add = useMutation({
 const remove = useMutation({
   mutationFn: deleteCreditScore,
   onSuccess: async (updated) => {
-    await client.cancelQueries({ queryKey });
-    client.setQueryData(queryKey, updated);
+    await client.cancelQueries({ queryKey: queryKey.value });
+    client.setQueryData(queryKey.value, updated);
     target.value = undefined;
   },
 });
 const { isPending: isSaving } = add;
 const { isPending: isRemoving, isError: removalError } = remove;
 
+async function readFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  input.value = '';
+  try {
+    entry.value = await file.text();
+    const result = parseCreditScores({ input: entry.value, today: format(new Date(), 'yyyy-MM-dd') });
+    if (result.source) selected.value = result.source;
+    entryError.value = result.error ?? '';
+  } catch {
+    entryError.value = 'Could not read the selected CSV file.';
+  }
+}
+
 function save() {
   const result = parseCreditScores({ input: entry.value, today: format(new Date(), 'yyyy-MM-dd') });
   entryError.value = result.error ?? '';
   if (result.observations) {
-    const source = activeSource.value.value;
+    const source = result.source ?? activeSource.value.value;
     selected.value = source;
     add.mutate(result.observations.map((observation) => ({ ...observation, source })));
   }
@@ -94,19 +77,20 @@ function save() {
 </script>
 
 <template>
-  <Card class="@container/credit-score">
-    <CardHeader class="flex flex-wrap items-start justify-between gap-4">
+  <Card id="fico-score" class="@container/credit-score scroll-mt-4">
+    <CardHeader
+      class="gap-4 @md/credit-score:flex-row @md/credit-score:items-center @md/credit-score:justify-between @md/credit-score:space-y-0"
+    >
       <div class="space-y-1">
         <CardTitle class="flex items-center gap-2">
-          <ChartNoAxesCombinedIcon class="text-primary-text size-5" aria-hidden="true" />
-          FICO score history
+          <GaugeIcon class="text-primary-text size-5" aria-hidden="true" />
+          FICO score
         </CardTitle>
-        <p class="text-muted-foreground text-sm">{{ activeSource.model }} · {{ activeSource.bureau }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <SelectField
           :model-value="activeSource"
-          :values="sources"
+          :values="creditScoreSources"
           placeholder="Select a score source"
           label="Source"
           size="sm"
@@ -130,22 +114,12 @@ function save() {
         Could not load score history. <Button variant="link" @click="refetch()">Retry</Button>
       </div>
       <template v-else-if="latest">
-        <div class="grid gap-4 @lg/credit-score:grid-cols-[auto_1fr]">
-          <div class="space-y-1">
-            <p class="text-muted-foreground text-sm">Latest saved score</p>
-            <p class="text-4xl font-semibold tabular-nums">{{ latest.score }}</p>
-            <p class="text-muted-foreground text-sm">As of {{ dateLabel(latest.date) }}</p>
-            <p
-              v-if="change !== undefined"
-              :class="change > 0 ? 'text-success-text' : change < 0 ? 'text-destructive-text' : 'text-muted-foreground'"
-              class="text-sm font-medium"
-            >
-              {{ change === 0 ? 'No change' : `${change > 0 ? '+' : ''}${change} pts` }} since the previous score
-            </p>
-          </div>
+        <CreditScoreGauge :observation="latest" :source="activeSource" :change="change" />
+        <section class="border-border space-y-3 border-t pt-4">
+          <h3 class="font-semibold">{{ $t('dashboard.widgets.fico.historyTitle') }}</h3>
           <CreditScoreChart v-if="history.length > 1" :observations="history" />
-          <p v-else class="text-muted-foreground self-center text-sm">Add another dated score to see the trend.</p>
-        </div>
+          <p v-else class="text-muted-foreground text-sm">{{ $t('dashboard.widgets.fico.needsMore') }}</p>
+        </section>
         <details class="border-border border-t pt-3 text-sm">
           <summary class="w-fit cursor-pointer font-medium">Recent scores</summary>
           <ul class="divide-border mt-2 divide-y">
@@ -186,8 +160,18 @@ function save() {
     <template #description>{{ activeSource.label }} · {{ activeSource.model }} · {{ activeSource.bureau }}</template>
     <form class="space-y-3" @submit.prevent="save">
       <p class="text-muted-foreground text-sm">
-        Enter scores for this model and bureau, one per line as YYYY-MM-DD,score.
+        Upload your Amex credit score history CSV or enter one YYYY-MM-DD,score row per observation.
       </p>
+      <label class="grid gap-1.5 text-sm">
+        Credit score CSV
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          class="border-input file:bg-muted w-full min-w-0 rounded-md border p-1 text-sm file:mr-2 file:rounded-sm file:px-2 file:py-1"
+          :disabled="isSaving"
+          @change="readFile"
+        />
+      </label>
       <TextareaField
         v-model="entry"
         label="Dated scores"

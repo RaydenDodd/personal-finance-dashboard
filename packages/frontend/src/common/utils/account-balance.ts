@@ -1,3 +1,21 @@
+import { ACCOUNT_TYPES, BANK_PROVIDER_TYPE, type AccountModel } from '@bt/shared/types';
+
+export function getCreditBalanceMode({
+  account,
+  includeCreditLimit,
+}: {
+  account: Pick<AccountModel, 'type' | 'bankProviderType' | 'creditLimit'>;
+  includeCreditLimit: boolean;
+}) {
+  const simpleFin =
+    account.type === ACCOUNT_TYPES.simplefin || account.bankProviderType === BANK_PROVIDER_TYPE.SIMPLEFIN;
+  return {
+    simpleFin,
+    balanceIncludesCreditLimit: !simpleFin && account.type !== ACCOUNT_TYPES.system && account.creditLimit > 0,
+    balanceIsAvailableCredit: !simpleFin && includeCreditLimit,
+  };
+}
+
 /** The balance fields the credit-limit display adjustment reads. */
 interface CreditLimitBalanceInput {
   currentBalance: number;

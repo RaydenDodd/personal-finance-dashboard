@@ -147,7 +147,7 @@ const routes: RouteRecordRaw[] = [
         path: '/credit-cards',
         name: ROUTES_NAMES.creditCards,
         component: () => import('@/pages/credit-cards/index.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/analytics'] },
+        meta: { navSection: 'accounts', i18nChunks: ['pages/analytics', 'pages/dashboard'] },
       },
       {
         path: '/portfolios/:portfolioId',

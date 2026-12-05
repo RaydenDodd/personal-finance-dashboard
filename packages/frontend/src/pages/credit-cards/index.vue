@@ -1,25 +1,14 @@
 <script setup lang="ts">
-import { loadTransactions } from '@/api/transactions';
-import { VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const/vue-query';
-import { computeCreditUsed } from '@/common/utils/account-balance';
 import PageWrapper from '@/components/common/page-wrapper.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
-import { useUserSettings } from '@/composable/data-queries/user-settings';
 import { useFormatCurrency } from '@/composable/formatters';
 import type { Period } from '@/composable/use-period-navigation';
 import { cn } from '@/lib/utils';
 import PeriodSelector from '@/pages/analytics/subpages/cash-flow/components/period-selector.vue';
 import { ROUTES_NAMES } from '@/routes/constants';
-import { useAccountsStore, useCategoriesStore, useUserStore } from '@/stores';
-import {
-  ACCOUNT_TYPES,
-  BANK_PROVIDER_TYPE,
-  SORT_DIRECTIONS,
-  TRANSACTION_SORT_FIELD,
-  TRANSACTION_TYPES,
-  type TransactionModel,
-} from '@bt/shared/types';
+import { useUserStore } from '@/stores';
+import { TRANSACTION_TYPES } from '@bt/shared/types';
 import {
   ArrowDownLeftIcon,
   ArrowDownRightIcon,
@@ -28,58 +17,49 @@ import {
   ChevronRightIcon,
   CreditCardIcon,
   ExternalLinkIcon,
-  GlobeIcon,
   LayersIcon,
   PercentIcon,
   ScanLineIcon,
   SparklesIcon,
   TargetIcon,
   WalletIcon,
-  ZapIcon,
 } from '@lucide/vue';
-import { useQuery } from '@tanstack/vue-query';
-import { useStorage } from '@vueuse/core';
-import { endOfDay, endOfQuarter, endOfYear, format, isSameDay, min, startOfQuarter, startOfYear } from 'date-fns';
+import { endOfQuarter, endOfYear, format, isSameDay, min, startOfQuarter, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import {
-  type CardProduct,
-  type ProductId,
-  type PurchaseCategory,
-  cardProducts,
-  identifyProduct,
-  purchaseCategories,
-} from './card-catalog';
+import { type CardProduct, type ProductId, type PurchaseCategory, cardProducts } from './card-catalog';
+import CreditCardPurchasePicker from './components/credit-card-purchase-picker.vue';
 import CreditScoreHistory from './components/credit-score-history.vue';
 import DiscoverCalendarEditor from './components/discover-calendar-editor.vue';
-import { discoverQuarterRules } from './discover-calendar';
 import {
   type CardPreferences,
   categoryLabel,
-  estimatePurchase,
   getPointRedemption,
   getRewardCapProgress,
   getRewardCategorySpending,
-  isOwnedCreditCard,
   pointValueInDollars,
   summarizeRewards,
 } from './rewards';
+import { useCreditCardWallet } from './use-credit-card-wallet';
 
 const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 py-1.5 text-sm';
 const router = useRouter();
-const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
-const { categoriesMap, isFetched: categoriesFetched } = storeToRefs(useCategoriesStore());
+const {
+  cards,
+  accountIds,
+  settings,
+  preferences,
+  categoriesMap,
+  categoriesFetched,
+  isAccountsFetched,
+  isAccountsError,
+  useRewardTransactions,
+} = useCreditCardWallet();
 const { user, isDemo } = storeToRefs(useUserStore());
-const { data: settings } = useUserSettings();
 const { formatBaseCurrency, formatAmountByCurrencyCode } = useFormatCurrency();
-const storageKey = computed(() => `credit-card-wallet:${user.value?.id ?? 'signed-out'}`);
-const preferences = useStorage<Record<string, CardPreferences>>(storageKey, {});
 const expanded = ref<string>();
-const category = ref<PurchaseCategory>('other');
-const purchaseAmount = ref<number>();
-const foreign = ref(false);
 const today = new Date();
 const todayKey = format(today, 'yyyy-MM-dd');
 const currentYear = format(today, 'yyyy');
@@ -88,100 +68,16 @@ const selectedPeriod = ref<Period>({ from: thisYear, to: endOfYear(today) });
 const reportStart = computed(() => selectedPeriod.value.from);
 const reportEnd = computed(() => min([selectedPeriod.value.to, today]));
 const reportPeriod = computed(() => ({ from: reportStart.value, to: reportEnd.value }));
+const reportIncludesToday = computed(() => isSameDay(reportEnd.value, today));
 const reportRange = computed(
   () => `${format(reportStart.value, 'MMM d, yyyy')} – ${format(reportEnd.value, 'MMM d, yyyy')}`,
 );
-const reportIncludesToday = computed(() => isSameDay(reportEnd.value, today));
 const compactPeriodLabel = computed(() => {
   const { from, to } = selectedPeriod.value;
   if (isSameDay(from, thisYear) && isSameDay(to, today)) return 'YTD';
   if (isSameDay(from, startOfQuarter(from)) && isSameDay(to, endOfQuarter(from))) return format(from, "'Q'Q");
   return 'Dates';
 });
-
-const cards = computed(() =>
-  activeAccounts.value
-    .filter((account) => isOwnedCreditCard({ account, userId: user.value?.id }))
-    .map((account) => {
-      const pref = preferences.value[account.id];
-      const productId =
-        pref?.product && Object.hasOwn(cardProducts, pref.product)
-          ? (pref.product as ProductId)
-          : account.id === import.meta.env.VITE_ALTITUDE_GO_ACCOUNT_ID
-            ? 'altitudeGo'
-            : identifyProduct({ name: account.name });
-      const product: CardProduct | undefined =
-        productId === 'discover' && pref?.discoverCalendarOverrides
-          ? { ...cardProducts.discover, rules: discoverQuarterRules({ overrides: pref.discoverCalendarOverrides }) }
-          : productId
-            ? cardProducts[productId]
-            : undefined;
-      const simpleFin =
-        account.type === ACCOUNT_TYPES.simplefin || account.bankProviderType === BANK_PROVIDER_TYPE.SIMPLEFIN;
-      const balanceIncludesCreditLimit = !simpleFin && account.type !== ACCOUNT_TYPES.system && account.creditLimit > 0;
-      const balanceIsAvailableCredit = !simpleFin && Boolean(settings.value?.includeCreditLimitInStats);
-      const balanceMode = { balanceIncludesCreditLimit, balanceIsAvailableCredit };
-      return {
-        id: account.id,
-        account,
-        product,
-        rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
-        pointRedemptionId: pref?.pointRedemptionId,
-        productId,
-        onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
-        pref,
-        simpleFin,
-        name: product?.name ?? account.name,
-        debt: computeCreditUsed({ ...balanceMode, balance: account.currentBalance, creditLimit: account.creditLimit }),
-        refDebt: computeCreditUsed({
-          ...balanceMode,
-          balance: account.refCurrentBalance,
-          creditLimit: account.refCreditLimit,
-        }),
-      };
-    }),
-);
-const accountIds = computed(() => cards.value.map(({ id }) => id).sort());
-function useRewardTransactions({ period, enabled }: { period: () => Period; enabled: () => boolean }) {
-  return useQuery({
-    queryKey: computed(() => {
-      const { from, to } = period();
-      return [
-        VUE_QUERY_GLOBAL_PREFIXES.transactionChange,
-        'credit-card-purchases',
-        user.value?.id,
-        accountIds.value,
-        from.toISOString(),
-        endOfDay(to).toISOString(),
-      ] as const;
-    }),
-    enabled: computed(() => accountIds.value.length > 0 && enabled()),
-    staleTime: 60_000,
-    queryFn: async ({ signal, queryKey: [, , , ids, from, to] }) => {
-      const rows: TransactionModel[] = [];
-      const limit = 500;
-      for (let offset = 0; ; offset += limit) {
-        signal.throwIfAborted();
-        const page = await loadTransactions({
-          accountIds: ids,
-          from,
-          to,
-          limit,
-          offset,
-          isPlanned: false,
-          includeRefundedAmount: true,
-          excludeTransfer: true,
-          excludeBalanceAdjustments: true,
-          excludeRefundTxs: true,
-          sortBy: TRANSACTION_SORT_FIELD.time,
-          order: SORT_DIRECTIONS.asc,
-        });
-        rows.push(...page);
-        if (page.length < limit) return rows;
-      }
-    },
-  });
-}
 
 const {
   data: transactions,
@@ -193,16 +89,6 @@ const {
   period: () => ({ from: startOfYear(reportStart.value), to: reportEnd.value }),
   enabled: () => true,
 });
-const {
-  data: currentTransactions,
-  isPending: currentTransactionsPending,
-  isError: currentTransactionsError,
-  refetch: refetchCurrentTransactions,
-} = useRewardTransactions({
-  period: () => ({ from: thisYear, to: today }),
-  enabled: () => !reportIncludesToday.value && Number(purchaseAmount.value) > 0,
-});
-
 const analyticsInput = computed(() => ({
   cards: cards.value.filter(({ account }) => !account.excludeFromStats),
   transactions: transactions.value ?? [],
@@ -214,16 +100,6 @@ const summary = computed(() =>
     from: format(reportStart.value, 'yyyy-MM-dd'),
     to: format(reportEnd.value, 'yyyy-MM-dd'),
   }),
-);
-const currentUsage = computed(() =>
-  reportIncludesToday.value
-    ? summary.value.usage
-    : summarizeRewards({
-        ...analyticsInput.value,
-        transactions: currentTransactions.value ?? [],
-        from: format(thisYear, 'yyyy-MM-dd'),
-        to: todayKey,
-      }).usage,
 );
 const rows = computed(() =>
   [...summary.value.rows].sort(([a, x], [b, y]) => (a === 'other' ? 1 : b === 'other' ? -1 : y.spend - x.spend)),
@@ -333,40 +209,6 @@ const stats = computed(() => [
     tone: 'bg-warning/10 text-warning-text',
   },
 ]);
-
-const comparisons = computed(() => {
-  const amount = Number(purchaseAmount.value);
-  const ready = reportIncludesToday.value
-    ? dataReady.value
-    : categoriesFetched.value && !currentTransactionsPending.value && !currentTransactionsError.value;
-  if (!ready || !Number.isFinite(amount) || amount <= 0) return [];
-  return cards.value
-    .flatMap((card) => {
-      if (!card.product || card.account.currencyCode !== 'USD') return [];
-      const available = card.account.creditLimit > 0 ? Math.max(0, card.account.creditLimit - card.debt) : undefined;
-      const reward = estimatePurchase({
-        card,
-        category: category.value,
-        amount,
-        date: todayKey,
-        foreign: foreign.value,
-        usage: currentUsage.value,
-        prospective: true,
-      });
-      const fee = foreign.value ? (amount * card.product.foreignFee) / 100 : 0;
-      return [
-        {
-          id: card.id,
-          name: card.name,
-          earned: reward.earned,
-          fee,
-          net: reward.earned - fee,
-          overLimit: available !== undefined && amount + fee > available,
-        },
-      ];
-    })
-    .sort((a, b) => Number(a.overLimit) - Number(b.overLimit) || b.net - a.net);
-});
 
 function updatePreferences(id: string, change: Partial<CardPreferences>) {
   preferences.value = { ...preferences.value, [id]: { ...preferences.value[id], ...change } };
@@ -981,77 +823,7 @@ function viewRewardPurchases({
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader class="px-4 pt-4 pb-3">
-                <CardTitle class="flex items-center gap-2 text-base">
-                  <ZapIcon class="text-warning-text size-4" aria-hidden="true" />
-                  Which card should I use?
-                </CardTitle>
-              </CardHeader>
-              <CardContent class="space-y-3 px-4 pb-4">
-                <div class="grid gap-3 @sm/wallet:grid-cols-2">
-                  <label class="grid gap-1.5 text-sm"
-                    >Purchase category
-                    <select v-model="category" :class="controlClass">
-                      <option value="other">Other</option>
-                      <option v-for="(item, key) in purchaseCategories" :key="key" :value="key">
-                        {{ item.label }}
-                      </option>
-                    </select>
-                  </label>
-                  <label class="grid gap-1.5 text-sm"
-                    >Amount in USD
-                    <input
-                      v-model.number="purchaseAmount"
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      placeholder="0.00"
-                      :class="controlClass"
-                    />
-                  </label>
-                </div>
-                <label class="text-muted-foreground flex w-fit items-center gap-1.5 text-sm">
-                  <input v-model="foreign" type="checkbox" class="accent-primary" />
-                  <GlobeIcon class="size-3.5" aria-hidden="true" />
-                  Foreign purchase
-                </label>
-                <template v-if="!reportIncludesToday && Number(purchaseAmount) > 0">
-                  <p v-if="currentTransactionsError" class="text-destructive-text text-sm">
-                    Could not load current purchases.
-                    <Button variant="link" @click="refetchCurrentTransactions()">Retry</Button>
-                  </p>
-                  <p v-else-if="currentTransactionsPending" class="text-muted-foreground text-sm" role="status">
-                    Loading current purchases…
-                  </p>
-                </template>
-                <ul v-if="comparisons.length" class="divide-border divide-y" aria-live="polite">
-                  <li
-                    v-for="(item, index) in comparisons"
-                    :key="item.id"
-                    class="flex items-baseline justify-between gap-3 py-2 text-sm"
-                  >
-                    <span>
-                      <span class="font-medium">{{ item.name }}</span>
-                      <span v-if="item.overLimit" class="text-destructive-text block text-xs"
-                        >Above available credit</span
-                      >
-                      <span v-else-if="index === 0" class="text-success-text mt-0.5 flex items-center gap-1 text-xs">
-                        <SparklesIcon class="size-3" aria-hidden="true" />
-                        <span aria-hidden="true">Top pick</span>
-                        <span class="sr-only">Highest estimated net rewards</span>
-                      </span>
-                    </span>
-                    <span class="text-right tabular-nums">
-                      {{ formatAmountByCurrencyCode(item.net, 'USD') }}
-                      <span v-if="item.fee" class="text-muted-foreground block text-xs"
-                        >{{ formatAmountByCurrencyCode(item.fee, 'USD') }} fee</span
-                      >
-                    </span>
-                  </li>
-                </ul>
-              </CardContent>
-            </Card>
+            <CreditCardPurchasePicker />
           </div>
         </div>
       </template>

@@ -183,7 +183,45 @@
           "noData": "No data for this period"
         }
       },
+      "fico": {
+        "title": "FICO score",
+        "historyTitle": "FICO score history",
+        "source": "Score source",
+        "noScores": "Add a score in Credit cards to see it here.",
+        "needsMore": "Add another dated score to see the trend.",
+        "loadError": "Could not load FICO scores.",
+        "pointsChange": "{change} pts",
+        "asOf": "Updated {date}",
+        "bands": {
+          "poor": "Poor",
+          "fair": "Fair",
+          "good": "Good",
+          "veryGood": "Very good",
+          "exceptional": "Exceptional"
+        }
+      },
+      "cardRewards": {
+        "pickerTitle": "Which card should I use?",
+        "coverageTitle": "Card rewards coverage",
+        "coverageHint": "Best available bonus by category, at your redemption rates.",
+        "purchaseCategory": "Purchase category",
+        "other": "Other",
+        "amount": "Amount in USD",
+        "foreign": "Foreign purchase",
+        "loadError": "Could not load current card activity.",
+        "retry": "Retry",
+        "loading": "Loading card activity…",
+        "noCards": "Assign a rewards card in Credit cards to get started.",
+        "noBonuses": "No category bonuses are available today.",
+        "overLimit": "Above available credit",
+        "topPick": "Top pick",
+        "netRewards": "Estimated rewards after fees",
+        "fee": "{amount} fee",
+        "openWallet": "Open Credit cards"
+      },
       "creditUtilization": {
+        "totalLimit": "Total limit",
+        "available": "Available",
         "title": "Credit utilization",
         "description": "Shows how much of your credit limits are currently used across all accounts",
         "utilized": "utilized",
@@ -350,6 +388,22 @@
       },
       "emptyState": "There are no data in selected time interval.",
       "registry": {
+        "ficoScore": {
+          "name": "FICO score",
+          "description": "Latest score, rating and change from the previous observation."
+        },
+        "ficoScoreHistory": {
+          "name": "FICO score history",
+          "description": "Dated FICO scores for one issuer and bureau."
+        },
+        "creditCardRewards": {
+          "name": "Card rewards coverage",
+          "description": "Current bonus categories and the best available card for each."
+        },
+        "creditCardPurchase": {
+          "name": "Which card should I use?",
+          "description": "Compare estimated rewards, foreign fees and available credit for a purchase."
+        },
         "balanceTrend": {
           "name": "Balance trend",
           "description": "Track your balance over time"
