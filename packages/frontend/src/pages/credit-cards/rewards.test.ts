@@ -64,6 +64,7 @@ describe('credit card rewards', () => {
         issuerReportedCashReward: 1,
         issuerReportedCashRewardRateBps: 100,
         issuerReportedCashRewardCategory: 'groceries',
+        issuerReportedDiscoverCategory: 'groceries',
       } as TransactionModel;
       const result = summarizeRewards({
         cards: [{ id: 'amex', product: cardProducts[product] }],
