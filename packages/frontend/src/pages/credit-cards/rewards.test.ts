@@ -49,45 +49,48 @@ describe('credit card rewards', () => {
     expect(result.byCard.get('navy')).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1 });
   });
 
-  it('uses observed Amex cash in category returns and keeps adjustments and redemptions distinct', () => {
-    const purchase = {
-      id: 'purchase',
-      accountId: 'amex',
-      time: new Date(2026, 5, 24, 12),
-      transactionType: TRANSACTION_TYPES.expense,
-      amount: 100,
-      refAmount: 100,
-      currencyCode: 'USD',
-      categoryId: 'grocery',
-      issuerReportedCashReward: 1,
-      issuerReportedCashRewardRateBps: 100,
-      issuerReportedCashRewardCategory: 'groceries',
-    } as TransactionModel;
-    const result = summarizeRewards({
-      cards: [{ id: 'amex', product: cardProducts.blueCash }],
-      transactions: [
-        purchase,
-        {
-          ...purchase,
-          id: 'adjustment' as RecordId,
-          transactionType: TRANSACTION_TYPES.income,
-          issuerReportedCashReward: -0.4,
-        },
-        {
-          ...purchase,
-          id: 'redemption' as RecordId,
-          transactionType: TRANSACTION_TYPES.income,
-          issuerReportedCashReward: undefined,
-          issuerReportedRewardRedemption: true,
-        },
-      ],
-      categoryName: () => 'Shopping',
-      from: '2026-06-01',
-      to: '2026-06-30',
-    });
-    expect(result).toMatchObject({ issuerCashCents: 60, issuerCashPurchases: 1, posted: 100, earned: 0.6 });
-    expect(result.rows.get('groceries')).toMatchObject({ spend: 100, earned: 1 });
-  });
+  it.each(['blueCash', 'discover'] as const)(
+    'uses observed %s cash in category returns and keeps adjustments and redemptions distinct',
+    (product) => {
+      const purchase = {
+        id: 'purchase',
+        accountId: 'amex',
+        time: new Date(2026, 5, 24, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        amount: 100,
+        refAmount: 100,
+        currencyCode: 'USD',
+        categoryId: 'grocery',
+        issuerReportedCashReward: 1,
+        issuerReportedCashRewardRateBps: 100,
+        issuerReportedCashRewardCategory: 'groceries',
+      } as TransactionModel;
+      const result = summarizeRewards({
+        cards: [{ id: 'amex', product: cardProducts[product] }],
+        transactions: [
+          purchase,
+          {
+            ...purchase,
+            id: 'adjustment' as RecordId,
+            transactionType: TRANSACTION_TYPES.income,
+            issuerReportedCashReward: -0.4,
+          },
+          {
+            ...purchase,
+            id: 'redemption' as RecordId,
+            transactionType: TRANSACTION_TYPES.income,
+            issuerReportedCashReward: undefined,
+            issuerReportedRewardRedemption: true,
+          },
+        ],
+        categoryName: () => 'Shopping',
+        from: '2026-06-01',
+        to: '2026-06-30',
+      });
+      expect(result).toMatchObject({ issuerCashCents: 60, issuerCashPurchases: 1, posted: 100, earned: 0.6 });
+      expect(result.rows.get('groceries')).toMatchObject({ spend: 100, earned: 1 });
+    },
+  );
 
   it('recognizes card products without guessing from an opaque account name', () => {
     expect(identifyProduct({ name: 'Visa Signature cashRewards Plus' })).toBe('navyCash');

@@ -4,6 +4,8 @@ Historical card, checking, and savings exports use the same `Transactions` recor
 
 The explicit workflow is available at authenticated `POST /api/v1/import/historical/preview` and `POST /api/v1/import/historical/execute`. It accepts already audited, normalized rows for **existing, owner-matched SimpleFIN cash, savings, and credit-card accounts**. General CSV imports retain their existing bank-account restriction. Investment and system accounts are rejected by this historical workflow.
 
+Start with the [private financial source archive](FINANCIAL-DOWNLOADS.md) to locate original issuer files and earlier reconciliation results.
+
 ## Preparation and review
 
 Keep originals, file hashes, account mappings, inventories, previews, backups, and reports in ignored private storage. Inspect every worksheet; summaries, headers, and zero-value notices are not cash movements. Never infer an account from a similar filename alone. A replaced card number requires reliable account evidence or an owner-confirmed alias.
@@ -20,7 +22,7 @@ Reconciliation considers account, signed amount, transaction and posting dates, 
 
 Execution reuses the existing import-batch audit and canonical transaction creation service. Original source evidence is stored in `externalData.historicalSources`, beside existing `importDetails` and provider metadata. Matching an existing transaction adds evidence without replacing its identity, date, amount, category, payee, transfer link, original provider identifier, or user correction. Provenance writes use a scoped metadata update without balance hooks.
 
-Supported cash rewards sources include Navy Federal cashRewards Plus, American Express and Wells Fargo. Record the issuer-reported amount in `cashRewardCents`, the rate in `cashRewardRateBps` when one rate applies, and the activity date in `rewardActivityDate`. Refund adjustments use negative reward cents. Record statement credits with `isRewardRedemption`. Combine overlapping exports and multiple reward components for one purchase before importing. If you have independently verified a match, `existingTransactionId` attaches evidence only to the same owner's posted account transaction with the same date and signed amount. Replaying a source enriches its evidence without adding another purchase. Conflicting source amounts are withheld from the transaction response.
+Supported cash rewards sources include Navy Federal cashRewards Plus, American Express, Wells Fargo and Discover. Record the issuer-reported amount in `cashRewardCents`, the rate in `cashRewardRateBps` when one rate applies, and the activity date in `rewardActivityDate`. Refund adjustments use negative reward cents. Record statement credits with `isRewardRedemption`. Combine overlapping exports and multiple reward components for one purchase before importing. If you have independently verified a match, `existingTransactionId` attaches evidence only to the same owner's posted account transaction with the same date and signed amount. Replaying a source enriches its evidence without adding another purchase. Conflicting source amounts are withheld from the transaction response.
 
 New rows keep the account's actual SimpleFIN type, so the existing account and balance hooks do not apply imported cash movements to live balances or historical balance snapshots. The workflow never creates accounts, changes inclusion settings, fabricates an opposite transfer leg, or invokes opening-balance reconciliation.
 

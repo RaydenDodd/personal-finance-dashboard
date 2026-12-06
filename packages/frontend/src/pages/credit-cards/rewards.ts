@@ -339,7 +339,10 @@ export function summarizeRewards({
     };
     byCard.set(card.id, totals);
     const issuerCash = transaction.currencyCode === 'USD' ? transaction.issuerReportedCashReward : undefined;
-    const hasExactCash = card.product === cardProducts.blueCash || card.product === cardProducts.attune;
+    const hasExactCash =
+      card.product === cardProducts.blueCash ||
+      card.product === cardProducts.attune ||
+      card.product === cardProducts.discover;
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
       if (
         visible &&

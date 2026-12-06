@@ -839,7 +839,7 @@ function viewRewardPurchases({
                         <th
                           scope="col"
                           class="text-right"
-                          title="Rewards divided by spending. Uses issuer data when available for Amex and Attune."
+                          title="Rewards divided by spending. Uses issuer data when available for Amex, Attune and Discover."
                         >
                           Avg. rate
                         </th>

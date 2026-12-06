@@ -57,6 +57,19 @@ describe('transaction issuer category evidence', () => {
     );
   });
 
+  it('keeps Discover purchase rewards alongside the issuer category', () => {
+    expect(
+      serializeSources([
+        { institution: 'Discover', category: 'Dining' },
+        { institution: 'Discover', cashRewardCents: 75, cashRewardRateBps: 500 },
+      ]),
+    ).toMatchObject({
+      issuerReportedDiscoverCategory: 'dining',
+      issuerReportedCashReward: 0.75,
+      issuerReportedCashRewardRateBps: 500,
+    });
+  });
+
   it.each([
     ['Dining', 'dining'],
     ['Entertainment', 'entertainment'],

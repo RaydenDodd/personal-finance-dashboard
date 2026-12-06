@@ -1,4 +1,9 @@
-export const CASH_REWARD_ISSUERS = ['Navy Federal Credit Union', 'American Express', 'Wells Fargo'] as const;
+export const CASH_REWARD_ISSUERS = [
+  'Navy Federal Credit Union',
+  'American Express',
+  'Wells Fargo',
+  'Discover',
+] as const;
 
 /** Evidence retained on the canonical transaction, alongside existing importDetails. */
 export interface HistoricalTransactionSource {

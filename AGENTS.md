@@ -37,6 +37,11 @@ Use [Howtowork.md](Howtowork.md) for local preview and [HOW-TO-DEPLOY](docs/HOW-
 - For SimpleFIN use the native importer, overlapping date windows, Redis budget, stable provider IDs and per-account completion semantics. A successful fetch is not proof of fresh bank data. Avoid excess manual sync calls.
 - Use additive migrations after a migration has landed on dev. Validate migrations on an isolated restored database before production; never delete/replace live volumes or silently rewrite history.
 
+## Private financial source files
+
+- For bank transactions, card rewards, FICO history, payroll or brokerage evidence, check the Windows archive at `private/financial-downloads-2026-10-onward/` before asking the owner for files. Read `archive-index.csv` for account folders and hashes, then `RECONCILIATION.md` for import status and links to private verification records. Follow [Financial source files](docs/FINANCIAL-DOWNLOADS.md).
+- The Windows archive and its reconciliation results are private and ignored by Git. An agent without that checkout should use the scoped MoneyMatter tools to inspect live records and identify which source files it needs from the owner. Keep source rows, credit scores and account identifiers out of tracked documentation and public links.
+
 ## UI and chart conventions
 
 Reuse MoneyMatter's native components and shared financial analytics rather than creating a parallel style system. Maintain light/dark mode, container-based responsiveness and mobile touch behavior. Widgets should use the existing styled scrollbar and standard open-page arrow, with per-instance options in the existing gear popover. Preserve layout, filters, date ranges and widget settings. Keep chart math in shared services. Use the canonical financial color registry and documented presentation exceptions; retirement employer match belongs under retirement, not a peer category. Follow existing i18n conventions and do not rewrite unrelated translations.
@@ -63,6 +68,7 @@ Read [.claude/skills/add-mcp-tool/SKILL.md](.claude/skills/add-mcp-tool/SKILL.md
 | Investment analytics/history/market data | [Analytics](docs/INVESTMENT-ANALYTICS-ARCHITECTURE.md), [History](docs/INVESTMENT-HISTORY-ARCHITECTURE.md), [Market data](docs/INVESTMENT-MARKET-DATA.md), [Composition](docs/INVESTMENT-COMPOSITION-COMPLETION.md) |
 | Dashboard and palette                    | [Widgets](docs/INVESTMENT-WIDGETS.md), [Financial colors](docs/FINANCIAL-COLORS.md)                                                                                                                                 |
 | Bank sync and reporting                  | [SimpleFIN](docs/SIMPLEFIN-SYNC.md), [Historical import](docs/HISTORICAL-TRANSACTION-IMPORT.md), [Categorization/reports](docs/LOCAL-CATEGORIZATION-REPORTS.md)                                                     |
+| Credit cards and private exports         | [Credit cards](docs/CREDIT-CARDS.md), [Financial source files](docs/FINANCIAL-DOWNLOADS.md)                                                                                                                         |
 | Pi, MCP, database                        | [Deploy](docs/HOW-TO-DEPLOY.md), [Pi setup](deploy/README.md), [Database](docs/HOW-TO-VIEW-DATABASE.md)                                                                                                             |
 
 Update the appropriate documentation when changing architecture, operating steps or user-facing capabilities. Record verified results with dates/commit IDs; keep unverified assumptions clearly marked.
