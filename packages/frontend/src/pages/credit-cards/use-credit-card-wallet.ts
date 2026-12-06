@@ -99,7 +99,6 @@ export function useCreditCardWallet() {
             includeRefundedAmount: true,
             excludeTransfer: true,
             excludeBalanceAdjustments: true,
-            excludeRefundTxs: true,
             sortBy: TRANSACTION_SORT_FIELD.time,
             order: SORT_DIRECTIONS.asc,
           });
