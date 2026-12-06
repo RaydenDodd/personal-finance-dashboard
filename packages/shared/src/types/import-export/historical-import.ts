@@ -1,3 +1,5 @@
+export const CASH_REWARD_ISSUERS = ['Navy Federal Credit Union', 'American Express', 'Wells Fargo'] as const;
+
 /** Evidence retained on the canonical transaction, alongside existing importDetails. */
 export interface HistoricalTransactionSource {
   key: string;
@@ -13,8 +15,11 @@ export interface HistoricalTransactionSource {
   postedDate?: string;
   /** Evidence only. This must never be applied to Accounts or Balances. */
   balanceCents?: number;
-  /** Gross cash rewards earned on this purchase, as reported by the issuer. */
+  /** Cash earned or reversed, as reported by the issuer. Redemptions are recorded separately. */
   cashRewardCents?: number;
+  cashRewardRateBps?: number;
+  rewardActivityDate?: string;
+  isRewardRedemption?: true;
 }
 
 export interface HistoricalTransactionRow {
@@ -28,6 +33,8 @@ export interface HistoricalTransactionRow {
   /** An already matched, existing owner payee. */
   payeeId?: string;
   source: HistoricalTransactionSource;
+  /** A verified reward observation can only attach to this existing transaction. */
+  existingTransactionId?: string;
   categoryId?: string;
   mcc?: string;
   /** Explicitly recognized one-sided internal movement; never creates another leg. */

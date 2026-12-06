@@ -40,6 +40,22 @@ describe('historical reconciliation', () => {
   });
   it('matches a bank record while retaining its identity', () =>
     expect(decide({ candidates: [candidate()] })[0]).toMatchObject({ action: 'existing', transactionId: 'existing' }));
+  it('attaches verified issuer evidence only to its posted account transaction', () => {
+    const reward = row({ existingTransactionId: 'existing', description: 'Issuer abbreviated name' });
+    expect(decide({ rows: [reward], candidates: [candidate()] })[0]).toMatchObject({
+      action: 'existing',
+      transactionId: 'existing',
+    });
+    for (const candidates of [
+      [],
+      [candidate({ accountId: 'other' })],
+      [candidate({ signedAmountCents: -3000 })],
+      [candidate({ date: '2025-01-01' })],
+      [candidate({ isPending: true })],
+    ]) {
+      expect(decide({ rows: [reward], candidates })[0]?.action).toBe('review');
+    }
+  });
   it('does not merge accounts', () =>
     expect(decide({ candidates: [candidate({ accountId: 'other' })] })[0]?.action).toBe('new'));
   it('does not merge opposite signs', () =>

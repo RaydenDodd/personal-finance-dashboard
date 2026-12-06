@@ -93,6 +93,9 @@ export interface TransactionModel {
   merchantName?: string | null;
   issuerReportedOnlineRetail?: true;
   issuerReportedCashReward?: number;
+  issuerReportedCashRewardRateBps?: number;
+  issuerReportedCashRewardCategory?: 'gas' | 'groceries';
+  issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
   id: RecordId;

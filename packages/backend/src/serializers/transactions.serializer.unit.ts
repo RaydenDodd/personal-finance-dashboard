@@ -42,6 +42,21 @@ describe('transaction issuer category evidence', () => {
     expect(serializeSources([{ ...reward, institution: 'Other bank' }]).issuerReportedCashReward).toBeUndefined();
   });
 
+  it('exposes signed Amex adjustments, rates and categories from independent evidence', () => {
+    const category = { institution: 'American Express', category: 'Transportation-Fuel' };
+    const reward = { institution: 'American Express', cashRewardCents: -40, cashRewardRateBps: 100 };
+    expect(serializeSources([category, reward])).toMatchObject({
+      issuerReportedCashReward: -0.4,
+      issuerReportedCashRewardRateBps: 100,
+      issuerReportedCashRewardCategory: 'gas',
+    });
+    expect(serializeSources([{ institution: 'Wells Fargo', cashRewardCents: 12 }]).issuerReportedCashReward).toBe(0.12);
+    expect(serializeSources([{ institution: 'American Express', isRewardRedemption: true }])).toHaveProperty(
+      'issuerReportedRewardRedemption',
+      true,
+    );
+  });
+
   it.each([
     ['Dining', 'dining'],
     ['Entertainment', 'entertainment'],

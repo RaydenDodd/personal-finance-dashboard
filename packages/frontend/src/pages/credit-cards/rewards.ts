@@ -71,7 +71,7 @@ const DINING_MERCHANT =
   /^(?:(?:tst|sq|par)\s*\*\s*)?(?:smoothie king|tropical smoothie cafe|sobol|nate'?s bagels|smugglers cafe|andy'?s grille|thrasher'?s french|carvel)(?:[\s.#-]|$)/i;
 const AMTRAK_CONCESSION = /^amtrak\b.*(?:\bcaf(?:e|é|washington)|\bf\s*&\s*b\b)/i;
 const TRANSIT_MERCHANT =
-  /^(?:amtrak(?:[ .*-]|$)|virginia railway express\b|wmata\b|metro (?:washington|\d+-metro)\b|smartrip\b|charmpass\b|septa\b|masabi prtready\b|tfl\b|transport for london\b|trenitalia\b|trenord\b|sncf\b|omny\b)/i;
+  /^(?:amtrak(?:[ .*-]|$)|virginia railway express\b|wmata\b|metro (?:washington|\d+-metro)\b|smartrip\b|charmpass\b|septa\b|masabi prtready\b|tfl\b|transport for london\b|trenitalia\b|trenord\b|sncf\b|omny\b|mta\s*\*\s*nyct\s+paygo\b)/i;
 const GYM_MERCHANT =
   /^(?:pure\s*gym|planet fitness|anytime fitness|crunch fitness|la fitness|gold['’]s gym)(?:[\s.*#-]|$)/i;
 const ENTERTAINMENT_MERCHANT =
@@ -338,30 +338,43 @@ export function summarizeRewards({
       categories: new Map(),
     };
     byCard.set(card.id, totals);
+    const issuerCash = transaction.currencyCode === 'USD' ? transaction.issuerReportedCashReward : undefined;
+    const hasExactCash = card.product === cardProducts.blueCash || card.product === cardProducts.attune;
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
-      if (visible && REWARDS_CREDIT.test(transaction.note?.trim() ?? '')) {
+      if (
+        visible &&
+        (transaction.issuerReportedRewardRedemption || REWARDS_CREDIT.test(transaction.note?.trim() ?? ''))
+      ) {
         totals.posted += Math.abs(transaction.refAmount);
         posted += Math.abs(transaction.refAmount);
+      }
+      if (visible && issuerCash !== undefined && issuerCash < 0) {
+        const cents = Math.round(issuerCash * 100);
+        totals.issuerCashCents += cents;
+        issuerCashCents += cents;
+        if (hasExactCash) {
+          totals.earned += issuerCash;
+          totals.units += issuerCash * 100;
+          earned += issuerCash;
+        }
       }
       continue;
     }
     const category = categoryName(transaction.categoryId);
     if (NON_PURCHASE.test(category ?? '') || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
-    if (
-      visible &&
-      card.product === cardProducts.navyCash &&
-      transaction.transactionType === TRANSACTION_TYPES.expense &&
-      transaction.currencyCode === 'USD' &&
-      transaction.issuerReportedCashReward &&
-      transaction.issuerReportedCashReward > 0
-    ) {
-      const cents = Math.round(transaction.issuerReportedCashReward * 100);
+    if (visible && issuerCash !== undefined && issuerCash >= 0) {
+      const cents = Math.round(issuerCash * 100);
       totals.issuerCashCents += cents;
       totals.issuerCashPurchases++;
       issuerCashCents += cents;
       issuerCashPurchases++;
     }
+    const exactCash = hasExactCash ? issuerCash : undefined;
+    const issuerRateBps = transaction.issuerReportedCashRewardRateBps;
+    const issuerBonus =
+      issuerRateBps !== undefined && card.product ? issuerRateBps > card.product.baseRate * 100 : undefined;
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
+    const grossPurchaseAmount = parts.reduce((sum, part) => sum + Math.abs(part.amount), 0);
     const historicalMerchantCategory = historicalRewardMerchant(transaction);
     const merchantCategory = discoverMerchantCategory({
       merchantName: transaction.merchantName,
@@ -381,7 +394,7 @@ export function summarizeRewards({
       if (NON_PURCHASE.test(name ?? '')) continue;
       const gross = Math.abs(part.amount);
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
-      if (!amount || !gross) continue;
+      if (!gross || (!amount && exactCash === undefined)) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
       const classified = confirmedOnlineRetail
         ? 'onlineRetail'
@@ -390,7 +403,9 @@ export function summarizeRewards({
             name,
             issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
             issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
-            historicalMerchantCategory,
+            historicalMerchantCategory:
+              (card.product === cardProducts.blueCash ? transaction.issuerReportedCashRewardCategory : undefined) ??
+              historicalMerchantCategory,
           });
       const bucket =
         isDiscover &&
@@ -416,7 +431,12 @@ export function summarizeRewards({
         merchantCategory,
         standaloneBar,
       });
-      const reward = isUsd ? (estimated.earned * base) / amount : 0;
+      const reward =
+        exactCash !== undefined
+          ? (exactCash * gross) / grossPurchaseAmount
+          : isUsd && amount
+            ? (estimated.earned * base) / amount
+            : 0;
       if (visible) {
         const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0, transactionIds: new Set<RecordId>() };
         row.spend += base;
@@ -430,7 +450,7 @@ export function summarizeRewards({
         spend += base;
         earned += reward;
         totals.earned += reward;
-        const units = isUsd ? estimated.units : 0;
+        const units = exactCash !== undefined ? reward * 100 : isUsd ? estimated.units : 0;
         totals.units += units;
         const cardCategory = totals.categories.get(bucket) ?? {
           spend: 0,
@@ -457,10 +477,10 @@ export function summarizeRewards({
                 standaloneBar,
               }).bonusSpend > 0,
           );
-          usedOpportunity ||= estimated.bonusSpend > 0;
+          usedOpportunity ||= issuerBonus ?? estimated.bonusSpend > 0;
         }
       }
-      if (isUsd && estimated.key) {
+      if (isUsd && amount && estimated.key && (issuerBonus !== false || estimated.bonusSpend === 0)) {
         usage.set(estimated.key, (usage.get(estimated.key) ?? 0) + estimated.bonusSpend);
         const cap = capSpending.get(estimated.key) ?? {
           spend: 0,

@@ -5,7 +5,7 @@
  * Money fields auto-convert via .toNumber().
  * Deserializers convert API decimal inputs to Money.
  */
-import { PAYMENT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
+import { CASH_REWARD_ISSUERS, PAYMENT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
 import type {
   CategorizationMeta,
   DiscoverIssuerPurchaseCategory,
@@ -53,6 +53,9 @@ export interface TransactionApiResponse {
   /** An Amex export labeled this transaction as an internet purchase. */
   issuerReportedOnlineRetail?: true;
   issuerReportedCashReward?: number;
+  issuerReportedCashRewardRateBps?: number;
+  issuerReportedCashRewardCategory?: 'gas' | 'groceries';
+  issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
   id: string;
@@ -258,40 +261,54 @@ const discoverCategoryLabels = new Map<string, DiscoverIssuerPurchaseCategory>([
   ['supermarkets', 'groceries'],
 ]);
 
-function historicalRewardEvidence(
-  sources: unknown,
-): Pick<
+type HistoricalRewardEvidence = Pick<
   TransactionApiResponse,
-  'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory' | 'issuerReportedCashReward'
-> {
-  const evidence: Pick<
-    TransactionApiResponse,
-    'issuerReportedOnlineRetail' | 'issuerReportedDiscoverCategory' | 'issuerReportedCashReward'
-  > = {};
+  | 'issuerReportedOnlineRetail'
+  | 'issuerReportedDiscoverCategory'
+  | 'issuerReportedCashReward'
+  | 'issuerReportedCashRewardRateBps'
+  | 'issuerReportedCashRewardCategory'
+  | 'issuerReportedRewardRedemption'
+>;
+
+function historicalRewardEvidence(sources: unknown): HistoricalRewardEvidence {
+  const evidence: HistoricalRewardEvidence = {};
   if (!Array.isArray(sources)) return evidence;
 
   const discoverCategories = new Set<DiscoverIssuerPurchaseCategory>();
   const cashRewards = new Set<number>();
+  const cashRewardRates = new Set<number>();
+  const amexCategories = new Set<'gas' | 'groceries'>();
   for (const source of sources as Array<{
     institution?: unknown;
     category?: unknown;
     cashRewardCents?: unknown;
+    cashRewardRateBps?: unknown;
+    isRewardRedemption?: unknown;
   } | null>) {
     if (typeof source?.institution !== 'string') continue;
     const institution = source.institution.trim().toLowerCase();
-    const cashReward = source.cashRewardCents;
-    if (
-      institution === 'navy federal credit union' &&
-      typeof cashReward === 'number' &&
-      Number.isSafeInteger(cashReward) &&
-      cashReward > 0
-    ) {
-      cashRewards.add(cashReward);
+    if (CASH_REWARD_ISSUERS.some((issuer) => issuer.toLowerCase() === institution)) {
+      const { cashRewardCents, cashRewardRateBps } = source;
+      if (typeof cashRewardCents === 'number' && Number.isSafeInteger(cashRewardCents)) {
+        cashRewards.add(cashRewardCents);
+        if (
+          typeof cashRewardRateBps === 'number' &&
+          Number.isInteger(cashRewardRateBps) &&
+          cashRewardRateBps > 0 &&
+          cashRewardRateBps <= 10_000
+        ) {
+          cashRewardRates.add(cashRewardRateBps);
+        }
+      }
+      if (source.isRewardRedemption === true) evidence.issuerReportedRewardRedemption = true;
     }
     if (typeof source.category !== 'string') continue;
     const label = source.category.trim().toLowerCase();
-    if (institution === 'american express' && /^merchandise & supplies\s*-\s*internet purchase$/.test(label)) {
-      evidence.issuerReportedOnlineRetail = true;
+    if (institution === 'american express') {
+      if (/^merchandise & supplies\s*-\s*internet purchase$/.test(label)) evidence.issuerReportedOnlineRetail = true;
+      if (/^merchandise & supplies\s*-\s*groceries$/.test(label)) amexCategories.add('groceries');
+      if (/^transportation\s*-\s*fuel$/.test(label)) amexCategories.add('gas');
     }
     if (institution === 'discover') {
       const category = discoverCategoryLabels.get(label);
@@ -301,7 +318,13 @@ function historicalRewardEvidence(
   if (discoverCategories.size === 1) {
     evidence.issuerReportedDiscoverCategory = discoverCategories.values().next().value;
   }
-  if (cashRewards.size === 1) evidence.issuerReportedCashReward = cashRewards.values().next().value! / 100;
+  if (amexCategories.size === 1 && !evidence.issuerReportedOnlineRetail) {
+    evidence.issuerReportedCashRewardCategory = amexCategories.values().next().value;
+  }
+  if (cashRewards.size === 1) {
+    evidence.issuerReportedCashReward = cashRewards.values().next().value! / 100;
+    if (cashRewardRates.size === 1) evidence.issuerReportedCashRewardRateBps = cashRewardRates.values().next().value;
+  }
   return evidence;
 }
 

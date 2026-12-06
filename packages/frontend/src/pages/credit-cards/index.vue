@@ -194,7 +194,7 @@ const stats = computed(() => [
       ]
     : []),
   {
-    label: 'Est. rewards',
+    label: dataReady.value && summary.value.issuerCashPurchases ? 'Rewards incl. estimates' : 'Est. rewards',
     detail: 'From synced purchases',
     value: dataReady.value ? formatBaseCurrency(summary.value.earned) : '—',
     icon: SparklesIcon,
@@ -448,7 +448,13 @@ function viewRewardPurchases({
                       </dd>
                     </div>
                     <div>
-                      <dt class="text-muted-foreground">Est. rewards earned</dt>
+                      <dt class="text-muted-foreground">
+                        {{
+                          card.product !== cardProducts.navyCash && summary.byCard.get(card.id)?.issuerCashPurchases
+                            ? 'Rewards incl. estimates'
+                            : 'Est. rewards earned'
+                        }}
+                      </dt>
                       <dd class="font-medium">
                         {{
                           dataReady && card.rewardsModeled
@@ -830,7 +836,11 @@ function viewRewardPurchases({
                         <th scope="col" class="text-left"><span class="sr-only">Category</span></th>
                         <th scope="col" class="text-right">Spend</th>
                         <th scope="col" class="text-right">Est. reward</th>
-                        <th scope="col" class="text-right" title="Estimated rewards divided by modeled spending">
+                        <th
+                          scope="col"
+                          class="text-right"
+                          title="Rewards divided by spending. Uses issuer data when available for Amex and Attune."
+                        >
                           Avg. rate
                         </th>
                       </tr>

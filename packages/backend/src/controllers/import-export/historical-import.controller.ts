@@ -1,3 +1,4 @@
+import { CASH_REWARD_ISSUERS } from '@bt/shared/types';
 import { recordId } from '@common/lib/zod/custom-types';
 import { createController } from '@controllers/helpers/controller-factory';
 import {
@@ -26,7 +27,10 @@ const source = z.object({
   transactionDate: day,
   postedDate: day.optional(),
   balanceCents: z.number().int().safe().optional(),
-  cashRewardCents: z.number().int().safe().positive().optional(),
+  cashRewardCents: z.number().int().safe().optional(),
+  cashRewardRateBps: z.number().int().positive().max(10_000).optional(),
+  rewardActivityDate: day.optional(),
+  isRewardRedemption: z.literal(true).optional(),
 });
 const row = z
   .object({
@@ -42,6 +46,7 @@ const row = z
     merchantName: z.string().min(1).max(1000).optional(),
     payeeId: recordId().optional(),
     source,
+    existingTransactionId: recordId().optional(),
     categoryId: recordId().optional(),
     mcc: z
       .string()
@@ -54,14 +59,18 @@ const row = z
     reviewReason: z.string().min(1).max(255).optional(),
   })
   .refine((value) => value.date === value.source.transactionDate && value.postedDate === value.source.postedDate)
-  .refine(
-    (value) =>
-      value.source.cashRewardCents === undefined ||
-      (value.signedAmountCents < 0 &&
-        !value.isTransfer &&
-        !value.isRefund &&
-        value.source.institution === 'Navy Federal Credit Union'),
-  )
+  .refine(({ source, signedAmountCents, isTransfer, isRefund, existingTransactionId }) => {
+    const { cashRewardCents, cashRewardRateBps, isRewardRedemption, rewardActivityDate } = source;
+    const hasRewardEvidence = cashRewardCents !== undefined || isRewardRedemption;
+    if (!hasRewardEvidence) return !existingTransactionId && cashRewardRateBps === undefined && !rewardActivityDate;
+    if (isTransfer || !CASH_REWARD_ISSUERS.some((issuer) => issuer === source.institution)) return false;
+    if (isRewardRedemption) {
+      return signedAmountCents > 0 && !isRefund && cashRewardCents === undefined && cashRewardRateBps === undefined;
+    }
+    if (cashRewardCents === undefined) return false;
+    if (cashRewardCents < 0) return signedAmountCents > 0 && Boolean(isRefund) && Boolean(existingTransactionId);
+    return signedAmountCents < 0 && !isRefund;
+  })
   .refine((value) => !value.isRefund || (value.signedAmountCents > 0 && !value.isTransfer))
   .refine((value) => !(value.refundForTransactionId && value.refundForSourceKey))
   .refine((value) => value.isRefund || !(value.refundForTransactionId || value.refundForSourceKey));

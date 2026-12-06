@@ -200,12 +200,21 @@ export const executeHistoricalImport = withTransaction(
               source.key === row.source.key,
           );
           const existingSource = sources[sourceIndex];
-          const addsCashReward =
-            existingSource && existingSource.cashRewardCents === undefined && row.source.cashRewardCents !== undefined;
-          if (!existingSource || addsCashReward) {
+          const rewardFields = {
+            cashRewardCents: existingSource?.cashRewardCents ?? row.source.cashRewardCents,
+            cashRewardRateBps: existingSource?.cashRewardRateBps ?? row.source.cashRewardRateBps,
+            rewardActivityDate: existingSource?.rewardActivityDate ?? row.source.rewardActivityDate,
+            isRewardRedemption: existingSource?.isRewardRedemption ?? row.source.isRewardRedemption,
+          };
+          const addsRewardEvidence =
+            existingSource &&
+            (Object.keys(rewardFields) as (keyof typeof rewardFields)[]).some(
+              (key) => rewardFields[key] !== existingSource[key],
+            );
+          if (!existingSource || addsRewardEvidence) {
             // Preserve every bank field, original id, category, correction, and import batch.
             const historicalSources = existingSource
-              ? sources.with(sourceIndex, { ...existingSource, cashRewardCents: row.source.cashRewardCents })
+              ? sources.with(sourceIndex, { ...existingSource, ...rewardFields })
               : [...sources, row.source];
             const externalData = { ...transaction.externalData, historicalSources };
             // Provenance alone has no balance effect. Avoid rerunning financial

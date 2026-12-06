@@ -90,6 +90,15 @@ export function reconcileHistoricalRows({
         reason,
       });
     };
+    if (row.existingTransactionId) {
+      const target = eligible.find((candidate) => candidate.id === row.existingTransactionId);
+      if (identified.some((candidate) => candidate.id !== row.existingTransactionId))
+        return review('conflicting-source-identifiers', identified);
+      if (!target || target.signedAmountCents !== row.signedAmountCents || target.date !== row.date)
+        return review('invalid-reward-evidence-target', target ? [target] : []);
+      if (claims.has(claimKey(target))) return review('reward-evidence-target-already-claimed', [target]);
+      return match(target, 'verified-reward-evidence-target');
+    }
     if (identified.length) {
       if (identified.length !== 1) return review('conflicting-source-identifiers', identified);
       const candidate = identified[0]!;
