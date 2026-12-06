@@ -6,6 +6,8 @@ import {
   AI_PROVIDER,
   CATEGORY_ORDER_ROOT_KEY,
   CREDIT_CARD_POINT_REDEMPTIONS,
+  CREDIT_CARD_REWARD_CATEGORIES,
+  normalizeRewardMerchant,
   CREDIT_SCORE_HISTORY_LIMIT,
   CURRENCY_DISPLAY_PREFERENCES,
   type CategoryMappingPreset,
@@ -388,6 +390,39 @@ const ZodCreditCardPointValuations = z
   .max(50)
   .refine((values) => new Set(values.map(({ accountId }) => accountId)).size === values.length);
 
+const ZodCreditCardRewardMerchantRules = z
+  .array(
+    z.object({
+      accountId: z.uuid(),
+      merchants: z
+        .array(
+          z.object({
+            descriptor: z.string().trim().min(3).max(200).transform(normalizeRewardMerchant),
+            category: z.enum(CREDIT_CARD_REWARD_CATEGORIES),
+          }),
+        )
+        .max(1500)
+        .refine((values) => new Set(values.map(({ descriptor }) => descriptor)).size === values.length),
+    }),
+  )
+  .max(50)
+  .refine((values) => new Set(values.map(({ accountId }) => accountId)).size === values.length);
+
+const ZodCreditCardIssuerBonuses = z
+  .array(
+    z.object({
+      accountId: z.uuid(),
+      sourceId: z.string().min(1).max(255),
+      date: z.iso.date(),
+      description: z.string().trim().min(1).max(255),
+      rewardCents: z.number().int().positive(),
+    }),
+  )
+  .max(500)
+  .refine(
+    (values) => new Set(values.map(({ accountId, sourceId }) => `${accountId}:${sourceId}`)).size === values.length,
+  );
+
 export const ZodSettingsSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).default(SUPPORTED_LOCALES.ENGLISH),
   ai: ZodAiSettingsSchema.optional(),
@@ -448,6 +483,8 @@ export const ZodSettingsSchema = z.object({
   fireHistory: z.array(ZodFireSettingsSnapshotSchema).max(FIRE_HISTORY_MAX_ENTRIES).optional(),
   creditScoreHistory: z.array(creditScoreObservationSchema).max(CREDIT_SCORE_HISTORY_LIMIT).optional(),
   creditCardPointValuations: ZodCreditCardPointValuations.optional(),
+  creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
+  creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
@@ -466,6 +503,8 @@ export type StoredAiSettings = NonNullable<SettingsSchema['ai']>;
 export const ZodSettingsPatchSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).optional(),
   creditCardPointValuations: ZodCreditCardPointValuations.optional(),
+  creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
+  creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
   ai: z
     .object({
       customInstructions: z.string().max(AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH).optional(),

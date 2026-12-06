@@ -3,6 +3,8 @@ import {
   TRANSACTION_TYPES,
   type AccountModel,
   type CreditCardPointValuation,
+  type CreditCardIssuerBonus,
+  normalizeRewardMerchant,
   type DiscoverIssuerPurchaseCategory,
   type RecordId,
   type TransactionModel,
@@ -42,6 +44,8 @@ export interface RewardCard {
   product?: CardProduct;
   pointRedemptionId?: string;
   pointValuation?: CreditCardPointValuation;
+  rewardMerchants?: ReadonlyMap<string, BonusCategory>;
+  issuerBonuses?: readonly CreditCardIssuerBonus[];
   onlineRetailCapConfirmedOn?: Record<string, string>;
 }
 
@@ -273,6 +277,7 @@ interface CardTotals {
   posted: number;
   issuerCashCents: number;
   issuerCashPurchases: number;
+  issuerBonusCents: number;
   categories: Map<PurchaseCategory, CategorySpending & { units: number }>;
 }
 
@@ -317,10 +322,31 @@ export function summarizeRewards({
   let posted = 0;
   let issuerCashCents = 0;
   let issuerCashPurchases = 0;
+  let issuerBonusCents = 0;
   let matched = 0;
   let purchases = 0;
   let opportunities = 0;
   let captured = 0;
+
+  for (const card of cards) {
+    const bonusCents =
+      card.issuerBonuses
+        ?.filter(({ date }) => date >= from && date <= to)
+        .reduce((sum, bonus) => sum + bonus.rewardCents, 0) ?? 0;
+    if (!bonusCents || !card.product) continue;
+    earned += bonusCents / 100;
+    issuerCashCents += bonusCents;
+    issuerBonusCents += bonusCents;
+    byCard.set(card.id, {
+      earned: bonusCents / 100,
+      units: bonusCents,
+      posted: 0,
+      issuerCashCents: bonusCents,
+      issuerCashPurchases: 0,
+      issuerBonusCents: bonusCents,
+      categories: new Map(),
+    });
+  }
 
   const ordered = [...transactions].sort((a, b) => +new Date(a.time) - +new Date(b.time));
   for (const transaction of ordered) {
@@ -335,6 +361,7 @@ export function summarizeRewards({
       posted: 0,
       issuerCashCents: 0,
       issuerCashPurchases: 0,
+      issuerBonusCents: 0,
       categories: new Map(),
     };
     byCard.set(card.id, totals);
@@ -379,6 +406,9 @@ export function summarizeRewards({
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
     const grossPurchaseAmount = parts.reduce((sum, part) => sum + Math.abs(part.amount), 0);
     const historicalMerchantCategory = historicalRewardMerchant(transaction);
+    const learnedCategory =
+      card.rewardMerchants?.get(normalizeRewardMerchant(transaction.note ?? '')) ??
+      card.rewardMerchants?.get(normalizeRewardMerchant(transaction.merchantName ?? ''));
     const merchantCategory = discoverMerchantCategory({
       merchantName: transaction.merchantName,
       note: transaction.note,
@@ -404,10 +434,11 @@ export function summarizeRewards({
         : classifyPurchase({
             mcc: transaction.mcc,
             name,
-            issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail,
+            issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
             issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
             historicalMerchantCategory:
               (card.product === cardProducts.blueCash ? transaction.issuerReportedCashRewardCategory : undefined) ??
+              learnedCategory ??
               historicalMerchantCategory,
           });
       const bucket =
@@ -510,6 +541,7 @@ export function summarizeRewards({
     posted,
     issuerCashCents,
     issuerCashPurchases,
+    issuerBonusCents,
     matched,
     purchases,
     opportunities,

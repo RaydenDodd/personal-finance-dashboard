@@ -99,6 +99,46 @@ describe('credit card rewards', () => {
     expect(identifyProduct({ name: 'Discover it' })).toBe('discover');
   });
 
+  it('uses exact account-specific reward descriptors and keeps a promotional reward out of spending', () => {
+    const transaction = {
+      id: 'purchase',
+      accountId: 'attune',
+      time: new Date(2026, 5, 24, 12),
+      transactionType: TRANSACTION_TYPES.expense,
+      amount: 50,
+      refAmount: 50,
+      currencyCode: 'USD',
+      categoryId: 'other',
+      note: '  VERIFIED   PET SALON ',
+    } as TransactionModel;
+    const result = summarizeRewards({
+      cards: [
+        {
+          id: 'attune',
+          product: cardProducts.attune,
+          rewardMerchants: new Map([['verified pet salon', 'pets']]),
+          issuerBonuses: [
+            {
+              accountId: 'attune',
+              sourceId: 'offer',
+              date: '2026-06-24',
+              description: 'Welcome cash',
+              rewardCents: 10000,
+            },
+          ],
+        },
+        { id: 'other', product: cardProducts.attune },
+      ],
+      transactions: [transaction, { ...transaction, id: 'other-purchase' as RecordId, accountId: 'other' as RecordId }],
+      categoryName: () => 'Other',
+      from: '2026-06-01',
+      to: '2026-06-30',
+    });
+    expect(result.rows.get('pets')).toMatchObject({ spend: 50, earned: 2 });
+    expect(result.rows.get('other')).toMatchObject({ spend: 50, earned: 0.5 });
+    expect(result).toMatchObject({ spend: 100, earned: 102.5, issuerBonusCents: 10000, issuerCashPurchases: 0 });
+  });
+
   it('maps groceries by issuer code and supports explicit online retail', () => {
     expect(classifyPurchase({ mcc: '5411', name: 'Shopping' })).toBe('groceries');
     expect(classifyPurchase({ mcc: '5311', name: 'Online retail' })).toBe('onlineRetail');

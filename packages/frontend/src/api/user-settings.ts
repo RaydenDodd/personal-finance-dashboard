@@ -4,6 +4,8 @@ import type {
   CategoryMappingPreset,
   CategoryOrder,
   CreditCardPointValuation,
+  CreditCardRewardMerchantRules,
+  CreditCardIssuerBonus,
   FireSettings,
   FireSettingsSnapshot,
   PAYMENT_TYPES,
@@ -126,6 +128,8 @@ export interface UserSettingsSchema {
   };
   includeCreditLimitInStats?: boolean;
   creditCardPointValuations?: CreditCardPointValuation[];
+  creditCardRewardMerchantRules?: CreditCardRewardMerchantRules[];
+  creditCardIssuerBonuses?: CreditCardIssuerBonus[];
   /**
    * Let bank-sync transfer auto-linking pair a synced transaction with a
    * manually-created one. Off when unset.

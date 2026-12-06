@@ -50,6 +50,12 @@ export function useCreditCardWallet() {
           rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
           pointRedemptionId: pref?.pointRedemptionId,
           pointValuation: settings.value?.creditCardPointValuations?.find(({ accountId }) => accountId === account.id),
+          rewardMerchants: new Map(
+            settings.value?.creditCardRewardMerchantRules
+              ?.find(({ accountId }) => accountId === account.id)
+              ?.merchants.map(({ descriptor, category }) => [descriptor, category]),
+          ),
+          issuerBonuses: settings.value?.creditCardIssuerBonuses?.filter(({ accountId }) => accountId === account.id),
           productId,
           onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
           pref,

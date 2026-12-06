@@ -182,7 +182,7 @@ const stats = computed(() => [
     icon: ArrowDownLeftIcon,
     tone: 'bg-success/10 text-success-text',
   },
-  ...(dataReady.value && summary.value.issuerCashPurchases
+  ...(dataReady.value && (summary.value.issuerCashPurchases || summary.value.issuerBonusCents)
     ? [
         {
           label: 'Issuer-reported cash back',
@@ -194,7 +194,10 @@ const stats = computed(() => [
       ]
     : []),
   {
-    label: dataReady.value && summary.value.issuerCashPurchases ? 'Rewards incl. estimates' : 'Est. rewards',
+    label:
+      dataReady.value && (summary.value.issuerCashPurchases || summary.value.issuerBonusCents)
+        ? 'Rewards incl. estimates'
+        : 'Est. rewards',
     detail: 'From synced purchases',
     value: dataReady.value ? formatBaseCurrency(summary.value.earned) : '—',
     icon: SparklesIcon,
@@ -202,7 +205,9 @@ const stats = computed(() => [
   },
   {
     label: 'Avg. reward rate',
-    value: dataReady.value ? percent(summary.value.earned, summary.value.modeledSpend) : '—',
+    value: dataReady.value
+      ? percent(summary.value.earned - summary.value.issuerBonusCents / 100, summary.value.modeledSpend)
+      : '—',
     icon: PercentIcon,
     tone: 'bg-success/10 text-success-text',
   },
@@ -435,7 +440,7 @@ function viewRewardPurchases({
                       <dt class="text-muted-foreground">Foreign fee</dt>
                       <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
                     </div>
-                    <div v-if="dataReady && summary.byCard.get(card.id)?.issuerCashPurchases">
+                    <div v-if="dataReady && summary.byCard.get(card.id)?.issuerCashCents">
                       <dt class="text-muted-foreground">Issuer-reported cash back</dt>
                       <dd class="text-success-text font-medium">
                         {{
@@ -445,6 +450,13 @@ function viewRewardPurchases({
                       <dd class="text-muted-foreground text-xs">
                         {{ summary.byCard.get(card.id)?.issuerCashPurchases.toLocaleString() }} purchases with issuer
                         data
+                      </dd>
+                      <dd v-if="summary.byCard.get(card.id)?.issuerBonusCents" class="text-muted-foreground text-xs">
+                        Includes
+                        {{
+                          formatAmountByCurrencyCode((summary.byCard.get(card.id)?.issuerBonusCents ?? 0) / 100, 'USD')
+                        }}
+                        in promotional rewards
                       </dd>
                     </div>
                     <div>

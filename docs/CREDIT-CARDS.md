@@ -18,7 +18,7 @@ For Amex Blue Cash Everyday, the online retail estimate uses the Internet Purcha
 
 ## Issuer downloads and rewards evidence
 
-See the [private financial source archive](FINANCIAL-DOWNLOADS.md) for issuer CSVs, account folders, and prior import results. The app records purchase rewards, refund adjustments and statement redemptions separately. Multiple rates on one charge affect its combined reward without adding another purchase. Issuer rates can confirm cash earned even when the export omits the qualifying category. An Amex online channel label or verified merchant rule improves the spend estimate, while cap progress remains an estimate where the export lacks category detail.
+See the [private financial source archive](FINANCIAL-DOWNLOADS.md) for issuer CSVs, account folders, and prior import results. The app records purchase rewards, refund adjustments, promotional rewards and statement redemptions separately. Multiple rates on one charge affect its combined reward without adding another purchase. A verified issuer descriptor can classify future wallet purchases on that owner's card when the feed lacks a more specific category. These matches use the full description, so a store purchase and an online order can earn different rates. The card's eligibility rules, calendar and caps still apply to each purchase. Issuer rates can confirm cash earned even when an export omits the qualifying category.
 
 ## FICO score history
 
