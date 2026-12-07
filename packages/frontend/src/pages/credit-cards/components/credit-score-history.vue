@@ -144,14 +144,6 @@ function save() {
       <p v-else class="text-muted-foreground text-sm">
         No scores saved from {{ activeSource.label }}. Add a score or paste several dates to start your history.
       </p>
-      <a
-        :href="activeSource.url"
-        class="text-primary inline-flex items-center gap-1 text-sm hover:underline"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Open {{ activeSource.label }} <ArrowUpRightIcon class="size-4" aria-hidden="true" />
-      </a>
     </CardContent>
   </Card>
 
@@ -159,9 +151,22 @@ function save() {
     <template #title>Add FICO scores</template>
     <template #description>{{ activeSource.label }} · {{ activeSource.model }} · {{ activeSource.bureau }}</template>
     <form class="space-y-3" @submit.prevent="save">
-      <p class="text-muted-foreground text-sm">
-        Upload your Amex credit score history CSV or enter one YYYY-MM-DD,score row per observation.
-      </p>
+      <SelectField
+        :model-value="activeSource"
+        :values="creditScoreSources"
+        placeholder="Select a score source"
+        label="Source"
+        size="sm"
+        @update:model-value="selected = $event?.value"
+      />
+      <a
+        :href="activeSource.url"
+        class="text-primary-text inline-flex items-center gap-1 text-sm hover:underline"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Open {{ activeSource.label }} <ArrowUpRightIcon class="size-4" aria-hidden="true" />
+      </a>
       <label class="grid gap-1.5 text-sm">
         Credit score CSV
         <input

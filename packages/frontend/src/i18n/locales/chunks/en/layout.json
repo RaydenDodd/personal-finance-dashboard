@@ -12,7 +12,7 @@
   "creditCardCaps": {
     "estimatedRemaining": "{amount} left by estimate",
     "trackedOverCap": "{amount} tracked over cap",
-    "confirmedByYou": "Cap reached · confirmed by you",
+    "confirmedByYou": "Confirmed {date}",
     "markReached": "Mark cap reached",
     "clearConfirmation": "Clear confirmation"
   },
@@ -26,16 +26,9 @@
   "creditCardRewardTotals": {
     "breakdown": "Rewards breakdown",
     "estimated": "Estimated rewards earned",
-    "estimatedDescription": "Updates as purchases sync. Uses card rates, caps and point values, with saved issuer amounts where supported.",
-    "estimatedExample": "A $100 dining purchase at 4% earns $4 before reaching a cap.",
-    "issuer": "Issuer-reported cash back",
-    "issuerDescription": "Cash back recorded in available issuer data, including applicable bonuses and reversals.",
-    "issuerExample": "If an issuer export confirms $3 earned on a purchase, that $3 counts here.",
-    "issuerPurchaseCount": "Issuer data covers {count} purchases.",
-    "noIssuerEvidence": "No issuer cash-back amounts recorded in this period.",
+    "estimatedDescription": "From synced purchases and card rules.",
     "posted": "Posted rewards",
-    "postedDescription": "Identifiable rewards credits posted to a statement in this period. The rewards may have been earned earlier.",
-    "postedExample": "A $25 redemption counts when the statement credit posts."
+    "postedDescription": "Rewards applied as statement credits."
   },
   "navigation": {
     "dashboard": "Dashboard",

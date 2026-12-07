@@ -19,7 +19,7 @@ export function useCreditCardWallet() {
   const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
   const { categoriesMap, isFetched: categoriesFetched } = storeToRefs(useCategoriesStore());
   const { user } = storeToRefs(useUserStore());
-  const { data: settings } = useUserSettings();
+  const { data: settings, patch, isPatching } = useUserSettings();
   const storageKey = computed(() => `credit-card-wallet:${user.value?.id ?? 'signed-out'}`);
   const preferences = useStorage<Record<string, CardPreferences>>(storageKey, {});
   const cards = computed(() =>
@@ -59,6 +59,7 @@ export function useCreditCardWallet() {
           issuerBonuses: settings.value?.creditCardIssuerBonuses?.filter(({ accountId }) => accountId === account.id),
           productId,
           onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
+          capConfirmations: settings.value?.creditCardCapConfirmations,
           pref,
           simpleFin,
           name: product?.name ?? account.name,
@@ -120,6 +121,9 @@ export function useCreditCardWallet() {
     cards,
     accountIds,
     settings,
+    setCapConfirmation: (key: string, confirmed: boolean) =>
+      patch({ creditCardCapConfirmations: { [key]: confirmed ? new Date().toISOString() : null } }),
+    isPatchingCapConfirmation: isPatching,
     preferences,
     categoriesMap,
     categoriesFetched,

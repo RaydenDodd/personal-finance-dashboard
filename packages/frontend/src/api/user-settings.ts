@@ -132,6 +132,7 @@ export interface UserSettingsSchema {
   creditCardRewardMerchantRules?: CreditCardRewardMerchantRules[];
   creditCardIssuerBonuses?: CreditCardIssuerBonus[];
   creditCardPointReports?: CreditCardPointReport[];
+  creditCardCapConfirmations?: Record<string, string | null>;
   /**
    * Let bank-sync transfer auto-linking pair a synced transaction with a
    * manually-created one. Off when unset.

@@ -55,6 +55,25 @@ describe('page layout settings', () => {
   });
 });
 
+describe('credit card cap confirmations', () => {
+  it('patches one cap timestamp and clears it without removing a different cap', () => {
+    const dining = '00000000-0000-4000-8000-000000000001:2026-Q4:Dining';
+    const retail = '00000000-0000-4000-8000-000000000002:2026:U.S. online retail';
+    const confirmedAt = '2026-12-07T01:15:21.000Z';
+    const stored = ZodSettingsSchema.parse({ creditCardCapConfirmations: { [retail]: confirmedAt } });
+    const record = ZodSettingsPatchSchema.parse({ creditCardCapConfirmations: { [dining]: confirmedAt } });
+    const saved = ZodSettingsSchema.parse(mergeIntoStoredSettings({ stored, incoming: record }));
+    expect(saved.creditCardCapConfirmations).toEqual({ [retail]: confirmedAt, [dining]: confirmedAt });
+
+    const clear = ZodSettingsPatchSchema.parse({ creditCardCapConfirmations: { [dining]: null } });
+    const cleared = ZodSettingsSchema.parse(mergeIntoStoredSettings({ stored: saved, incoming: clear }));
+    expect(cleared.creditCardCapConfirmations).toEqual({ [retail]: confirmedAt, [dining]: null });
+    expect(ZodSettingsPatchSchema.safeParse({ creditCardCapConfirmations: { [dining]: '2026-12-06' } }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe('weekly transaction email settings', () => {
   it('supports independent enable and disable preference updates', () => {
     const enabled = ZodSettingsSchema.parse({ weeklyTransactionEmail: true });

@@ -258,6 +258,10 @@ describe('credit card rewards', () => {
       spend: 529,
       transactionIds: new Set(['rail', 'metro', 'explicit']),
     });
+    expect(getRewardCategorySpending({ totals, categories: ['dining'] })).toEqual({
+      spend: 12,
+      transactionIds: new Set(['cafe']),
+    });
     expect(getRewardCategorySpending({ totals, categories: ['fitness'] })).toEqual({
       spend: 34,
       transactionIds: new Set(['gym']),
@@ -334,6 +338,60 @@ describe('credit card rewards', () => {
     expect(estimatePurchase({ ...purchase, date: '2026-11-15' }).earned).toBe(1);
     expect(estimatePurchase({ ...purchase, date: '2027-01-01' }).earned).toBe(3);
   });
+
+  it.each([
+    { product: cardProducts.altitudeGo, category: 'dining', month: 10, strategy: 'quarter', bonus: 4 },
+    { product: cardProducts.blueCash, category: 'groceries', month: 10, strategy: 'year', bonus: 3 },
+    { product: cardProducts.discover, category: 'dining', month: 4, strategy: 'rotating quarter', bonus: 5 },
+  ] as const)(
+    'confirms a $strategy cap from the click and keeps the selected-period spend total',
+    ({ product, category, month, bonus }) => {
+      const card = { id: 'card', product, capConfirmations: {} as Record<string, string | null> };
+      const date = `2026-${String(month + 1).padStart(2, '0')}-15`;
+      const purchase = { card, category, amount: 100, foreign: false, usage: new Map<string, number>(), date };
+      const before = new Date(2026, month, 15, 10);
+      const after = new Date(2026, month, 15, 14);
+      const { key, rule } = estimatePurchase(purchase);
+      expect(key).toBeDefined();
+      expect(rule).toBeDefined();
+      card.capConfirmations[key!] = new Date(2026, month, 15, 12).toISOString();
+      expect(estimatePurchase({ ...purchase, time: before }).units).toBe(100 * bonus);
+      expect(estimatePurchase({ ...purchase, time: after }).units).toBe(100);
+      expect(estimatePurchase({ ...purchase, prospective: true }).units).toBe(100);
+      const transaction = (id: string, time: Date) =>
+        ({
+          id,
+          time,
+          accountId: card.id,
+          transactionType: TRANSACTION_TYPES.expense,
+          amount: 100,
+          refAmount: 100,
+          currencyCode: 'USD',
+          categoryId: category,
+        }) as TransactionModel;
+      const report = summarizeRewards({
+        cards: [card],
+        transactions: [
+          transaction('earlier-window', new Date(2026, 0, 12)),
+          transaction('before', before),
+          transaction('after', after),
+        ],
+        categoryName: () => (category === 'dining' ? 'Restaurant, fast-food' : 'Groceries'),
+        from: '2026-01-01',
+        to: date,
+        includeTransactionRewards: true,
+      });
+      expect(report.byTransaction.get('after' as RecordId)).toMatchObject({ overCapSpend: 100 });
+      expect(report.byCard.get(card.id)?.ruleSpending.get(rule!)?.spend).toBe(
+        product === cardProducts.discover ? 200 : 300,
+      );
+      expect(estimatePurchase({ ...purchase, date: '2027-01-01' }).units).toBe(
+        product === cardProducts.discover ? 100 : 100 * bonus,
+      );
+      card.capConfirmations[key!] = null;
+      expect(estimatePurchase({ ...purchase, time: after }).units).toBe(100 * bonus);
+    },
+  );
 
   it('starts Discover bonuses on the first day and shares the cap across eligible categories', () => {
     const card = { id: 'd', product: cardProducts.discover };

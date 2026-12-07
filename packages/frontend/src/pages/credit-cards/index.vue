@@ -40,7 +40,6 @@ import {
   categoryLabel,
   getPointRedemption,
   getRewardCapProgress,
-  getRewardCategorySpending,
   pointValueInDollars,
   summarizeRewards,
 } from './rewards';
@@ -53,6 +52,8 @@ const {
   cards,
   accountIds,
   settings,
+  setCapConfirmation,
+  isPatchingCapConfirmation,
   preferences,
   categoriesMap,
   categoriesFetched,
@@ -64,8 +65,6 @@ const { user, isDemo } = storeToRefs(useUserStore());
 const { formatBaseCurrency, formatAmountByCurrencyCode } = useFormatCurrency();
 const expanded = ref<string>();
 const today = new Date();
-const todayKey = format(today, 'yyyy-MM-dd');
-const currentYear = format(today, 'yyyy');
 const thisYear = startOfYear(today);
 const selectedPeriod = ref<Period>({ from: thisYear, to: endOfYear(today) });
 const reportStart = computed(() => selectedPeriod.value.from);
@@ -132,15 +131,14 @@ const expandedRewardRules = computed(() => {
     .filter(({ quarter }) => !quarter || (quarter >= firstQuarter && quarter <= lastQuarter))
     .map((rule) => {
       const spending =
-        !rule.cap && dataReady.value && !card.account.excludeFromStats
-          ? getRewardCategorySpending({ totals, categories: rule.categories })
+        dataReady.value && card.rewardsModeled
+          ? (totals?.ruleSpending.get(rule) ?? { spend: 0, transactionIds: new Set<string>() })
           : undefined;
       return {
         rule,
         spending,
-        spendShare: spending && cardSpend > 0 ? Math.min(100, (spending.spend / cardSpend) * 100) : undefined,
-        isOnlineRetailCap:
-          rule.categories.includes('onlineRetail') && Boolean(rule.cap && !rule.quarter && !rule.quarterlyCap),
+        spendShare:
+          !rule.cap && spending && cardSpend > 0 ? Math.min(100, (spending.spend / cardSpend) * 100) : undefined,
         caps:
           dataReady.value && card.rewardsModeled
             ? getRewardCapProgress({
@@ -215,13 +213,6 @@ const stats = computed(() => [
 
 function updatePreferences(id: string, change: Partial<CardPreferences>) {
   preferences.value = { ...preferences.value, [id]: { ...preferences.value[id], ...change } };
-}
-
-function updateOnlineRetailCap({ id, year, confirmed }: { id: string; year: string; confirmed: boolean }) {
-  const confirmations = { ...preferences.value[id]?.onlineRetailCapConfirmedOn };
-  if (confirmed) confirmations[year] = todayKey;
-  else delete confirmations[year];
-  updatePreferences(id, { onlineRetailCapConfirmedOn: confirmations });
 }
 
 function viewRewardPurchases({
@@ -481,23 +472,6 @@ function viewRewardPurchases({
                           </template>
                         </RewardTotalsDialog>
                       </dd>
-                      <dd v-if="card.pointValuation" class="text-muted-foreground text-xs">
-                        {{ getPointRedemption({ card, date: format(reportStart, 'yyyy-MM-dd') })?.centsPerPoint }}¢ per
-                        point
-                        <template
-                          v-if="
-                            format(reportStart, 'yyyy-MM-dd') < card.pointValuation.effectiveFrom &&
-                            format(reportEnd, 'yyyy-MM-dd') >= card.pointValuation.effectiveFrom
-                          "
-                        >
-                          before {{ format(parseISO(card.pointValuation.effectiveFrom), 'MMM d, yyyy') }} ·
-                          {{ getPointRedemption({ card, date: format(reportEnd, 'yyyy-MM-dd') })?.centsPerPoint }}¢
-                          after
-                        </template>
-                      </dd>
-                      <dd v-else-if="card.product?.pointRedemptions" class="text-muted-foreground text-xs">
-                        {{ getPointRedemption({ card })?.method }} value
-                      </dd>
                     </div>
                   </dl>
 
@@ -546,18 +520,8 @@ function viewRewardPurchases({
                         <dd class="text-muted-foreground">{{ method.centsPerPoint }}¢ per point</dd>
                       </div>
                     </dl>
-                    <p v-if="card.pointValuation" class="text-muted-foreground text-xs">
-                      {{
-                        card.product.pointRedemptions.find(({ id }) => id === card.pointValuation?.beforeMethod)?.method
-                      }}
-                      before {{ format(parseISO(card.pointValuation.effectiveFrom), 'MMM d, yyyy') }}.
-                      {{
-                        card.product.pointRedemptions.find(({ id }) => id === card.pointValuation?.afterMethod)?.method
-                      }}
-                      starting that day.
-                    </p>
-                    <label v-else class="flex flex-wrap items-center gap-2 text-xs">
-                      Value used in dashboard and purchase comparison
+                    <label v-if="!card.pointValuation" class="flex flex-wrap items-center gap-2 text-sm">
+                      Point valuation
                       <select
                         :class="controlClass"
                         :value="getPointRedemption({ card })?.id"
@@ -570,13 +534,11 @@ function viewRewardPurchases({
                         </option>
                       </select>
                     </label>
-                    <details class="text-muted-foreground text-xs">
-                      <summary class="w-fit cursor-pointer">How these points are estimated</summary>
-                      <p class="my-2">
-                        We estimate points from synced purchases, subtract linked refunds, and apply category rates.
-                        Earlier purchases count toward caps. The dollar estimate uses the selected redemption value.
-                        Your issuer shows your actual points balance.
-                      </p>
+                    <details
+                      v-if="card.rewardsModeled && summary.byCard.get(card.id)?.categories.size"
+                      class="text-muted-foreground text-sm"
+                    >
+                      <summary class="w-fit cursor-pointer">Points by category</summary>
                       <table
                         v-if="card.rewardsModeled && summary.byCard.get(card.id)?.categories.size"
                         class="divide-border w-full divide-y text-xs"
@@ -624,14 +586,8 @@ function viewRewardPurchases({
                         <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
                         Rewards categories
                       </h3>
-                      <p class="text-muted-foreground text-sm">
-                        {{ earnRate(card.product, card.product.baseRate) }} on other eligible purchases.
-                      </p>
-                      <p v-if="card.productId === 'discover'" class="text-muted-foreground text-sm">
-                        {{ $t('discoverCalendar.assumption') }}
-                      </p>
                       <details
-                        v-for="{ rule, spending, spendShare, caps, isOnlineRetailCap } in expandedRewardRules"
+                        v-for="{ rule, spending, spendShare, caps } in expandedRewardRules"
                         :key="rule.label"
                         class="group/reward border-border rounded-md border px-3 py-2 text-sm"
                       >
@@ -647,11 +603,9 @@ function viewRewardPurchases({
                                 earnRate(card.product, rule.rate)
                               }}</span>
                             </span>
-                            <span v-if="spending" class="text-muted-foreground whitespace-nowrap tabular-nums">
+                            <span class="text-muted-foreground whitespace-nowrap tabular-nums">
                               {{
-                                $t('creditCardSpending.amountSpent', {
-                                  amount: formatAmountByCurrencyCode(spending.spend, card.account.currencyCode),
-                                })
+                                spending ? formatAmountByCurrencyCode(spending.spend, card.account.currencyCode) : '—'
                               }}
                             </span>
                           </span>
@@ -690,10 +644,6 @@ function viewRewardPurchases({
                           {{ $t('creditCardSpending.viewTransactions') }}
                           <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
                         </Button>
-                        <p v-if="rule.cap" class="mt-1">
-                          Bonus cap {{ formatAmountByCurrencyCode(rule.cap, 'USD') }} in eligible spend
-                          {{ rule.quarter || rule.quarterlyCap ? 'per quarter' : 'per calendar year' }}.
-                        </p>
                         <ul v-if="caps.length" class="divide-border mt-2 divide-y">
                           <li v-for="cap in caps" :key="cap.key" class="space-y-1 py-2">
                             <div class="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -734,14 +684,17 @@ function viewRewardPurchases({
                             <div class="flex flex-wrap justify-between gap-x-2 text-xs">
                               <span :class="cap.remaining ? 'text-muted-foreground' : 'text-warning-text'">
                                 {{
-                                  cap.confirmedReached
-                                    ? $t('creditCardCaps.confirmedByYou')
+                                  cap.confirmedReached && cap.confirmation
+                                    ? $t('creditCardCaps.confirmedByYou', {
+                                        date: format(
+                                          parseISO(cap.confirmation),
+                                          cap.confirmation.length === 10 ? 'MMM d' : 'MMM d, p',
+                                        ),
+                                      })
                                     : cap.remaining
-                                      ? isOnlineRetailCap
-                                        ? $t('creditCardCaps.estimatedRemaining', {
-                                            amount: formatAmountByCurrencyCode(cap.remaining, 'USD'),
-                                          })
-                                        : `${formatAmountByCurrencyCode(cap.remaining, 'USD')} left`
+                                      ? $t('creditCardCaps.estimatedRemaining', {
+                                          amount: formatAmountByCurrencyCode(cap.remaining, 'USD'),
+                                        })
                                       : 'Cap reached'
                                 }}
                               </span>
@@ -772,22 +725,13 @@ function viewRewardPurchases({
                               </button>
                             </div>
                             <Button
-                              v-if="
-                                isOnlineRetailCap &&
-                                (cap.confirmedReached ||
-                                  (cap.remaining && reportIncludesToday && cap.label === currentYear))
-                              "
+                              v-if="cap.confirmedReached || (reportIncludesToday && isSameDay(cap.period.to, today))"
                               variant="ghost-primary"
                               size="xs"
                               type="button"
+                              :disabled="isPatchingCapConfirmation"
                               class="-ml-2"
-                              @click="
-                                updateOnlineRetailCap({
-                                  id: card.id,
-                                  year: cap.label,
-                                  confirmed: !cap.confirmedReached,
-                                })
-                              "
+                              @click="setCapConfirmation(cap.key, !cap.confirmedReached)"
                             >
                               {{
                                 $t(
