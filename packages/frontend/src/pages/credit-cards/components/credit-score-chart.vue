@@ -1,15 +1,21 @@
 <script setup lang="ts">
+import { nearestChartPoint } from '@/composable/charts/chart-hit-testing';
+import { useChartInteraction } from '@/composable/charts/use-chart-interaction';
 import { FICO_SCORE_MAX, FICO_SCORE_MIN, type CreditScoreObservation } from '@bt/shared/types';
 import { useElementSize } from '@vueuse/core';
-import { extent, line, scaleLinear, scaleTime } from 'd3';
+import { extent, line, pointer, scaleLinear, scaleTime } from 'd3';
 import { format, parseISO } from 'date-fns';
 import { computed, ref } from 'vue';
 
 const props = defineProps<{ observations: CreditScoreObservation[]; fill?: boolean }>();
-const container = ref<HTMLElement>();
+const container = ref<HTMLElement | null>(null);
 const { width, height: availableHeight } = useElementSize(container);
 const height = computed(() => (props.fill ? Math.max(140, Math.round(availableHeight.value) - 24) : 214));
 const selectedDate = ref<number>();
+const { dismiss, isScrolling } = useChartInteraction({
+  containerRef: container,
+  clear: () => (selectedDate.value = undefined),
+});
 const selectedIndex = computed(() => {
   const index = chart.value?.points.findIndex(({ date }) => +date === selectedDate.value) ?? -1;
   return index >= 0 ? index : (chart.value?.points.length ?? 1) - 1;
@@ -19,6 +25,7 @@ const margin = { top: 12, right: 12, bottom: 28, left: 35 };
 const chart = computed(() => {
   const chartWidth = Math.max(width.value, 180);
   const points = props.observations.map(({ date, score }) => ({ date: parseISO(date), score }));
+  points.sort((a, b) => +a.date - +b.date);
   const [first, last] = extent(points, ({ date }) => date);
   if (!first || !last || first.getTime() === last.getTime()) return null;
   const scores = points.map(({ score }) => score);
@@ -34,15 +41,12 @@ const chart = computed(() => {
   return { chartWidth, right, bottom, points, x, y, path, first, last };
 });
 
-function selectPoint(event: MouseEvent) {
-  if (!chart.value) return;
-  const { points, x, chartWidth } = chart.value;
-  const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-  const position = ((event.clientX - bounds.left) * chartWidth) / bounds.width;
-  const nearest = points.reduce((best, point) =>
-    Math.abs(x(point.date) - position) < Math.abs(x(best.date) - position) ? point : best,
-  );
-  selectedDate.value = +nearest.date;
+function selectPoint(event: PointerEvent) {
+  if (!chart.value || isScrolling()) return;
+  const { points, x } = chart.value;
+  const [position] = pointer(event);
+  const nearest = nearestChartPoint(points, +x.invert(position), (point) => +point.date);
+  if (nearest) selectedDate.value = +nearest.date;
 }
 
 function moveSelection(step: number) {
@@ -61,15 +65,24 @@ function moveSelection(step: number) {
     <svg
       v-if="chart"
       :viewBox="`0 0 ${chart.chartWidth} ${height}`"
-      class="focus-visible:ring-ring block w-full cursor-crosshair rounded-sm focus-visible:ring-1"
+      class="focus-visible:ring-ring block w-full cursor-crosshair touch-pan-y rounded-sm focus-visible:ring-1 focus-visible:outline-none"
       :class="fill && 'min-h-0 flex-1'"
       role="img"
-      aria-label="FICO score trend by observation date. Select a point or use the arrow keys."
+      aria-label="FICO score trend by observation date. Move across the chart, tap, or use the arrow keys."
       tabindex="0"
-      @click="selectPoint"
+      @pointermove="selectPoint"
+      @pointerup="selectPoint"
+      @pointerleave="$event.pointerType !== 'touch' && dismiss()"
       @keydown.left.prevent="moveSelection(-1)"
       @keydown.right.prevent="moveSelection(1)"
     >
+      <rect
+        :x="margin.left"
+        :y="margin.top"
+        :width="chart.right - margin.left"
+        :height="chart.bottom - margin.top"
+        fill="transparent"
+      />
       <g v-for="tick in chart.y.ticks(4)" :key="tick" class="text-muted-foreground">
         <line
           :x1="margin.left"
@@ -90,6 +103,15 @@ function moveSelection(step: number) {
         </text>
       </g>
       <path :d="chart.path ?? undefined" fill="none" class="stroke-primary stroke-2" />
+      <line
+        v-if="selectedPoint && selectedDate === +selectedPoint.date"
+        :x1="chart.x(selectedPoint.date)"
+        :x2="chart.x(selectedPoint.date)"
+        :y1="margin.top"
+        :y2="chart.bottom"
+        class="stroke-muted-foreground pointer-events-none opacity-60"
+        stroke-dasharray="3 3"
+      />
       <g v-if="chart.points.length <= 120" class="fill-primary">
         <circle
           v-for="point in chart.points"
