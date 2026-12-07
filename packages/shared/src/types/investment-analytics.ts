@@ -8,7 +8,7 @@ export interface InvestmentMetric {
   reason?: string;
 }
 export interface InvestmentClassification {
-  classificationSources?: Partial<Record<'sector' | 'industry', string>>;
+  classificationSources?: Partial<Record<'sector' | 'industry' | 'country', string>>;
   sector?: string;
   industry?: string;
   country?: string;

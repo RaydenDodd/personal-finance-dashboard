@@ -29,6 +29,8 @@ import * as UsersCurrencies from '@models/users-currencies.model';
 import { withDeduplication } from '@services/common/with-deduplication';
 import { latestSnapshot } from '@services/investments/broker-records/schema';
 import { fillMissingCompanyClassifications } from '@services/investments/classification-values';
+import { loadIssuerSectorCatalogs } from '@services/investments/composition/issuer-sector-catalog';
+import { applyIssuerSectors } from '@services/investments/composition/issuer-sector-matching';
 import { isCompositionIdentityConflict, isFundSecurity } from '@services/investments/composition/registry';
 import {
   compositionStatuses,
@@ -426,14 +428,15 @@ async function getAnalyticsImpl({
     h.unrealizedPercent = percent(h.unrealizedGain, h.costBasis);
     h.weight = percent(h.marketValue, marketValue ?? new Big(knownSecurities).plus(knownCash).toString());
   }
-  const buildComposition = () => {
+  const buildComposition = async () => {
     const allocationValue = marketValue ?? new Big(knownSecurities).plus(knownCash).toString();
     const exposure = lookThrough(holdings, fundSnapshots, allocationValue);
-    fillMissingCompanyClassifications(exposure.filter(isCompanyExposure), securities);
-    fillMissingCompanyClassifications(
-      holdings.filter((h) => !h.isFund && h.assetClass === 'stocks'),
-      securities,
-    );
+    const companies = exposure.filter(isCompanyExposure);
+    const directCompanies = holdings.filter((h) => !h.isFund && h.assetClass === 'stocks');
+    const catalogs = await loadIssuerSectorCatalogs();
+    applyIssuerSectors([...companies, ...directCompanies], securities, catalogs);
+    fillMissingCompanyClassifications(companies, securities);
+    fillMissingCompanyClassifications(directCompanies, securities);
     const fundValue = sum(holdings.filter((h) => h.isFund).map((h) => h.marketValue));
     const coveredFundValue = sum(
       holdings
@@ -670,7 +673,7 @@ async function getAnalyticsImpl({
     'Reinvestment and interest attribution require explicit source evidence; unknown reinvestment is not labeled cash.',
   ];
   if (focusedComposition) {
-    const composition = overlapPair ? undefined : buildComposition();
+    const composition = overlapPair ? undefined : await buildComposition();
     const result: InvestmentAnalytics = {
       generatedAt: new Date().toISOString(),
       selectedPortfolioIds: ids,
@@ -1344,7 +1347,7 @@ async function getAnalyticsImpl({
         exactPoints[0]!.marketValue!,
       );
   phase('positionReturnsMs');
-  const { exposure, allocations, lookThroughCoverage, fundValue } = buildComposition();
+  const { exposure, allocations, lookThroughCoverage, fundValue } = await buildComposition();
   phase('fundExposureAndHealthMs');
   const priceRisk = currentHoldingsPriceRisk(
     holdings,

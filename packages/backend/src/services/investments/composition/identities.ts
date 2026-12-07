@@ -1,20 +1,22 @@
 import type { FundHoldingInput, InvestmentFundSnapshot } from '@bt/shared/types/investment-analytics';
 
-const issuerName = (name: string) =>
+export const issuerName = (name: string) =>
   name
     .toUpperCase()
     .replace(/\bCL\.?\s+([A-Z])\b/g, 'CLASS $1')
     .replace(/\b(CORP(?:ORATION)?|INC(?:ORPORATED)?|PLC|CO)\s*[-/]\s*([A-Z])$/g, '$1 CLASS $2')
     .replace(/\b(COMMON STOCK|CORPORATION|CORP|INCORPORATED|INC|PLC|LTD|LIMITED|CO|COMPANY)\b/g, '')
     .replace(/[^A-Z0-9]/g, '');
-const tickerKey = (symbol: string | null | undefined) => (symbol ?? '').toUpperCase().replace(/[.\- /]/g, '');
-const baseIssuerName = (name: string) => issuerName(name).replace(/CLASS[A-Z]$/, '');
-const usVenue = (venue: string | null | undefined) =>
+export const tickerKey = (symbol: string | null | undefined) => (symbol ?? '').toUpperCase().replace(/[.\- /]/g, '');
+export const baseIssuerName = (name: string) => issuerName(name).replace(/CLASS[A-Z]$/, '');
+export const usVenue = (venue: string | null | undefined) =>
   /^(XNAS|XNYS|ARCX|NASDAQ|NYSE|NMS|NAS|NGM|NCM|NYQ|PCX|ARCA|NYSEARCA|ASE|AMEX|XASE)$/i.test(venue ?? '');
-const strongId = (row: FundHoldingInput) => {
-  if (/^[A-Z0-9*@#]{9}$/.test(row.cusip ?? '')) return `cusip:${row.cusip}`;
-  if (/^US[A-Z0-9]{9}\d$/.test(row.isin ?? '')) return `cusip:${row.isin!.slice(2, 11)}`;
-  if (/^[A-Z]{2}[A-Z0-9]{10}$/.test(row.isin ?? '')) return `isin:${row.isin}`;
+export const strongId = (row: { id: string; cusip?: string | null; isin?: string | null }) => {
+  const cusip = row.cusip?.trim().toUpperCase();
+  const isin = row.isin?.trim().toUpperCase();
+  if (cusip && /^[A-Z0-9*@#]{9}$/.test(cusip)) return `cusip:${cusip}`;
+  if (isin && /^US[A-Z0-9]{9}\d$/.test(isin)) return `cusip:${isin.slice(2, 11)}`;
+  if (isin && /^[A-Z]{2}[A-Z0-9]{10}$/.test(isin)) return `isin:${isin}`;
   return /^(cusip|isin):/i.test(row.id)
     ? row.id.toLowerCase().startsWith('cusip:')
       ? `cusip:${row.id.slice(6).toUpperCase()}`
@@ -27,7 +29,7 @@ const displayTicker = (row: FundHoldingInput) =>
   row.symbol !== row.isin &&
   !/^SEC-|^DERIVATIVE-|^LIABILITIES$/.test(row.symbol) &&
   row.symbol.length < 20;
-type NativeIdentity = {
+export type NativeIdentity = {
   id: string;
   symbol?: string | null;
   name?: string | null;

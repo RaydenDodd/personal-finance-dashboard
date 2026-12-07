@@ -7,6 +7,8 @@ import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
+import { issuerName, strongId, tickerKey } from './identities';
+import type { IssuerSectorEntry } from './issuer-sector-matching';
 import { type CompositionAdapter, definitionFor } from './registry';
 
 export const COMPOSITION_PARSER_VERSION = '1.0.1';
@@ -319,7 +321,13 @@ const column = (header: string[], names: string[]) => {
   }
   return -1;
 };
-function parseIssuerRows(rows: string[][], symbol: string, adapter: CompositionAdapter, manualDate?: string): Parsed {
+function parseIssuerRows(
+  rows: string[][],
+  symbol: string,
+  adapter: CompositionAdapter,
+  manualDate?: string,
+  expectedName?: RegExp,
+): Parsed {
   const definition = definitionFor(symbol);
   const headerAt = rows.findIndex(
     (r) =>
@@ -340,7 +348,7 @@ function parseIssuerRows(rows: string[][], symbol: string, adapter: CompositionA
   if (headerAt < 0)
     throw new Error('Expected issuer holdings columns are missing. Import quarantined for schema review.');
   const metadata = rows.slice(0, headerAt).flat().join(' ');
-  if (adapter !== 'canonical-csv' && (!definition || !definition.namePattern.test(metadata)))
+  if (adapter !== 'canonical-csv' && !(expectedName ?? definition?.namePattern)?.test(metadata))
     throw new Error('The file does not identify the selected fund. Include the original issuer metadata.');
   const explicitTicker = rows
     .slice(0, headerAt)
@@ -466,6 +474,89 @@ function parseIssuerRows(rows: string[][], symbol: string, adapter: CompositionA
             : 'Issuer sector',
   };
 }
+const EQUITY_SECTORS = new Set([
+  'Communication',
+  'Communication Services',
+  'Consumer Discretionary',
+  'Consumer Staples',
+  'Energy',
+  'Financials',
+  'Health Care',
+  'Industrials',
+  'Information Technology',
+  'Materials',
+  'Real Estate',
+  'Utilities',
+]);
+
+/** Read classifications and bridge the CSV listings to identifiers reported by another issuer. */
+export async function parseIssuerSectorFiles({
+  classifications,
+  identifiers,
+  symbol,
+}: {
+  classifications: Buffer;
+  identifiers: Buffer;
+  symbol: 'IWV' | 'ACWI';
+}) {
+  const reference =
+    symbol === 'IWV'
+      ? { symbol: 'SPTM', name: /S&P\s+1500.*Composite Stock Market/i, pattern: /Russell\s+3000/i }
+      : { symbol: 'SPGM', name: /MSCI Global Stock Market/i, pattern: /MSCI\s+ACWI/i };
+  const [sheet] = await workbookRows(identifiers);
+  if (!sheet) throw new Error('Issuer classification worksheet is missing.');
+  const referenceRows = parseIssuerRows(sheet, reference.symbol, 'ssga-xlsx', undefined, reference.name);
+  const { asOf, holdings } = parseIssuerRows(
+    csvRows(classifications.toString('utf8')),
+    symbol,
+    'ishares-csv',
+    undefined,
+    reference.pattern,
+  );
+  if (Math.abs(Date.parse(asOf) - Date.parse(referenceRows.asOf)) > 7 * 86400000)
+    throw new Error('The classification and identifier source dates are too far apart.');
+
+  const listingKey = (row: FundHoldingInput) => {
+    // Equivalent issuer export spellings. Keep share classes distinct.
+    const name = row.name
+      .toUpperCase()
+      .replace(/\b(INC|CORP|CO|LTD|PLC)\s+([A-Z])$/i, '$1 CLASS $2')
+      .replace(/\s+SHARES$/, '')
+      .replace(/\/THE$/, '')
+      .replace(/\bINTL\b/g, 'INTERNATIONAL')
+      .replace(/\bSYS\b/g, 'SYSTEMS')
+      .replace(/\b(MATERIAL|INSTRUMENT)S\b/g, '$1');
+    return `${tickerKey(row.symbol)}:${issuerName(name)}:${row.currencyCode}`;
+  };
+  const referenceIds = new Map<string, Set<string>>();
+  for (const row of referenceRows.holdings) {
+    const id = strongId(row);
+    if (!id || row.assetClass !== 'Equity' || !row.currencyCode) continue;
+    const key = listingKey(row);
+    const ids = referenceIds.get(key) ?? new Set<string>();
+    ids.add(id);
+    referenceIds.set(key, ids);
+  }
+  const entries: IssuerSectorEntry[] = [];
+  for (const row of holdings) {
+    if (row.assetClass !== 'Equity' || !row.currencyCode || !row.sector || !EQUITY_SECTORS.has(row.sector)) continue;
+    const candidates = referenceIds.get(listingKey(row));
+    const id = strongId(row) ?? (candidates?.size === 1 ? [...candidates][0] : undefined);
+    // Retain venue-qualified listings for direct securities, even if no reference identifier was found.
+    if (!id && !row.id.startsWith('listing:')) continue;
+    entries.push({
+      id: id ?? row.id,
+      name: row.name,
+      symbol: row.symbol,
+      currencyCode: row.currencyCode,
+      exchange: row.exchange,
+      sector: row.sector,
+      country: row.country,
+    });
+  }
+  return { asOf, entries, sha256: hash(Buffer.concat([classifications, identifiers])) };
+}
+
 export interface CompositionFileInput {
   fundId: string;
   symbol: string;

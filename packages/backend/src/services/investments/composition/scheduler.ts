@@ -1,6 +1,7 @@
 import InvestmentFundSnapshots from '@models/investments/fund-holdings-snapshot.model';
 
 import { compositionRefreshDue } from './cadence';
+import { refreshIssuerSectorCatalogs } from './issuer-sector-catalog';
 import { definitionFor } from './registry';
 import {
   getCompositionAttempts,
@@ -19,6 +20,7 @@ export async function runDueCompositionRefreshes() {
     duplicates = 0,
     failed = 0;
   try {
+    await refreshIssuerSectorCatalogs();
     const configurations = await InvestmentFundSnapshots.findAll({
       where: { 'data.kind': 'refresh-configuration' },
       attributes: ['userId'],

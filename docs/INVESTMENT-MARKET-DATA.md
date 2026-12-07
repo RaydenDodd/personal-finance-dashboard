@@ -15,3 +15,11 @@ Actual production evidence after the history backfill: 79 holdings priced, daily
 A scheduled five-minute market-open tick has not been observed during this evening verification. No claim of continuously live quotes or live composition is made. Source compositions are delayed disclosures; see [the per-fund matrix](INVESTMENT-COMPOSITION-COMPLETION.md).
 
 The new intraday data exposed repeated Intl date-formatter construction in analytics. The deployed helper reuses its Eastern formatter. Following deployment, actual analytics returned successfully and SSH/service checks remained responsive, with no swap use observed. This supports the fix but does not by itself prove the cause of the earlier host freezes.
+
+## Company classifications for allocation
+
+SEC fund disclosures establish the real constituents and weights but often have no sector labels. The composition job supplements them with public iShares IWV and ACWI classifications, joined to State Street SPTM and SPGM identifiers using the issuer name, ticker and currency. Analytics applies the result by CUSIP or ISIN. Direct holdings without identifiers require an unambiguous name, ticker, currency and US listing match.
+
+The same reported sector is used for a matched company's direct and indirect exposure. The dated source links travel with the result. Reported iShares location can fill a missing country in this current view. Existing country evidence takes precedence. Catalog files supply no portfolio weights, values or positions. Industry still uses the existing source hierarchy, including stored company profiles. Unreported fund assets and unmatched classifications stay visible.
+
+The existing composition job checks the public files at startup and at 07:15 Eastern, at most once per source per Eastern date. The Redis catalog retains the last successful result if a download fails. A successful revision refreshes the cached investment analytics. Dashboard reads never request provider files.
