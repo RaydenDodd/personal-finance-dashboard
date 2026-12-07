@@ -852,20 +852,34 @@ function viewRewardPurchases({
                 </div>
               </article>
             </div>
-          </section>
 
-          <div class="min-w-0 space-y-4">
             <Card>
               <CardHeader class="px-4 pt-4 pb-3">
                 <CardTitle class="flex items-center gap-2 text-base">
-                  <BarChart3Icon class="text-primary-text size-4" aria-hidden="true" />
-                  {{ $t(`creditCardSpending.groupTitles.${spendingGroup}`) }}
+                  <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
+                  {{ $t('dashboard.widgets.cardRewards.coverageTitle') }}
                 </CardTitle>
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <p class="text-muted-foreground text-xs">{{ reportRange }}</p>
+              </CardHeader>
+              <CardContent class="px-4 pb-4">
+                <ScrollArea class="max-h-80" viewport-class="max-h-80 overscroll-contain-if-scrollable [&>div]:!block">
+                  <CreditCardCoverage />
+                </ScrollArea>
+              </CardContent>
+            </Card>
+            <CreditCardPurchasePicker />
+          </section>
+
+          <div class="min-w-0">
+            <Card>
+              <CardHeader class="px-4 pt-4 pb-3">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <CardTitle class="flex items-center gap-2 text-base">
+                    <BarChart3Icon class="text-primary-text size-4 shrink-0" aria-hidden="true" />
+                    {{ $t(`creditCardSpending.groupTitles.${spendingGroup}`) }}
+                  </CardTitle>
                   <div
                     :aria-label="$t('creditCardSpending.groupBy')"
-                    class="bg-muted/60 inline-flex gap-0.5 rounded-lg p-0.5"
+                    class="bg-muted/60 ml-auto inline-flex flex-wrap gap-0.5 rounded-lg p-0.5"
                     role="group"
                   >
                     <Button
@@ -880,6 +894,7 @@ function viewRewardPurchases({
                     >
                   </div>
                 </div>
+                <p class="text-muted-foreground text-xs">{{ reportRange }}</p>
               </CardHeader>
               <CardContent class="px-4 pb-4">
                 <p v-if="isError" class="text-destructive-text text-sm">
@@ -965,21 +980,6 @@ function viewRewardPurchases({
                 </div>
               </CardContent>
             </Card>
-
-            <Card>
-              <CardHeader class="px-4 pt-4 pb-3">
-                <CardTitle class="flex items-center gap-2 text-base">
-                  <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
-                  {{ $t('dashboard.widgets.cardRewards.coverageTitle') }}
-                </CardTitle>
-              </CardHeader>
-              <CardContent class="px-4 pb-4">
-                <ScrollArea class="max-h-80" viewport-class="max-h-80 overscroll-contain-if-scrollable [&>div]:!block">
-                  <CreditCardCoverage />
-                </ScrollArea>
-              </CardContent>
-            </Card>
-            <CreditCardPurchasePicker />
           </div>
         </div>
       </template>
