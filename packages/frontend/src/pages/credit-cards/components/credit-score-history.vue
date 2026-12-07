@@ -22,6 +22,12 @@ const { queryKey, isPending, isError, refetch, selected, activeSource, history, 
 const client = useQueryClient();
 const recent = computed(() => history.value.slice(-12).reverse());
 const dateLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
+const importSource = computed({
+  get: () => activeSource.value.value,
+  set: (value) => {
+    selected.value = value;
+  },
+});
 
 const importOpen = ref(false);
 const entry = ref('');
@@ -151,14 +157,17 @@ function save() {
     <template #title>Add FICO scores</template>
     <template #description>{{ activeSource.label }} · {{ activeSource.model }} · {{ activeSource.bureau }}</template>
     <form class="space-y-3" @submit.prevent="save">
-      <SelectField
-        :model-value="activeSource"
-        :values="creditScoreSources"
-        placeholder="Select a score source"
-        label="Source"
-        size="sm"
-        @update:model-value="selected = $event?.value"
-      />
+      <label class="grid gap-1.5 text-sm">
+        Source
+        <select
+          v-model="importSource"
+          class="border-input bg-background w-full min-w-0 rounded-md border px-2 py-1.5 text-base sm:text-sm"
+        >
+          <option v-for="provider in creditScoreSources" :key="provider.value" :value="provider.value">
+            {{ provider.label }}
+          </option>
+        </select>
+      </label>
       <a
         :href="activeSource.url"
         class="text-primary-text inline-flex items-center gap-1 text-sm hover:underline"
