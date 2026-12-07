@@ -1,15 +1,4 @@
 import {
-  ACCOUNT_CATEGORIES,
-  TRANSACTION_TYPES,
-  type AccountModel,
-  type CreditCardPointValuation,
-  type CreditCardIssuerBonus,
-  normalizeRewardMerchant,
-  type DiscoverIssuerPurchaseCategory,
-  type RecordId,
-  type TransactionModel,
-} from '@bt/shared/types';
-import {
   eachQuarterOfInterval,
   eachYearOfInterval,
   endOfQuarter,
@@ -20,6 +9,17 @@ import {
   parseISO,
 } from 'date-fns';
 
+import {
+  ACCOUNT_CATEGORIES,
+  TRANSACTION_TYPES,
+  type AccountModel,
+  type CreditCardPointValuation,
+  type CreditCardIssuerBonus,
+  normalizeRewardMerchant,
+  type DiscoverIssuerPurchaseCategory,
+  type RecordId,
+  type TransactionModel,
+} from '../types';
 import {
   type BonusCategory,
   type CardProduct,

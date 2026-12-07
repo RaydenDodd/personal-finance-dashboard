@@ -1,4 +1,4 @@
-import { ACCOUNT_TYPES, BANK_PROVIDER_TYPE, type AccountModel } from '@bt/shared/types';
+import { ACCOUNT_TYPES, BANK_PROVIDER_TYPE, type AccountModel } from '../types';
 
 export function getCreditBalanceMode({
   account,

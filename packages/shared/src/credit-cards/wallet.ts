@@ -3,8 +3,7 @@ import type {
   CreditCardPointReport,
   CreditCardPointValuation,
   CreditCardRewardMerchantRules,
-} from '@bt/shared/types';
-
+} from '../types';
 import { cardProducts, identifyProduct, type CardProduct, type ProductId } from './card-catalog';
 import { activeDiscoverOverrides, discoverQuarterRules } from './discover-calendar';
 import type { CardPreferences } from './rewards';
