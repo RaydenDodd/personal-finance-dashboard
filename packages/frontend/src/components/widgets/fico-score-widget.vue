@@ -18,7 +18,7 @@ const { isPending, isError, refetch, selected, activeSource, history, latest, ch
 </script>
 
 <template>
-  <WidgetWrapper :is-fetching="!userStore.isDemo && isPending" content-class="gap-3">
+  <WidgetWrapper :is-fetching="!userStore.isDemo && isPending" styled-scroll content-class="gap-2">
     <template #title>
       <span class="flex items-center gap-2">
         <component
@@ -28,6 +28,17 @@ const { isPending, isError, refetch, selected, activeSource, history, latest, ch
         />
         {{ $t(chart ? 'dashboard.widgets.fico.historyTitle' : 'dashboard.widgets.fico.title') }}
       </span>
+    </template>
+    <template #controls>
+      <SelectField
+        v-if="!userStore.isDemo && !isPending && !isError"
+        :model-value="activeSource"
+        :values="creditScoreSources"
+        :trigger-label="$t('dashboard.widgets.fico.source')"
+        size="sm"
+        class="max-w-full min-w-0"
+        @update:model-value="selected = $event?.value"
+      />
     </template>
     <template #action>
       <Button as-child variant="ghost" size="icon-sm">
@@ -45,25 +56,13 @@ const { isPending, isError, refetch, selected, activeSource, history, latest, ch
       <Button variant="link" @click="refetch()">{{ $t('dashboard.widgets.cardRewards.retry') }}</Button>
     </p>
     <template v-else-if="!isPending">
-      <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <SelectField
-          :model-value="activeSource"
-          :values="creditScoreSources"
-          :label="$t('dashboard.widgets.fico.source')"
-          size="sm"
-          class="max-w-full"
-          @update:model-value="selected = $event?.value"
-        />
-        <p v-if="chart && latest" class="text-muted-foreground text-xs">
-          {{ activeSource.model }} · {{ activeSource.bureau }}
-        </p>
-      </div>
       <p v-if="!latest" class="text-muted-foreground text-sm">{{ $t('dashboard.widgets.fico.noScores') }}</p>
       <template v-else-if="chart">
-        <CreditScoreChart v-if="history.length > 1" :observations="history" />
+        <p class="text-muted-foreground text-right text-xs">{{ activeSource.model }} · {{ activeSource.bureau }}</p>
+        <CreditScoreChart v-if="history.length > 1" :observations="history" fill />
         <p v-else class="text-muted-foreground text-sm">{{ $t('dashboard.widgets.fico.needsMore') }}</p>
       </template>
-      <CreditScoreGauge v-else :observation="latest" :source="activeSource" :change="change" />
+      <CreditScoreGauge v-else centered :observation="latest" :source="activeSource" :change="change" />
     </template>
   </WidgetWrapper>
 </template>

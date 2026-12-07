@@ -13,6 +13,7 @@ import {
 } from './columns';
 
 const PERSIST_DEBOUNCE_MS = 1_000;
+const REWARD_COLUMNS = [TABLE_COLUMN.cashBackAmount, TABLE_COLUMN.cashBackRate];
 
 type PersistedField = 'visibleColumns' | 'columnOrder' | 'columnWidths';
 
@@ -36,6 +37,10 @@ export function useTableColumns() {
 
   const sanitizeOrder = (storedOrder: string[]): TABLE_COLUMN[] => {
     const known = storedOrder.filter(isKnownColumnId);
+    if (known.includes(TABLE_COLUMN.amount)) {
+      const index = known.indexOf(TABLE_COLUMN.amount) + 1;
+      known.splice(index, 0, ...REWARD_COLUMNS.filter((id) => !known.includes(id)));
+    }
     const missing = DEFAULT_COLUMN_ORDER.filter((id) => !known.includes(id));
     return [...known, ...missing];
   };
@@ -46,7 +51,11 @@ export function useTableColumns() {
       if (!stored) return;
       if (!dirtyFields.has('columnOrder')) localOrder.value = sanitizeOrder(stored.columnOrder);
       const visible = stored.visibleColumns.filter(isKnownColumnId);
-      if (!dirtyFields.has('visibleColumns') && visible.length > 0) localVisible.value = visible;
+      if (!dirtyFields.has('visibleColumns') && visible.length > 0) {
+        localVisible.value = [
+          ...new Set([...visible, ...REWARD_COLUMNS.filter((id) => !stored.columnOrder.includes(id))]),
+        ];
+      }
       if (!dirtyFields.has('columnWidths')) {
         localWidths.value = Object.fromEntries(
           (stored.columnWidths ?? [])
@@ -106,7 +115,7 @@ export function useTableColumns() {
     } else {
       localVisible.value = [...localVisible.value, id];
     }
-    markEditedAndPersist({ fields: ['visibleColumns'] });
+    markEditedAndPersist({ fields: ['visibleColumns', 'columnOrder'] });
   };
 
   const reorderColumns = (orderedIds: string[]) => {

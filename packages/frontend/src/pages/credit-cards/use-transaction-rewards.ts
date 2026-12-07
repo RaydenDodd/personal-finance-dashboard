@@ -2,6 +2,7 @@ import { loadTransactions } from '@/api/transactions';
 import { VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const/vue-query';
 import type { FiltersStruct } from '@/components/records-filters/const';
 import { buildFilterParams } from '@/components/records-filters/transactions-with-filters';
+import { type TableSorting } from '@/components/transactions-table/columns';
 import {
   SORT_DIRECTIONS,
   TRANSACTION_SORT_FIELD,
@@ -14,32 +15,45 @@ import { endOfDay, endOfYear, format, startOfYear } from 'date-fns';
 import { computed, provide, type ComputedRef, type Ref } from 'vue';
 
 import { type TransactionReward, summarizeRewards } from './rewards';
-import { type RewardSort, sortRewardTransactions, transactionRewardsKey } from './transaction-reward-display';
+import {
+  type RewardFilters,
+  type RewardSort,
+  matchingRewardRows,
+  sortRewardTransactions,
+  transactionRewardsKey,
+} from './transaction-reward-display';
 import { useCreditCardWallet } from './use-credit-card-wallet';
 
 export function useTransactionRewards({
   visibleRows,
   filters,
   sort,
+  sorting,
+  rewardFilters,
 }: {
   visibleRows: ComputedRef<TransactionModel[]>;
   filters: Ref<FiltersStruct>;
   sort: Ref<RewardSort>;
+  sorting: Ref<TableSorting>;
+  rewardFilters: Ref<RewardFilters>;
 }) {
   const wallet = useCreditCardWallet();
   const modeledCardIds = computed(
     () => new Set<string>(wallet.cards.value.filter((card) => card.rewardsModeled).map(({ id }) => id)),
   );
+  const rewardViewActive = computed(() => Boolean(sort.value) || Object.keys(rewardFilters.value).length > 0);
   const sortFilters = computed(() => {
     const params = buildFilterParams({ filter: filters.value });
     return {
       ...params,
       accountIds: params.accountIds?.filter((id) => modeledCardIds.value.has(id)) ?? [...modeledCardIds.value],
+      // Fetch in the stored transaction order when the reward filter is the only extra constraint.
+      ...(sort.value ? { sortBy: TRANSACTION_SORT_FIELD.time, order: SORT_DIRECTIONS.desc } : sorting.value),
     };
   });
   const canSort = computed(() =>
     Boolean(
-      sort.value &&
+      rewardViewActive.value &&
       sortFilters.value.accountIds.length &&
       sortFilters.value.isPlanned !== true &&
       (!sortFilters.value.transactionType || sortFilters.value.transactionType === TRANSACTION_TYPES.expense),
@@ -58,8 +72,6 @@ export function useTransactionRewards({
           ...params,
           transactionType: TRANSACTION_TYPES.expense,
           isPlanned: false,
-          sortBy: TRANSACTION_SORT_FIELD.time,
-          order: SORT_DIRECTIONS.desc,
           offset,
           limit,
         });
@@ -73,7 +85,11 @@ export function useTransactionRewards({
     const now = new Date();
     let earliest = Infinity;
     let latest = -Infinity;
-    const rows = sort.value ? (canSort.value ? (matchingPurchases.data.value ?? []) : []) : visibleRows.value;
+    const rows = rewardViewActive.value
+      ? canSort.value
+        ? (matchingPurchases.data.value ?? [])
+        : []
+      : visibleRows.value;
     for (const row of rows) {
       if (
         !modeledCardIds.value.has(row.accountId) ||
@@ -110,18 +126,19 @@ export function useTransactionRewards({
   });
   provide(transactionRewardsKey, rewards);
 
-  const sortedRows = computed(() =>
-    !sort.value || !canSort.value
-      ? []
-      : sortRewardTransactions({
-          rows: matchingPurchases.data.value ?? [],
-          rewards: rewards.value,
-          sort: sort.value,
-        }),
-  );
+  const sortedRows = computed(() => {
+    if (!canSort.value) return [];
+    const rows = matchingRewardRows({
+      rows: matchingPurchases.data.value ?? [],
+      rewards: rewards.value,
+      filters: rewardFilters.value,
+    });
+    return sort.value ? sortRewardTransactions({ rows, rewards: rewards.value, sort: sort.value }) : rows;
+  });
   return {
     hasRewardCards: computed(() => modeledCardIds.value.size > 0),
     sortedRows,
+    rewardViewActive,
     isLoadingSort: computed(
       () =>
         canSort.value &&

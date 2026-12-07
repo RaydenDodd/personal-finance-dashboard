@@ -12,7 +12,7 @@ import {
   pointValueInDollars,
   summarizeRewards,
 } from './rewards';
-import { sortRewardTransactions } from './transaction-reward-display';
+import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
   it('scopes wallets to active-user ownership even when another user shares a credit card', () => {
@@ -98,6 +98,10 @@ describe('credit card rewards', () => {
     expect(report.byTransaction.get(bar.id)).toMatchObject({ rate: 4, verified: false, overCapSpend: 0 });
     expect(report.byTransaction.get(discoverBar.id)).toMatchObject({ rate: 1, verified: false });
     expect(report.rewardRates.get(4)).toMatchObject({ spend: 300, earned: 12, verifiedSpend: 100 });
+    expect(report.byCard.get('go')?.baseSpending).toMatchObject({ spend: 100, transactionIds: new Set(['software']) });
+    expect(
+      matchingRewardRows({ rows: transactions, rewards: report.byTransaction, filters: { amountMin: 3, rateMax: 3 } }),
+    ).toEqual([snack]);
     for (const view of [report.rows, report.spendingCategories, report.rewardRates]) {
       expect([...view.values()].reduce((sum, row) => sum + row.spend, 0)).toBe(600);
       expect([...view.values()].reduce((sum, row) => sum + row.earned, 0)).toBe(17);

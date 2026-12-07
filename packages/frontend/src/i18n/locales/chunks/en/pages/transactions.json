@@ -213,6 +213,15 @@
       "label": "Pending",
       "tooltip": "The bank hasn't booked this transaction yet. It doesn't affect the account balance."
     },
+    "rewardFilters": {
+      "title": "Filter cash back",
+      "amountMin": "Min. cash back ($)",
+      "amountMax": "Max. cash back ($)",
+      "rateMin": "Min. cash back (%)",
+      "rateMax": "Max. cash back (%)",
+      "invalid": "Each minimum must be at or below its maximum.",
+      "apply": "Apply"
+    },
     "table": {
       "columns": {
         "date": "Date",
@@ -221,6 +230,8 @@
         "payee": "Payee",
         "amount": "Amount",
         "refAmount": "Base amount",
+        "cashBackAmount": "Cash back",
+        "cashBackRate": "Cash back %",
         "originalAmount": "Original amount",
         "note": "Note",
         "tags": "Tags",

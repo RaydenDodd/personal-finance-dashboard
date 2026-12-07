@@ -39,6 +39,8 @@ Route paths are defined as constants in `routes/constants.ts`. Always use those 
 
 The project defines `CUSTOM_BREAKPOINTS` and provides the `useWindowBreakpoints` composable. Use those for JS-based responsive logic — never use custom media queries or magic pixel values.
 
+Dashboard changes follow the [shared widget layout guide](../../../docs/DASHBOARD-WIDGETS.md). Check a narrow tile on desktop as well as the phone layout.
+
 ### Container queries for content-area layout
 
 The app has a ~300px sidebar visible on screens wider than 768px, so the **content area is significantly narrower than the viewport** (e.g., 900px screen = ~600px content). Viewport breakpoints (`md:`, `lg:`) don't account for this and can produce wrong results for content layout.

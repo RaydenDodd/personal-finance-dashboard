@@ -299,8 +299,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
 <template>
   <WidgetWrapper
     :is-fetching="isFetching || isPending"
-    :mobile-stack-header="hasDashboardPresets"
-    :stack-actions="pagePeriodShortcuts"
+    :mobile-stack-header="hasDashboardPresets || pagePeriodShortcuts"
     :data-investment-widget="kind"
   >
     <template #title
@@ -327,30 +326,9 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
         &middot; current</span
       ></template
     >
-    <template #action>
+    <template #controls>
       <div v-if="pagePeriodShortcuts" ref="periodShortcutsTarget" class="empty:hidden" />
       <div v-if="inlinePerformanceHeader && fullPage" ref="performanceModesTarget" class="empty:hidden" />
-      <Button v-if="!fullPage" as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
-        ><router-link :to="`/finances/investments/${page}`"
-          ><ArrowUpRightIcon class="text-muted-foreground size-4" /></router-link
-      ></Button>
-      <InvestmentWidgetSettings
-        v-model:open="settingsOpen"
-        :kind="kind"
-        :settings="settings"
-        :portfolios="portfolios ?? []"
-        :saving="saving"
-        :save-error="saveError"
-        @save="saveSettings($event, true)"
-      />
-    </template>
-    <template #header-bottom>
-      <PerformanceSummary
-        v-if="inlinePerformanceHeader && fullPage"
-        :summary="summary"
-        :currency="data?.currencyCode ?? 'USD'"
-        :loading="isFetching || isPending"
-      />
       <div
         v-if="hasDashboardPresets"
         class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
@@ -395,6 +373,29 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
           >
         </div>
       </Teleport>
+    </template>
+    <template #action>
+      <Button v-if="!fullPage" as-child variant="ghost" size="icon-sm" aria-label="Open Investments page"
+        ><router-link :to="`/finances/investments/${page}`"
+          ><ArrowUpRightIcon class="text-muted-foreground size-4" /></router-link
+      ></Button>
+      <InvestmentWidgetSettings
+        v-model:open="settingsOpen"
+        :kind="kind"
+        :settings="settings"
+        :portfolios="portfolios ?? []"
+        :saving="saving"
+        :save-error="saveError"
+        @save="saveSettings($event, true)"
+      />
+    </template>
+    <template #header-bottom>
+      <PerformanceSummary
+        v-if="inlinePerformanceHeader && fullPage"
+        :summary="summary"
+        :currency="data?.currencyCode ?? 'USD'"
+        :loading="isFetching || isPending"
+      />
     </template>
     <div v-if="inlinePerformanceHeader && !fullPage" class="mb-2 flex min-w-0 items-center gap-x-3">
       <PerformanceSummary

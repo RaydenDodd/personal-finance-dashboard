@@ -132,8 +132,12 @@
       <!-- Amount (original currency) -->
       <template v-else-if="column.id === TABLE_COLUMN.amount">
         <span :class="['text-amount tabular-nums', amountColorClass]">{{ formattedAmount }}</span>
-        <TransactionRewardBadge :transaction-id="tx.id" />
       </template>
+      <TransactionRewardBadge
+        v-else-if="column.rewardSortField"
+        :transaction-id="tx.id"
+        :value-only="column.rewardSortField === 'rate' ? 'rate' : 'amount'"
+      />
 
       <!-- Ref amount (base currency) -->
       <template v-else-if="column.id === TABLE_COLUMN.refAmount">

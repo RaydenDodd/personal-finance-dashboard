@@ -9,6 +9,7 @@ const props = defineProps<{
   observation: CreditScoreObservation;
   source: { model: string; bureau: string };
   change?: number;
+  centered?: boolean;
 }>();
 
 // myFICO's base score bands use these cutoffs on the 300–850 scale.
@@ -42,11 +43,19 @@ const date = computed(() => format(parseISO(props.observation.date), 'MMM d, yyy
 </script>
 
 <template>
-  <div class="@container/gauge min-w-0">
-    <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2 @sm/gauge:gap-x-5">
+  <div class="@container/gauge min-w-0" :class="centered && 'flex flex-1 items-center py-2'">
+    <div
+      class="flex w-full flex-wrap items-center gap-x-3.5 gap-y-2 @sm/gauge:gap-x-5"
+      :class="centered && 'justify-center text-center @sm/gauge:text-left'"
+    >
       <svg
         viewBox="0 0 192 117"
-        class="w-full max-w-28 shrink-0 @xs/gauge:max-w-38 @sm/gauge:max-w-48"
+        class="w-full shrink-0"
+        :class="
+          centered
+            ? 'max-w-[min(48cqw,15rem)] @max-xs/gauge:max-w-36'
+            : 'max-w-28 @xs/gauge:max-w-38 @sm/gauge:max-w-48'
+        "
         aria-hidden="true"
       >
         <g transform="translate(96 92)">
@@ -67,7 +76,10 @@ const date = computed(() => format(parseISO(props.observation.date), 'MMM d, yyy
       </svg>
       <div class="min-w-0 space-y-1">
         <p class="text-4xl leading-none font-semibold tabular-nums @sm/gauge:text-5xl">{{ observation.score }}</p>
-        <p class="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
+        <p
+          class="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold"
+          :class="centered && 'justify-center @sm/gauge:justify-start'"
+        >
           <span :class="currentBand.color.split(' ')[0]">{{
             $t('dashboard.widgets.fico.bands.' + currentBand.label)
           }}</span>

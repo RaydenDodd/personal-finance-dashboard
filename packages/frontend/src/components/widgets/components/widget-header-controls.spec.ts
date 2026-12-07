@@ -17,26 +17,27 @@ it('keeps controls beside the title instead of consuming chart-body rows', async
   w.unmount();
 });
 
-it('keeps investment title and navigation actions in the top row with chart controls underneath', () => {
+it('lets controls wrap based on the widget width while keeping actions at the top right', () => {
   const title = 'Investment performance across the selected dashboard period';
   const w = mount(Wrapper, {
     props: { mobileStackHeader: true },
     slots: {
       title,
       action: () => h('button', { 'aria-label': 'Open Investments page' }, '↗'),
-      'header-bottom': () => h('div', { 'aria-label': 'Investment period' }, h('button', {}, '1D')),
+      controls: () => h('div', { 'aria-label': 'Investment period' }, h('button', {}, '1D')),
     },
   });
 
   const heading = w.get('h3');
   expect(heading.text()).toBe(title);
-  expect(heading.classes()).toContain('max-sm:whitespace-normal');
-  expect(heading.classes()).toContain('max-sm:break-words');
+  expect(heading.classes()).toContain('@max-sm/widget:whitespace-normal');
+  expect(heading.classes()).toContain('@max-sm/widget:break-words');
   expect(
     w.get('[aria-label="Open Investments page"]').element.parentElement?.parentElement?.contains(heading.element),
   ).toBe(true);
   const controls = w.get('[aria-label="Investment period"]');
   expect(heading.element.parentElement?.parentElement?.contains(controls.element)).toBe(true);
-  expect(controls.element.parentElement?.className).toContain('mt-1');
+  expect(controls.element.parentElement?.hasAttribute('data-widget-header-controls')).toBe(true);
+  expect(controls.element.parentElement?.className).toContain('@max-sm/widget:basis-full');
   w.unmount();
 });

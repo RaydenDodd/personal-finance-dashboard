@@ -18,5 +18,5 @@ class ReportVisualTests(unittest.TestCase):
     def test_existing_cached_reports_without_daily_data_remain_supported(self):
         report=self.report();report.pop('categoryStyles');report['week'].pop('dailyCents')
         self.assertIn('$103.45',render_report(report))
-        self.assertEqual(COLORS['savings'],'#EAB308')
+        self.assertEqual(COLORS['savings'],'#3B82F6')
 if __name__=='__main__':unittest.main()

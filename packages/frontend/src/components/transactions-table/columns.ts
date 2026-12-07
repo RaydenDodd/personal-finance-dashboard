@@ -17,6 +17,8 @@ export enum TABLE_COLUMN {
   payee = 'payee',
   amount = 'amount',
   refAmount = 'refAmount',
+  cashBackAmount = 'cashBackAmount',
+  cashBackRate = 'cashBackRate',
   originalAmount = 'originalAmount',
   note = 'note',
   tags = 'tags',
@@ -31,6 +33,7 @@ export interface ColumnDefinition {
   labelKey: string;
   /** Backend sort field; undefined = column is not sortable. */
   sortField?: TRANSACTION_SORT_FIELD;
+  rewardSortField?: 'cashBack' | 'rate';
   /**
    * Fixed column width. The table uses table-fixed layout so virtualized rows
    * mounting during scroll can never re-measure (and widen) columns.
@@ -68,6 +71,20 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     labelKey: 'transactions.table.columns.amount',
     sortField: TRANSACTION_SORT_FIELD.refAmount,
     widthPx: 128,
+    align: 'right',
+  },
+  {
+    id: TABLE_COLUMN.cashBackAmount,
+    labelKey: 'transactions.table.columns.cashBackAmount',
+    rewardSortField: 'cashBack',
+    widthPx: 118,
+    align: 'right',
+  },
+  {
+    id: TABLE_COLUMN.cashBackRate,
+    labelKey: 'transactions.table.columns.cashBackRate',
+    rewardSortField: 'rate',
+    widthPx: 112,
     align: 'right',
   },
   {
@@ -146,6 +163,8 @@ export const DEFAULT_VISIBLE_COLUMNS: TABLE_COLUMN[] = [
   TABLE_COLUMN.category,
   TABLE_COLUMN.payee,
   TABLE_COLUMN.amount,
+  TABLE_COLUMN.cashBackAmount,
+  TABLE_COLUMN.cashBackRate,
   TABLE_COLUMN.refAmount,
   TABLE_COLUMN.note,
   TABLE_COLUMN.tags,

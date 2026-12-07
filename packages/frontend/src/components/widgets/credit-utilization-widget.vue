@@ -106,6 +106,18 @@ const getUtilizationColors = ({ utilization }: { utilization: number }) => {
         </ResponsiveTooltip>
       </span>
     </template>
+    <template #action>
+      <dl v-if="!isLoading && !isEmpty" class="text-muted-foreground grid gap-0.5 text-right text-xs tabular-nums">
+        <div class="flex flex-wrap justify-end gap-x-1">
+          <dt>{{ $t('dashboard.widgets.creditUtilization.totalLimit') }}</dt>
+          <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefLimit) }}</dd>
+        </div>
+        <div class="flex flex-wrap justify-end gap-x-1">
+          <dt>{{ $t('dashboard.widgets.creditUtilization.available') }}</dt>
+          <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefAvailable) }}</dd>
+        </div>
+      </dl>
+    </template>
 
     <template v-if="isLoading">
       <CreditUtilizationSkeleton />
@@ -126,16 +138,6 @@ const getUtilizationColors = ({ utilization }: { utilization: number }) => {
               {{ $t('dashboard.widgets.creditUtilization.utilized') }}
             </span>
           </div>
-          <dl v-if="!isEmpty" class="text-muted-foreground grid gap-0.5 text-right text-xs tabular-nums">
-            <div class="flex flex-wrap justify-end gap-x-1">
-              <dt>{{ $t('dashboard.widgets.creditUtilization.totalLimit') }}</dt>
-              <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefLimit) }}</dd>
-            </div>
-            <div class="flex flex-wrap justify-end gap-x-1">
-              <dt>{{ $t('dashboard.widgets.creditUtilization.available') }}</dt>
-              <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefAvailable) }}</dd>
-            </div>
-          </dl>
         </div>
 
         <!-- Total utilization bar -->

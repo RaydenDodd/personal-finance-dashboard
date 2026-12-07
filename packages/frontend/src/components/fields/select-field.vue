@@ -41,6 +41,7 @@ const props = withDefaults(
     /** Lists the matching options first under their own label; a search shows one flat list. */
     pinnedGroup?: SelectPinnedGroup<T>;
     triggerClass?: string;
+    triggerLabel?: string;
     size?: ControlSize;
   }>(),
   {
@@ -185,6 +186,7 @@ watch(
           <Select.SelectTrigger
             :class="cn('w-full', $slots['field-right'] && 'rounded-r-none border-r-0', triggerClass)"
             :size="size"
+            :aria-label="triggerLabel"
             :aria-required="required || undefined"
           >
             <Select.SelectValue

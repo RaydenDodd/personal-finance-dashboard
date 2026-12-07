@@ -8,7 +8,7 @@ import WidgetWrapper from './components/widget-wrapper.vue';
 </script>
 
 <template>
-  <WidgetWrapper>
+  <WidgetWrapper styled-scroll>
     <template #title>
       <span class="flex items-center gap-2">
         <ZapIcon class="text-warning-text size-4 shrink-0" aria-hidden="true" />

@@ -333,6 +333,7 @@ interface CardTotals {
   issuerBonusCents: number;
   categories: Map<PurchaseCategory, CategorySpending & { units: number }>;
   ruleSpending: Map<RewardRule, CategorySpending>;
+  baseSpending: CategorySpending;
 }
 
 export interface TransactionReward {
@@ -416,6 +417,7 @@ export function summarizeRewards({
       issuerBonusCents: bonusCents,
       categories: new Map(),
       ruleSpending: new Map(),
+      baseSpending: { spend: 0, transactionIds: new Set() },
     });
   }
 
@@ -435,6 +437,7 @@ export function summarizeRewards({
       issuerBonusCents: 0,
       categories: new Map(),
       ruleSpending: new Map(),
+      baseSpending: { spend: 0, transactionIds: new Set() },
     };
     byCard.set(card.id, totals);
     const issuerCash = transaction.currencyCode === 'USD' ? transaction.issuerReportedCashReward : undefined;
@@ -604,6 +607,9 @@ export function summarizeRewards({
           matchesRule.spend += amount;
           matchesRule.transactionIds.add(transaction.id);
           totals.ruleSpending.set(estimated.rule, matchesRule);
+        } else if (modeled && issuerBonus !== true) {
+          totals.baseSpending.spend += amount;
+          totals.baseSpending.transactionIds.add(transaction.id);
         }
         countsAsPurchase = true;
         matchesCategory ||= bucket !== 'other';

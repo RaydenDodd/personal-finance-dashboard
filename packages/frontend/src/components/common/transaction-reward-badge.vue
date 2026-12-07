@@ -5,7 +5,7 @@ import type { RecordId } from '@bt/shared/types';
 import { BadgeCheckIcon, CalculatorIcon } from '@lucide/vue';
 import { computed, inject } from 'vue';
 
-const props = defineProps<{ transactionId: RecordId; expanded?: boolean }>();
+const props = defineProps<{ transactionId: RecordId; expanded?: boolean; valueOnly?: 'amount' | 'rate' }>();
 const rewards = inject(transactionRewardsKey, null);
 const reward = computed(() => rewards?.value.get(props.transactionId));
 const { formatAmountByCurrencyCode } = useFormatCurrency();
@@ -34,6 +34,13 @@ const description = computed(() => {
 </script>
 
 <template>
+  <span v-if="valueOnly" :title="description || undefined" class="tabular-nums">
+    <template v-if="reward">
+      <span>{{ valueOnly === 'amount' ? displayAmount : `${rate.format(reward.rate)}%` }}</span>
+      <span class="sr-only">{{ description }}</span>
+    </template>
+    <span v-else class="text-muted-foreground">—</span>
+  </span>
   <div
     v-if="reward && expanded"
     class="border-border bg-muted/30 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"

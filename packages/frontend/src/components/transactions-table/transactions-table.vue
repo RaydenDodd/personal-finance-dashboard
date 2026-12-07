@@ -178,17 +178,18 @@
               :style="{ width: `${columnLayout.widths[index]}px` }"
             >
               <component
-                :is="column.sortField ? 'button' : 'span'"
+                :is="column.sortField || column.rewardSortField ? 'button' : 'span'"
                 :class="[
                   'inline-flex max-w-full items-center gap-1',
-                  column.sortField && 'hover:text-foreground cursor-pointer transition-colors',
+                  (column.sortField || column.rewardSortField) &&
+                    'hover:text-foreground cursor-pointer transition-colors',
                   column.align === 'right' && 'justify-end',
                 ]"
-                v-on="column.sortField ? { click: () => onHeaderClick(column) } : {}"
+                v-on="column.sortField || column.rewardSortField ? { click: () => onHeaderClick(column) } : {}"
               >
                 <span class="truncate">{{ $t(column.labelKey) }}</span>
-                <template v-if="column.sortField && sorting.sortBy === column.sortField">
-                  <ArrowUpIcon v-if="sorting.order === SORT_DIRECTIONS.asc" class="size-3 shrink-0" />
+                <template v-if="sortDirection(column)">
+                  <ArrowUpIcon v-if="sortDirection(column) === SORT_DIRECTIONS.asc" class="size-3 shrink-0" />
                   <ArrowDownIcon v-else class="size-3 shrink-0" />
                 </template>
               </component>
@@ -304,6 +305,7 @@
 </template>
 
 <script lang="ts" setup>
+import { type RewardSort } from '@/pages/credit-cards/transaction-reward-display';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -374,6 +376,7 @@ const props = defineProps<{
   transactions: TransactionModel[];
   visibleColumns: ColumnDefinition[];
   sorting: TableSorting;
+  rewardSort?: RewardSort;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   isFetched: boolean;
@@ -392,6 +395,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'fetch-next-page': [];
   'update:sorting': [value: TableSorting];
+  'update:rewardSort': [value: RewardSort];
   'reset-filters': [];
   /** `widthPx: null` returns the column to its flexible default width. */
   'resize-column': [value: { id: TABLE_COLUMN; widthPx: number | null }];
@@ -462,9 +466,14 @@ const {
 // Sorting: click cycles asc → desc; switching column starts at asc; Date is the
 // default sort so its cycle is desc → asc (matches the list default).
 const onHeaderClick = (column: ColumnDefinition) => {
+  if (column.rewardSortField) {
+    const field = column.rewardSortField;
+    emit('update:rewardSort', props.rewardSort === field ? `${field}Ascending` : field);
+    return;
+  }
   if (!column.sortField) return;
 
-  if (props.sorting.sortBy !== column.sortField) {
+  if (props.rewardSort || props.sorting.sortBy !== column.sortField) {
     const initialOrder = column.sortField === TRANSACTION_SORT_FIELD.time ? SORT_DIRECTIONS.desc : SORT_DIRECTIONS.asc;
     emit('update:sorting', { sortBy: column.sortField, order: initialOrder });
     return;
@@ -475,6 +484,15 @@ const onHeaderClick = (column: ColumnDefinition) => {
     order: props.sorting.order === SORT_DIRECTIONS.asc ? SORT_DIRECTIONS.desc : SORT_DIRECTIONS.asc,
   });
 };
+
+function sortDirection(column: ColumnDefinition) {
+  if (column.rewardSortField) {
+    if (props.rewardSort === column.rewardSortField) return SORT_DIRECTIONS.desc;
+    if (props.rewardSort === `${column.rewardSortField}Ascending`) return SORT_DIRECTIONS.asc;
+    return undefined;
+  }
+  if (!props.rewardSort && column.sortField === props.sorting.sortBy) return props.sorting.order;
+}
 
 // Virtualization (fixed 40px rows, padding-row technique for <table>)
 const scrollAreaRef = ref<InstanceType<typeof ScrollArea> | null>(null);

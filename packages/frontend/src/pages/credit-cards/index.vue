@@ -2,6 +2,7 @@
 import PageWrapper from '@/components/common/page-wrapper.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
+import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { useFormatCurrency } from '@/composable/formatters';
 import type { Period } from '@/composable/use-period-navigation';
 import { cn } from '@/lib/utils';
@@ -32,6 +33,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { type CardProduct, type ProductId, type PurchaseCategory, cardProducts } from './card-catalog';
+import CreditCardCoverage from './components/credit-card-coverage.vue';
 import CreditCardPurchasePicker from './components/credit-card-purchase-picker.vue';
 import CreditScoreHistory from './components/credit-score-history.vue';
 import DiscoverCalendarEditor from './components/discover-calendar-editor.vue';
@@ -765,6 +767,47 @@ function viewRewardPurchases({
                           </li>
                         </ul>
                       </details>
+                      <details class="group/reward border-border rounded-md border px-3 py-2 text-sm">
+                        <summary class="cursor-pointer list-none font-medium [&::-webkit-details-marker]:hidden">
+                          <span class="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-1.5">
+                            <ChevronRightIcon
+                              class="mt-1 size-3.5 self-start group-open/reward:rotate-90"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {{ $t('creditCardSpending.baseRewards') }}
+                              <span class="text-warning-text ml-1 text-xs whitespace-nowrap tabular-nums">{{
+                                earnRate(card.product, card.product.baseRate)
+                              }}</span>
+                            </span>
+                            <span class="text-muted-foreground whitespace-nowrap tabular-nums">
+                              {{
+                                dataReady && card.rewardsModeled
+                                  ? formatAmountByCurrencyCode(
+                                      summary.byCard.get(card.id)?.baseSpending.spend ?? 0,
+                                      card.account.currencyCode,
+                                    )
+                                  : '—'
+                              }}
+                            </span>
+                          </span>
+                        </summary>
+                        <Button
+                          v-if="summary.byCard.get(card.id)?.baseSpending.transactionIds.size"
+                          variant="link"
+                          size="xs"
+                          class="text-primary-text px-0"
+                          @click="
+                            viewRewardPurchases({
+                              label: $t('creditCardSpending.baseRewards'),
+                              transactionIds: summary.byCard.get(card.id)!.baseSpending.transactionIds,
+                              accounts: [card.id],
+                            })
+                          "
+                          >{{ $t('creditCardSpending.viewTransactions')
+                          }}<ArrowUpRightIcon class="size-3" aria-hidden="true"
+                        /></Button>
+                      </details>
                       <p
                         v-if="card.productId === 'discover' && !expandedRewardRules.length"
                         class="text-muted-foreground text-sm"
@@ -925,6 +968,19 @@ function viewRewardPurchases({
               </CardContent>
             </Card>
 
+            <Card>
+              <CardHeader class="px-4 pt-4 pb-3">
+                <CardTitle class="flex items-center gap-2 text-base">
+                  <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
+                  {{ $t('dashboard.widgets.cardRewards.coverageTitle') }}
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="px-4 pb-4">
+                <ScrollArea class="max-h-80" viewport-class="max-h-80 overscroll-contain-if-scrollable [&>div]:!block">
+                  <CreditCardCoverage />
+                </ScrollArea>
+              </CardContent>
+            </Card>
             <CreditCardPurchasePicker />
           </div>
         </div>

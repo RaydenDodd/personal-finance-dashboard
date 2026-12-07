@@ -1,37 +1,38 @@
 <template>
   <Card
     :class="[
-      cn('flex flex-col', $attrs.class as string),
+      cn('@container/widget flex min-w-0 flex-col', $attrs.class as string),
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="cn(isDashboard && 'sm:py-3', stackActions && '@container/widget-header')">
+    <CardHeader :class="cn(isDashboard && 'sm:py-3')">
       <slot name="header">
-        <div
-          class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1"
-          :class="stackActions && '@max-md/widget-header:grid-cols-1'"
-        >
+        <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
           <div class="min-w-0">
             <div
               class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-              :class="[
-                compactHeader ? 'max-sm:contents' : '',
-                mobileStackHeader ? 'max-sm:w-full max-sm:flex-none max-sm:items-start' : '',
-              ]"
+              :class="[compactHeader ? '@max-sm/widget:contents' : '']"
             >
               <h3
                 class="min-w-0 font-semibold tracking-tight"
                 :class="
                   mobileStackHeader
-                    ? 'max-sm:break-words max-sm:whitespace-normal'
+                    ? '@max-sm/widget:break-words @max-sm/widget:whitespace-normal'
                     : compactHeader
-                      ? 'max-sm:truncate'
+                      ? '@max-sm/widget:truncate'
                       : ''
                 "
               >
                 <slot name="title" />
               </h3>
-              <div ref="headerControls" class="flex min-w-0 flex-wrap items-center gap-1" data-widget-header-controls />
+              <div
+                ref="headerControls"
+                class="flex max-w-full min-w-0 flex-wrap items-center gap-1 empty:hidden"
+                :class="mobileStackHeader && '@max-sm/widget:basis-full'"
+                data-widget-header-controls
+              >
+                <slot name="controls" />
+              </div>
               <Loader2Icon v-if="isFetching" class="text-muted-foreground size-4 shrink-0 animate-spin" />
             </div>
             <div v-if="$slots['header-bottom']" class="mt-1 flex min-w-0 flex-wrap items-center gap-2">
@@ -40,11 +41,7 @@
           </div>
 
           <div
-            class="relative z-10 flex shrink-0 items-center gap-1"
-            :class="[
-              mobileStackHeader && 'max-sm:justify-end',
-              stackActions && '@max-md/widget-header:flex-wrap @max-md/widget-header:justify-end',
-            ]"
+            class="relative z-10 flex shrink-0 items-center justify-end gap-1 empty:hidden"
             :data-chart-controls="compactHeader ? '' : undefined"
           >
             <slot name="action" />
@@ -56,20 +53,30 @@
     <CardContent
       :class="
         cn(
-          isDashboard
-            ? 'flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-y-auto'
-            : 'h-full overflow-y-auto',
-          contentClass,
+          styledScroll
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+            : isDashboard
+              ? 'flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-y-auto'
+              : 'h-full overflow-y-auto',
+          !styledScroll && contentClass,
         )
       "
     >
-      <slot />
+      <ScrollArea
+        v-if="styledScroll"
+        class="min-h-0 min-w-0 flex-1"
+        viewport-class="overscroll-contain-if-scrollable [&>div]:!flex [&>div]:min-h-full"
+      >
+        <div :class="cn('flex min-w-0 flex-1 flex-col', contentClass)"><slot /></div>
+      </ScrollArea>
+      <slot v-else />
     </CardContent>
   </Card>
 </template>
 
 <script setup lang="ts">
 import { Card, CardContent, CardHeader } from '@/components/lib/ui/card';
+import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { Loader2Icon } from '@lucide/vue';
 import { inject, provide, ref } from 'vue';
@@ -83,7 +90,7 @@ withDefaults(
     higher?: boolean;
     compactHeader?: boolean;
     mobileStackHeader?: boolean;
-    stackActions?: boolean;
+    styledScroll?: boolean;
     contentClass?: string;
     isFetching?: boolean;
   }>(),

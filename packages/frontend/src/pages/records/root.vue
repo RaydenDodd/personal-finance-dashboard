@@ -54,9 +54,10 @@
             <option value="rateAscending">Lowest reward rate</option>
           </select>
         </label>
+        <RewardFiltersPopover v-model="rewardFilters" />
         <span v-if="isLoadingSort" class="text-muted-foreground" role="status">Calculating rewards…</span>
         <span v-else-if="isSortError" class="text-muted-foreground" role="status">Couldn’t load rewards.</span>
-        <span v-else-if="rewardSort" class="text-muted-foreground" role="status">
+        <span v-else-if="rewardViewActive" class="text-muted-foreground" role="status">
           {{ sortedRows.length }} matching card purchases
         </span>
       </div>
@@ -166,7 +167,7 @@
                   :content-filters-active="contentFiltersActive"
                   :transactions="displayRows"
                   :has-next-page="displayHasNextPage"
-                  :is-fetching-next-page="!rewardSort && isFetchingNextPage"
+                  :is-fetching-next-page="!rewardViewActive && isFetchingNextPage"
                   :scroll-area-id="SCROLL_AREA_IDS.transactionsPage"
                   :selection-scope-key="selectionScopeKey"
                   :matching="displayMatching"
@@ -240,7 +241,7 @@
                   :content-filters-active="contentFiltersActive"
                   :transactions="displayRows"
                   :has-next-page="displayHasNextPage"
-                  :is-fetching-next-page="!rewardSort && isFetchingNextPage"
+                  :is-fetching-next-page="!rewardViewActive && isFetchingNextPage"
                   :scroll-area-id="SCROLL_AREA_IDS.transactionsPage"
                   :selection-scope-key="selectionScopeKey"
                   :matching="displayMatching"
@@ -394,8 +395,9 @@
               :visible-columns="visibleColumns"
               @resize-column="setColumnWidth"
               :sorting="sorting"
+              v-model:reward-sort="rewardSort"
               :has-next-page="displayHasNextPage"
-              :is-fetching-next-page="!rewardSort && isFetchingNextPage"
+              :is-fetching-next-page="!rewardViewActive && isFetchingNextPage"
               :is-fetched="isDisplayFetched"
               :is-mobile-mode="isMobileMode"
               :selection-scope-key="selectionScopeKey"
@@ -456,6 +458,7 @@ import type { TransactionsView } from '@/api/user-settings';
 import { trackNewlyActiveFilters } from './components/filter-analytics';
 import FiltersToolbar from './components/filters-toolbar.vue';
 import SavedViewsMenu from './components/saved-views-menu.vue';
+import RewardFiltersPopover from './components/reward-filters-popover.vue';
 import ColumnConfigPopover from '@/components/common/column-config-popover.vue';
 import { DEFAULT_SORTING, type TableSorting } from '@/components/transactions-table/columns';
 import TransactionsTable from '@/components/transactions-table/transactions-table.vue';
@@ -463,7 +466,7 @@ import { useTableColumns } from '@/components/transactions-table/use-table-colum
 import { useTransactionsView } from './components/use-transactions-view';
 import UpcomingSection from './components/upcoming-section.vue';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
-import { type RewardSort } from '@/pages/credit-cards/transaction-reward-display';
+import { type RewardFilters, type RewardSort } from '@/pages/credit-cards/transaction-reward-display';
 import { useTransactionRewards } from '@/pages/credit-cards/use-transaction-rewards';
 
 const sorting = ref<TableSorting>({ ...DEFAULT_SORTING });
@@ -485,16 +488,19 @@ const {
 } = useTransactionsWithFilters({ sorting, withSummary: true });
 
 const rewardSort = ref<RewardSort>('');
+const rewardFilters = ref<RewardFilters>({});
 const visibleRows = computed(() => transactionsPages.value?.pages.flat() ?? []);
-const { sortedRows, hasRewardCards, isLoadingSort, isSortError } = useTransactionRewards({
+const { sortedRows, hasRewardCards, isLoadingSort, isSortError, rewardViewActive } = useTransactionRewards({
   visibleRows,
   filters: appliedFilters,
   sort: rewardSort,
+  sorting,
+  rewardFilters,
 });
-const displayRows = computed(() => (rewardSort.value ? sortedRows.value : visibleRows.value));
-const displayHasNextPage = computed(() => !rewardSort.value && hasNextPage.value);
-const displayMatching = computed(() => (rewardSort.value ? undefined : matching.value));
-const isDisplayFetched = computed(() => (rewardSort.value ? !isLoadingSort.value : isFetched.value));
+const displayRows = computed(() => (rewardViewActive.value ? sortedRows.value : visibleRows.value));
+const displayHasNextPage = computed(() => !rewardViewActive.value && hasNextPage.value);
+const displayMatching = computed(() => (rewardViewActive.value ? undefined : matching.value));
+const isDisplayFetched = computed(() => (rewardViewActive.value ? !isLoadingSort.value : isFetched.value));
 
 const { visibleColumns, configurableColumns, toggleColumn, reorderColumns, setColumnWidth, resetToDefaults } =
   useTableColumns();
@@ -523,7 +529,8 @@ const { data: userSettings, patch: patchSettings } = useUserSettings();
  * toggle.
  */
 const showUpcomingSection = computed(
-  () => !rewardSort.value && !isAnyFiltersApplied.value && !userSettings.value?.ui?.transactionsList?.hideUpcoming,
+  () =>
+    !rewardViewActive.value && !isAnyFiltersApplied.value && !userSettings.value?.ui?.transactionsList?.hideUpcoming,
 );
 
 function toggleHideUpcoming() {
@@ -626,11 +633,16 @@ watch(filters, (next, previous) => {
 // Content filters dissolve groups in the list view – only date filters keep
 // groups visible.
 const contentFiltersActive = computed(
-  () => Boolean(rewardSort.value) || isAnyGroupDissolvingFilterActive(appliedFilters.value),
+  () => rewardViewActive.value || isAnyGroupDissolvingFilterActive(appliedFilters.value),
 );
 
 const selectionScopeKey = computed(() =>
-  JSON.stringify({ filters: appliedFilters.value, sorting: sorting.value, rewardSort: rewardSort.value }),
+  JSON.stringify({
+    filters: appliedFilters.value,
+    sorting: sorting.value,
+    rewardSort: rewardSort.value,
+    rewardFilters: rewardFilters.value,
+  }),
 );
 
 const tableRef = ref<InstanceType<typeof TransactionsTable> | null>(null);
@@ -641,7 +653,7 @@ const onSortingChange = (value: TableSorting) => {
   tableRef.value?.scrollToTop();
 };
 
-watch(rewardSort, () => {
+watch([rewardSort, rewardFilters], () => {
   tableRef.value?.scrollToTop();
   transactionsListRef.value?.scrollToIndex(0);
 });
@@ -657,6 +669,7 @@ const STORED_FILTERS_KEY = 'records:filters';
 const activeSavedView = useActiveView();
 const resetFiltersAndView = () => {
   resetFilters();
+  rewardFilters.value = {};
   activeSavedView.value = null;
   if (route.query.rewardPurchases && route.query.calendarIds) void router.replace({ query: {} });
 };

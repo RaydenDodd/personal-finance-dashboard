@@ -5,10 +5,10 @@ import { extent, line, scaleLinear, scaleTime } from 'd3';
 import { format, parseISO } from 'date-fns';
 import { computed, ref } from 'vue';
 
-const props = defineProps<{ observations: CreditScoreObservation[] }>();
+const props = defineProps<{ observations: CreditScoreObservation[]; fill?: boolean }>();
 const container = ref<HTMLElement>();
-const { width } = useElementSize(container);
-const height = 214;
+const { width, height: availableHeight } = useElementSize(container);
+const height = computed(() => (props.fill ? Math.max(140, Math.round(availableHeight.value) - 24) : 214));
 const selectedDate = ref<number>();
 const selectedIndex = computed(() => {
   const index = chart.value?.points.findIndex(({ date }) => +date === selectedDate.value) ?? -1;
@@ -25,7 +25,7 @@ const chart = computed(() => {
   const low = Math.max(FICO_SCORE_MIN, Math.floor(Math.min(...scores) / 10) * 10 - 10);
   const high = Math.min(FICO_SCORE_MAX, Math.ceil(Math.max(...scores) / 10) * 10 + 10);
   const right = chartWidth - margin.right;
-  const bottom = height - margin.bottom;
+  const bottom = height.value - margin.bottom;
   const x = scaleTime().domain([first, last]).range([margin.left, right]);
   const y = scaleLinear().domain([low, high]).range([bottom, margin.top]);
   const path = line<(typeof points)[number]>()
@@ -53,7 +53,7 @@ function moveSelection(step: number) {
 </script>
 
 <template>
-  <div ref="container" class="min-w-0">
+  <div ref="container" class="min-w-0" :class="fill && 'flex min-h-41 flex-1 flex-col'">
     <p v-if="selectedPoint" class="text-muted-foreground mb-1 flex justify-end gap-2 text-xs" aria-live="polite">
       <span>{{ format(selectedPoint.date, 'MMM d, yyyy') }}</span>
       <strong class="text-foreground tabular-nums">{{ selectedPoint.score }}</strong>
@@ -62,6 +62,7 @@ function moveSelection(step: number) {
       v-if="chart"
       :viewBox="`0 0 ${chart.chartWidth} ${height}`"
       class="focus-visible:ring-ring block w-full cursor-crosshair rounded-sm focus-visible:ring-1"
+      :class="fill && 'min-h-0 flex-1'"
       role="img"
       aria-label="FICO score trend by observation date. Select a point or use the arrow keys."
       tabindex="0"
