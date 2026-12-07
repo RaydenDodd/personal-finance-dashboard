@@ -458,13 +458,11 @@ const ZodCreditCardPointReports = z
   .max(50)
   .refine((rows) => new Set(rows.map(({ accountId }) => accountId)).size === rows.length);
 
-const ZodCreditCardCapConfirmations = z.record(
-  z
-    .string()
-    .max(180)
-    .regex(/^[\da-f-]{36}:\d{4}(?:-Q[1-4]|-\d{2})?:.+$/i),
-  z.iso.datetime().nullable(),
-);
+const ZodCreditCardCapKey = z
+  .string()
+  .max(180)
+  .regex(/^[\da-f-]{36}:\d{4}(?:-Q[1-4]|-\d{2})?:.+$/i);
+const ZodCreditCardCapConfirmation = z.iso.datetime().nullable();
 
 export const ZodSettingsSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).default(SUPPORTED_LOCALES.ENGLISH),
@@ -529,7 +527,7 @@ export const ZodSettingsSchema = z.object({
   creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
   creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
   creditCardPointReports: ZodCreditCardPointReports.optional(),
-  creditCardCapConfirmations: ZodCreditCardCapConfirmations.optional(),
+  creditCardCapConfirmations: z.record(ZodCreditCardCapKey, ZodCreditCardCapConfirmation).optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
@@ -551,7 +549,7 @@ export const ZodSettingsPatchSchema = z.object({
   creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
   creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
   creditCardPointReports: ZodCreditCardPointReports.optional(),
-  creditCardCapConfirmations: ZodCreditCardCapConfirmations.optional(),
+  creditCardCapConfirmations: z.record(ZodCreditCardCapKey, ZodCreditCardCapConfirmation.optional()).optional(),
   ai: z
     .object({
       customInstructions: z.string().max(AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH).optional(),
