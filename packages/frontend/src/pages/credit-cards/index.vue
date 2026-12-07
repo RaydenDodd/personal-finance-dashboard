@@ -10,7 +10,6 @@ import { ROUTES_NAMES } from '@/routes/constants';
 import { useUserStore } from '@/stores';
 import { TRANSACTION_TYPES } from '@bt/shared/types';
 import {
-  ArrowDownLeftIcon,
   ArrowDownRightIcon,
   ArrowUpRightIcon,
   BarChart3Icon,
@@ -27,6 +26,7 @@ import {
 import { endOfQuarter, endOfYear, format, isSameDay, min, parseISO, startOfQuarter, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { type CardProduct, type ProductId, type PurchaseCategory, cardProducts } from './card-catalog';
@@ -34,6 +34,7 @@ import CreditCardPurchasePicker from './components/credit-card-purchase-picker.v
 import CreditScoreHistory from './components/credit-score-history.vue';
 import DiscoverCalendarEditor from './components/discover-calendar-editor.vue';
 import IssuerPointsReport from './components/issuer-points-report.vue';
+import RewardTotalsDialog from './components/reward-totals-dialog.vue';
 import {
   type CardPreferences,
   categoryLabel,
@@ -47,6 +48,7 @@ import { useCreditCardWallet } from './use-credit-card-wallet';
 
 const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 py-1.5 text-sm';
 const router = useRouter();
+const { t } = useI18n();
 const {
   cards,
   accountIds,
@@ -177,29 +179,8 @@ const stats = computed(() => [
     tone: 'bg-primary/10 text-primary-text',
   },
   {
-    label: 'Posted rewards',
-    detail: 'Identified statement credits',
-    value: dataReady.value ? formatBaseCurrency(summary.value.posted) : '—',
-    icon: ArrowDownLeftIcon,
-    tone: 'bg-success/10 text-success-text',
-  },
-  ...(dataReady.value && (summary.value.issuerCashPurchases || summary.value.issuerBonusCents)
-    ? [
-        {
-          label: 'Issuer-reported cash back',
-          detail: `${summary.value.issuerCashPurchases.toLocaleString()} purchases with issuer data`,
-          value: formatAmountByCurrencyCode(summary.value.issuerCashCents / 100, 'USD'),
-          icon: SparklesIcon,
-          tone: 'bg-success/10 text-success-text',
-        },
-      ]
-    : []),
-  {
-    label:
-      dataReady.value && (summary.value.issuerCashPurchases || summary.value.issuerBonusCents)
-        ? 'Rewards incl. estimates'
-        : 'Est. rewards',
-    detail: 'From synced purchases',
+    label: t('creditCardRewardTotals.estimated'),
+    breakdown: true,
     value: dataReady.value ? formatBaseCurrency(summary.value.earned) : '—',
     icon: SparklesIcon,
     tone: 'bg-warning/10 text-warning-text',
@@ -315,23 +296,50 @@ function viewRewardPurchases({
           <div
             v-for="stat in stats"
             :key="stat.label"
-            class="@md/wallet:bg-card @md/wallet:border-border flex items-center justify-between gap-3 px-3 py-2 @md/wallet:rounded-xl @md/wallet:border @md/wallet:p-3"
+            class="@md/wallet:bg-card @md/wallet:border-border @md/wallet:rounded-xl @md/wallet:border"
+            :class="stat.breakdown ? '' : 'flex items-center justify-between gap-3 px-3 py-2 @md/wallet:p-3'"
           >
-            <dt class="text-muted-foreground flex min-w-0 items-center gap-2.5 text-sm @md/wallet:items-start">
-              <span :class="cn('grid size-8 shrink-0 place-items-center rounded-lg', stat.tone)">
-                <component :is="stat.icon" class="size-4" aria-hidden="true" />
-              </span>
-              <span class="@md/wallet:sr-only">{{ stat.label }}</span>
-            </dt>
-            <dd class="min-w-0 text-right @md/wallet:flex-1 @md/wallet:text-left">
-              <span class="text-muted-foreground hidden text-xs @md/wallet:block" aria-hidden="true">{{
-                stat.label
-              }}</span>
-              <span class="text-base font-semibold tabular-nums @md/wallet:text-lg">{{ stat.value }}</span>
-              <span v-if="stat.detail" class="text-muted-foreground ml-1.5 text-xs tabular-nums">{{
-                stat.detail
-              }}</span>
-            </dd>
+            <template v-if="stat.breakdown">
+              <dt class="sr-only">{{ stat.label }}</dt>
+              <dd class="h-full">
+                <RewardTotalsDialog :ready="dataReady" :report-range="reportRange" :totals="summary">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="hover:bg-muted/50 focus-visible:outline-ring flex h-full w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 @md/wallet:p-3"
+                    >
+                      <span :class="cn('grid size-8 shrink-0 place-items-center rounded-lg', stat.tone)">
+                        <SparklesIcon class="size-4" aria-hidden="true" />
+                      </span>
+                      <span class="flex min-w-0 flex-1 items-baseline justify-between gap-x-2 @md/wallet:block">
+                        <span class="text-muted-foreground text-sm @md/wallet:block @md/wallet:text-xs">{{
+                          stat.label
+                        }}</span>
+                        <span class="text-base font-semibold tabular-nums @md/wallet:text-lg">{{ stat.value }}</span>
+                      </span>
+                      <ChevronRightIcon class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+                    </button>
+                  </template>
+                </RewardTotalsDialog>
+              </dd>
+            </template>
+            <template v-else>
+              <dt class="text-muted-foreground flex min-w-0 items-center gap-2.5 text-sm @md/wallet:items-start">
+                <span :class="cn('grid size-8 shrink-0 place-items-center rounded-lg', stat.tone)">
+                  <component :is="stat.icon" class="size-4" aria-hidden="true" />
+                </span>
+                <span class="@md/wallet:sr-only">{{ stat.label }}</span>
+              </dt>
+              <dd class="min-w-0 text-right @md/wallet:flex-1 @md/wallet:text-left">
+                <span class="text-muted-foreground hidden text-xs @md/wallet:block" aria-hidden="true">{{
+                  stat.label
+                }}</span>
+                <span class="text-base font-semibold tabular-nums @md/wallet:text-lg">{{ stat.value }}</span>
+                <span v-if="stat.detail" class="text-muted-foreground ml-1.5 text-xs tabular-nums">{{
+                  stat.detail
+                }}</span>
+              </dd>
+            </template>
           </div>
         </dl>
 
@@ -445,42 +453,33 @@ function viewRewardPurchases({
                       <dt class="text-muted-foreground">Foreign fee</dt>
                       <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
                     </div>
-                    <div v-if="dataReady && summary.byCard.get(card.id)?.issuerCashCents">
-                      <dt class="text-muted-foreground">Issuer-reported cash back</dt>
-                      <dd class="text-success-text font-medium">
-                        {{
-                          formatAmountByCurrencyCode((summary.byCard.get(card.id)?.issuerCashCents ?? 0) / 100, 'USD')
-                        }}
-                      </dd>
-                      <dd class="text-muted-foreground text-xs">
-                        {{ summary.byCard.get(card.id)?.issuerCashPurchases.toLocaleString() }} purchases with issuer
-                        data
-                      </dd>
-                      <dd v-if="summary.byCard.get(card.id)?.issuerBonusCents" class="text-muted-foreground text-xs">
-                        Includes
-                        {{
-                          formatAmountByCurrencyCode((summary.byCard.get(card.id)?.issuerBonusCents ?? 0) / 100, 'USD')
-                        }}
-                        in promotional rewards
-                      </dd>
-                    </div>
                     <div>
-                      <dt class="text-muted-foreground">
-                        {{
-                          card.product !== cardProducts.navyCash && summary.byCard.get(card.id)?.issuerCashPurchases
-                            ? 'Rewards incl. estimates'
-                            : 'Est. rewards earned'
-                        }}
-                      </dt>
-                      <dd class="font-medium">
-                        {{
-                          dataReady && card.rewardsModeled
-                            ? formatBaseCurrency(summary.byCard.get(card.id)?.earned ?? 0)
-                            : '—'
-                        }}
-                      </dd>
-                      <dd class="text-muted-foreground text-xs">
-                        {{ reportRange }}
+                      <dt class="sr-only">{{ $t('creditCardRewardTotals.estimated') }}</dt>
+                      <dd>
+                        <RewardTotalsDialog
+                          :ready="dataReady && card.rewardsModeled"
+                          :report-range="reportRange"
+                          :totals="summary.byCard.get(card.id)"
+                        >
+                          <template #trigger>
+                            <button
+                              type="button"
+                              class="hover:bg-muted/50 focus-visible:outline-ring -ml-2 flex w-full items-center gap-1 rounded-md px-2 py-1 text-left focus-visible:outline-2"
+                            >
+                              <span class="min-w-0 flex-1">
+                                <span class="text-muted-foreground block">{{
+                                  $t('creditCardRewardTotals.estimated')
+                                }}</span>
+                                <span class="font-medium tabular-nums">{{
+                                  dataReady && card.rewardsModeled
+                                    ? formatBaseCurrency(summary.byCard.get(card.id)?.earned ?? 0)
+                                    : '—'
+                                }}</span>
+                              </span>
+                              <ChevronRightIcon class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+                            </button>
+                          </template>
+                        </RewardTotalsDialog>
                       </dd>
                       <dd v-if="card.pointValuation" class="text-muted-foreground text-xs">
                         {{ getPointRedemption({ card, date: format(reportStart, 'yyyy-MM-dd') })?.centsPerPoint }}¢ per
