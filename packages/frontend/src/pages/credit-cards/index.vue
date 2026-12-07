@@ -142,37 +142,41 @@ const knownLimitDebt = computed(() =>
 );
 const unknownLimits = computed(() => cards.value.filter(({ account }) => account.creditLimit <= 0).length);
 const dataReady = computed(() => !isPending.value && !isError.value && categoriesFetched.value);
-const expandedRewardRules = computed(() => {
+const expandedRewards = computed(() => {
   const card = cards.value.find(({ id }) => id === expanded.value);
-  if (!card?.product) return [];
+  if (!card?.product) return { rows: [], hasBonusRules: false };
   const totals = summary.value.byCard.get(card.id);
   const cardSpend = [...(totals?.categories.values() ?? [])].reduce((total, category) => total + category.spend, 0);
   const firstQuarter = format(startOfQuarter(reportStart.value), 'yyyy-MM');
   const lastQuarter = format(startOfQuarter(reportEnd.value), 'yyyy-MM');
-  return card.product.rules
-    .filter(({ quarter }) => !quarter || (quarter >= firstQuarter && quarter <= lastQuarter))
-    .map((rule) => {
-      const spending =
-        dataReady.value && card.rewardsModeled
-          ? (totals?.ruleSpending.get(rule) ?? { spend: 0, transactionIds: new Set<string>() })
-          : undefined;
-      return {
-        rule,
-        spending,
-        spendShare:
-          !rule.cap && spending && cardSpend > 0 ? Math.min(100, (spending.spend / cardSpend) * 100) : undefined,
-        caps:
-          dataReady.value && card.rewardsModeled
-            ? getRewardCapProgress({
-                card,
-                rule,
-                ...reportPeriod.value,
-                usage: summary.value.usage,
-                capSpending: summary.value.capSpending,
-              })
-            : [],
-      };
-    });
+  const rules = card.product.rules.filter(
+    ({ quarter }) => !quarter || (quarter >= firstQuarter && quarter <= lastQuarter),
+  );
+  const showSpending = dataReady.value && card.rewardsModeled;
+  const baseRate = card.product.baseRate;
+  const rows = [...rules, undefined].map((rule) => {
+    const recordedSpending = rule ? totals?.ruleSpending.get(rule) : totals?.baseSpending;
+    const spending = showSpending ? (recordedSpending ?? { spend: 0, transactionIds: new Set<string>() }) : undefined;
+    return {
+      rule,
+      label: rule?.label ?? t('creditCardSpending.baseRewards'),
+      rate: rule?.rate ?? baseRate,
+      spending,
+      spendShare:
+        !rule?.cap && spending && cardSpend > 0 ? Math.min(100, (spending.spend / cardSpend) * 100) : undefined,
+      caps:
+        rule && showSpending
+          ? getRewardCapProgress({
+              card,
+              rule,
+              ...reportPeriod.value,
+              usage: summary.value.usage,
+              capSpending: summary.value.capSpending,
+            })
+          : [],
+    };
+  });
+  return { rows, hasBonusRules: rules.length > 0 };
 });
 const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
 const earnRate = (product: CardProduct, rate: number) =>
@@ -609,8 +613,8 @@ function viewRewardPurchases({
                         Rewards categories
                       </h3>
                       <details
-                        v-for="{ rule, spending, spendShare, caps } in expandedRewardRules"
-                        :key="rule.label"
+                        v-for="{ rule, label, rate, spending, spendShare, caps } in expandedRewards.rows"
+                        :key="label"
                         class="group/reward border-border rounded-md border px-3 py-2 text-sm"
                       >
                         <summary class="cursor-pointer list-none font-medium [&::-webkit-details-marker]:hidden">
@@ -620,9 +624,9 @@ function viewRewardPurchases({
                               aria-hidden="true"
                             />
                             <span>
-                              {{ rule.label }}
+                              {{ label }}
                               <span class="text-warning-text ml-1 text-xs whitespace-nowrap tabular-nums">{{
-                                earnRate(card.product, rule.rate)
+                                earnRate(card.product, rate)
                               }}</span>
                             </span>
                             <span class="text-muted-foreground whitespace-nowrap tabular-nums">
@@ -632,14 +636,14 @@ function viewRewardPurchases({
                             </span>
                           </span>
                         </summary>
-                        <p class="text-muted-foreground mt-2">
+                        <p v-if="rule" class="text-muted-foreground mt-2">
                           {{ rule.detail || rule.categories.map((category) => categoryLabel({ category })).join(', ') }}
                         </p>
                         <div v-if="spendShare !== undefined" class="mt-3 flex items-center gap-2.5">
                           <div
                             class="bg-muted h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
                             role="meter"
-                            :aria-label="$t('creditCardSpending.spendShareLabel', { category: rule.label })"
+                            :aria-label="$t('creditCardSpending.spendShareLabel', { category: label })"
                             :aria-valuenow="spendShare"
                           >
                             <div class="bg-primary h-full rounded-full" :style="{ width: `${spendShare}%` }" />
@@ -654,10 +658,10 @@ function viewRewardPurchases({
                           size="xs"
                           type="button"
                           class="text-primary-text px-0"
-                          :aria-label="$t('creditCardSpending.viewCategoryTransactions', { category: rule.label })"
+                          :aria-label="$t('creditCardSpending.viewCategoryTransactions', { category: label })"
                           @click="
                             viewRewardPurchases({
-                              label: rule.label,
+                              label,
                               transactionIds: spending.transactionIds,
                               accounts: [card.id],
                             })
@@ -673,10 +677,10 @@ function viewRewardPurchases({
                                 v-if="cap.transactionIds?.size"
                                 type="button"
                                 class="text-primary inline-flex items-center gap-1 font-medium hover:underline"
-                                :aria-label="`View ${rule.label} transactions for ${cap.label}`"
+                                :aria-label="`View ${label} transactions for ${cap.label}`"
                                 @click="
                                   viewRewardPurchases({
-                                    label: rule.label,
+                                    label,
                                     transactionIds: cap.transactionIds,
                                     period: cap.period,
                                     accounts: [card.id],
@@ -694,7 +698,7 @@ function viewRewardPurchases({
                             <div
                               class="bg-muted h-1.5 overflow-hidden rounded-full"
                               role="progressbar"
-                              :aria-label="`${rule.label} cap for ${cap.label}`"
+                              :aria-label="`${label} cap for ${cap.label}`"
                               :aria-valuenow="cap.used"
                               :aria-valuemax="cap.cap"
                             >
@@ -726,7 +730,7 @@ function viewRewardPurchases({
                                 class="text-primary inline-flex items-center gap-1 text-right hover:underline"
                                 @click="
                                   viewRewardPurchases({
-                                    label: `${rule.label} · ${cap.label} over cap`,
+                                    label: `${label} · ${cap.label} over cap`,
                                     transactionIds: cap.overCapTransactionIds,
                                     accounts: [card.id],
                                     period: cap.period,
@@ -766,49 +770,8 @@ function viewRewardPurchases({
                           </li>
                         </ul>
                       </details>
-                      <details class="group/reward border-border rounded-md border px-3 py-2 text-sm">
-                        <summary class="cursor-pointer list-none font-medium [&::-webkit-details-marker]:hidden">
-                          <span class="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-1.5">
-                            <ChevronRightIcon
-                              class="mt-1 size-3.5 self-start group-open/reward:rotate-90"
-                              aria-hidden="true"
-                            />
-                            <span>
-                              {{ $t('creditCardSpending.baseRewards') }}
-                              <span class="text-warning-text ml-1 text-xs whitespace-nowrap tabular-nums">{{
-                                earnRate(card.product, card.product.baseRate)
-                              }}</span>
-                            </span>
-                            <span class="text-muted-foreground whitespace-nowrap tabular-nums">
-                              {{
-                                dataReady && card.rewardsModeled
-                                  ? formatAmountByCurrencyCode(
-                                      summary.byCard.get(card.id)?.baseSpending.spend ?? 0,
-                                      card.account.currencyCode,
-                                    )
-                                  : '—'
-                              }}
-                            </span>
-                          </span>
-                        </summary>
-                        <Button
-                          v-if="summary.byCard.get(card.id)?.baseSpending.transactionIds.size"
-                          variant="link"
-                          size="xs"
-                          class="text-primary-text px-0"
-                          @click="
-                            viewRewardPurchases({
-                              label: $t('creditCardSpending.baseRewards'),
-                              transactionIds: summary.byCard.get(card.id)!.baseSpending.transactionIds,
-                              accounts: [card.id],
-                            })
-                          "
-                          >{{ $t('creditCardSpending.viewTransactions')
-                          }}<ArrowUpRightIcon class="size-3" aria-hidden="true"
-                        /></Button>
-                      </details>
                       <p
-                        v-if="card.productId === 'discover' && !expandedRewardRules.length"
+                        v-if="card.productId === 'discover' && !expandedRewards.hasBonusRules"
                         class="text-muted-foreground text-sm"
                       >
                         {{ $t('discoverCalendar.missing') }}
@@ -852,24 +815,9 @@ function viewRewardPurchases({
                 </div>
               </article>
             </div>
-
-            <Card>
-              <CardHeader class="px-4 pt-4 pb-3">
-                <CardTitle class="flex items-center gap-2 text-base">
-                  <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
-                  {{ $t('dashboard.widgets.cardRewards.coverageTitle') }}
-                </CardTitle>
-              </CardHeader>
-              <CardContent class="px-4 pb-4">
-                <ScrollArea class="max-h-80" viewport-class="max-h-80 overscroll-contain-if-scrollable [&>div]:!block">
-                  <CreditCardCoverage />
-                </ScrollArea>
-              </CardContent>
-            </Card>
-            <CreditCardPurchasePicker />
           </section>
 
-          <div class="min-w-0">
+          <div class="min-w-0 space-y-4">
             <Card>
               <CardHeader class="px-4 pt-4 pb-3">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -980,6 +928,21 @@ function viewRewardPurchases({
                 </div>
               </CardContent>
             </Card>
+
+            <Card>
+              <CardHeader class="px-4 pt-4 pb-3">
+                <CardTitle class="flex items-center gap-2 text-base">
+                  <SparklesIcon class="text-warning-text size-4" aria-hidden="true" />
+                  {{ $t('dashboard.widgets.cardRewards.coverageTitle') }}
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="px-4 pb-4">
+                <ScrollArea class="max-h-80" viewport-class="max-h-80 overscroll-contain-if-scrollable [&>div]:!block">
+                  <CreditCardCoverage />
+                </ScrollArea>
+              </CardContent>
+            </Card>
+            <CreditCardPurchasePicker />
           </div>
         </div>
       </template>

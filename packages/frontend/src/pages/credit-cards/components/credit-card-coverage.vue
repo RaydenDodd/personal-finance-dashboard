@@ -37,11 +37,17 @@ const covered = computed(() => {
         foreign: false,
         prospective: true,
       });
-      return { name: card.name, earned: reward.earned, hasBonus: reward.bonusSpend > 0 };
+      return {
+        name: card.name,
+        earned: reward.earned,
+        potential: reward.potentialRate / 100,
+        hasBonus: reward.bonusSpend > 0,
+      };
     });
     if (category !== 'other' && !common.includes(category) && !rates.some(({ hasBonus }) => hasBonus)) return [];
     const best = rates.reduce((highest, rate) => (rate.earned > highest.earned ? rate : highest));
-    return [{ category, ...best }];
+    const bestBeforeCap = rates.reduce((highest, rate) => (rate.potential > highest.potential ? rate : highest));
+    return [{ category, ...best, beforeCap: bestBeforeCap.potential > best.earned ? bestBeforeCap : undefined }];
   });
 });
 </script>
@@ -72,6 +78,10 @@ const covered = computed(() => {
               }}
             </p>
             <p class="text-muted-foreground text-xs">{{ entry.name }}</p>
+            <p v-if="entry.beforeCap" class="text-muted-foreground text-xs">
+              {{ $t('dashboard.widgets.cardRewards.beforeCap', { rate: percent.format(entry.beforeCap.potential) }) }}
+              <template v-if="entry.beforeCap.name !== entry.name"> · {{ entry.beforeCap.name }} </template>
+            </p>
           </div>
           <span class="bg-muted text-success-text shrink-0 rounded-full px-2 py-0.5 font-medium tabular-nums">
             {{ percent.format(entry.earned) }}
