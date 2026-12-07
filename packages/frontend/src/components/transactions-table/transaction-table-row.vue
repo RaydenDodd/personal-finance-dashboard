@@ -139,11 +139,6 @@
         :value-only="column.rewardSortField === 'rate' ? 'rate' : 'amount'"
       />
 
-      <!-- Ref amount (base currency) -->
-      <template v-else-if="column.id === TABLE_COLUMN.refAmount">
-        <span :class="['text-amount tabular-nums', amountColorClass]">{{ formattedRefAmount }}</span>
-      </template>
-
       <!-- Original amount (foreign currency the user paid in) -->
       <template v-else-if="column.id === TABLE_COLUMN.originalAmount">
         <span v-if="formattedOriginalAmount" class="text-amount text-muted-foreground tabular-nums">
@@ -273,7 +268,6 @@ import { useOppositeTxRecord } from '@/composable/data-queries/opposite-tx-recor
 import type { BulkUnselectableReason } from '@/composable/transaction-selection';
 import { useTransactionPortfolioLink } from '@/composable/data-queries/portfolio-transfers';
 import { useTransactionVentureLink } from '@/composable/data-queries/venture/events';
-import { useFormatCurrency } from '@/composable/formatters';
 import { useAccountAccess } from '@/composable/use-account-access';
 import { useFittingChips } from '@/composable/use-fitting-chips';
 import { formatUIAmount } from '@/js/helpers';
@@ -372,7 +366,6 @@ const emit = defineEmits<{
 const { t, te } = useI18n();
 const { categoriesMap } = storeToRefs(useCategoriesStore());
 const { accountsRecord } = storeToRefs(useAccountsStore());
-const { formatBaseCurrency } = useFormatCurrency();
 const { user } = storeToRefs(useUserStore());
 
 const ownLegIsIncome = computed(() => props.tx.transactionType === TRANSACTION_TYPES.income);
@@ -419,7 +412,6 @@ const rowAmounts = computed(() => getPaymentRowAmounts({ transaction: props.tx }
 const formattedAmount = computed(() =>
   formatUIAmount(signedAmount(rowAmounts.value.amount), { currency: props.tx.currencyCode }),
 );
-const formattedRefAmount = computed(() => formatBaseCurrency(signedAmount(rowAmounts.value.refAmount)));
 
 const formattedOriginalAmount = computed(() => {
   const { originalAmount, originalCurrencyCode } = props.tx;

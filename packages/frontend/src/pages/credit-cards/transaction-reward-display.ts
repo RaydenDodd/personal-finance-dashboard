@@ -14,6 +14,7 @@ export interface RewardFilters {
 }
 
 const rewardPrecision = 100;
+export const displayedRewardRate = (reward: TransactionReward) => reward.issuerRate ?? reward.rate;
 
 export function matchingRewardRows({
   rows,
@@ -28,7 +29,7 @@ export function matchingRewardRows({
     const reward = rewards.get(id);
     if (!reward) return false;
     const amount = Math.round(reward.cashBack * rewardPrecision) / rewardPrecision;
-    const rate = Math.round(reward.rate * rewardPrecision) / rewardPrecision;
+    const rate = Math.round(displayedRewardRate(reward) * rewardPrecision) / rewardPrecision;
     return (
       amount >= (filters.amountMin ?? -Infinity) &&
       amount <= (filters.amountMax ?? Infinity) &&
@@ -47,14 +48,14 @@ export function sortRewardTransactions({
   rewards: ReadonlyMap<RecordId, TransactionReward>;
   sort: Exclude<RewardSort, ''>;
 }) {
-  const field = sort.startsWith('cashBack') ? 'cashBack' : 'rate';
+  const value = sort.startsWith('cashBack') ? (reward: TransactionReward) => reward.cashBack : displayedRewardRate;
   const direction = sort.endsWith('Ascending') ? 1 : -1;
   return rows
     .filter(({ id }) => rewards.has(id))
     .sort((a, b) => {
       const difference =
-        Math.round(rewards.get(a.id)![field] * rewardPrecision) -
-        Math.round(rewards.get(b.id)![field] * rewardPrecision);
+        Math.round(value(rewards.get(a.id)!) * rewardPrecision) -
+        Math.round(value(rewards.get(b.id)!) * rewardPrecision);
       return (
         difference * direction || +new Date(b.time) - +new Date(a.time) || String(a.id).localeCompare(String(b.id))
       );

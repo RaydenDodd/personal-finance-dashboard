@@ -14,6 +14,7 @@ const transactionId = 'purchase' as RecordId;
 const reward = {
   cashBack: 0.13,
   rate: 5.2,
+  issuerRate: 5,
   potentialRate: 5,
   overCapSpend: 0,
   verified: true,
@@ -38,18 +39,18 @@ it('renders the amount and rate in their own cells without a second rewards badg
   expect(amount.find('div').exists()).toBe(false);
   expect(amount.text()).toContain('$0.13');
   expect(amount.text()).not.toContain('5.2%');
-  expect(rate.text()).toBe('5.2%');
+  expect(rate.text()).toBe('5%');
   expect(rate.find('svg').exists()).toBe(false);
   amount.unmount();
   rate.unmount();
 });
 
-it('keeps the effective rate and the rate before caps as separate transaction details', () => {
+it('keeps the effective rate alongside the displayed issuer rate', () => {
   const wrapper = render({ expanded: true });
-  const [amount, rate, normalRate] = wrapper.get('dl').findAll('dd');
+  const [amount, rate, effectiveRate] = wrapper.get('dl').findAll('dd');
   expect(amount!.get('span:not(.sr-only)').text()).toBe('$0.13');
   expect(amount!.get('.sr-only').text()).toBe('dialogs.manageTransaction.rewards.verified');
-  expect(rate!.text()).toBe('5.2%');
-  expect(normalRate!.text()).toBe('5%');
+  expect(rate!.text()).toBe('5%');
+  expect(effectiveRate!.text()).toBe('5.2%');
   wrapper.unmount();
 });

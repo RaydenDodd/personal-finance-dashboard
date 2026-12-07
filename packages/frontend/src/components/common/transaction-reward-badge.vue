@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useFormatCurrency } from '@/composable/formatters';
-import { transactionRewardsKey } from '@/pages/credit-cards/transaction-reward-display';
+import { displayedRewardRate, transactionRewardsKey } from '@/pages/credit-cards/transaction-reward-display';
 import type { RecordId } from '@bt/shared/types';
 import { BadgeCheckIcon, CalculatorIcon } from '@lucide/vue';
 import { computed, inject } from 'vue';
@@ -11,7 +11,8 @@ const reward = computed(() => rewards?.value.get(props.transactionId));
 const { formatAmountByCurrencyCode } = useFormatCurrency();
 const rate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const displayAmount = computed(() => formatAmountByCurrencyCode(reward.value?.cashBack ?? 0, 'USD'));
-const displayRate = computed(() => (reward.value ? `${rate.format(reward.value.rate)}%` : ''));
+const displayRate = computed(() => (reward.value ? `${rate.format(displayedRewardRate(reward.value))}%` : ''));
+const displayEffectiveRate = computed(() => (reward.value ? `${rate.format(reward.value.rate)}%` : ''));
 const displayPotentialRate = computed(() => (reward.value ? `${rate.format(reward.value.potentialRate)}%` : ''));
 const description = computed(() => {
   const item = reward.value;
@@ -25,7 +26,8 @@ const description = computed(() => {
       ? ''
       : `${rate.format(item.issuerActivityPoints)} points in issuer activity`;
   return [
-    `${basis} ${displayAmount.value} (${rate.format(item.rate)}%)`,
+    `${basis} ${displayAmount.value} (${displayRate.value})`,
+    displayEffectiveRate.value !== displayRate.value ? `Effective rate ${displayEffectiveRate.value}` : '',
     `Normal rate ${rate.format(item.potentialRate)}% before caps`,
     overCap,
     activity,
@@ -72,6 +74,10 @@ const description = computed(() => {
       <dt class="text-muted-foreground">{{ $t('transactions.table.columns.cashBackRate') }}</dt>
       <dd class="font-medium">{{ displayRate }}</dd>
     </div>
+    <div v-if="displayEffectiveRate !== displayRate">
+      <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.effectiveRate') }}</dt>
+      <dd class="font-medium">{{ displayEffectiveRate }}</dd>
+    </div>
     <div v-if="displayPotentialRate !== displayRate">
       <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.rateBeforeCaps') }}</dt>
       <dd class="font-medium">{{ displayPotentialRate }}</dd>
@@ -93,7 +99,7 @@ const description = computed(() => {
     <span class="sr-only">{{ description }}</span>
     <BadgeCheckIcon v-if="reward.verified" class="text-app-income-color size-3 shrink-0" aria-hidden="true" />
     <CalculatorIcon v-else class="size-3 shrink-0" aria-hidden="true" />
-    <span aria-hidden="true">{{ displayAmount }} · {{ rate.format(reward.rate) }}%</span>
+    <span aria-hidden="true">{{ displayAmount }} · {{ displayRate }}</span>
     <span v-if="reward.overCapSpend" class="text-amber-500" aria-hidden="true">cap</span>
   </div>
 </template>

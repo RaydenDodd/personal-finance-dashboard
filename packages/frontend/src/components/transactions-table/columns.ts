@@ -16,7 +16,6 @@ export enum TABLE_COLUMN {
   category = 'category',
   payee = 'payee',
   amount = 'amount',
-  refAmount = 'refAmount',
   cashBackAmount = 'cashBackAmount',
   cashBackRate = 'cashBackRate',
   originalAmount = 'originalAmount',
@@ -85,13 +84,6 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     labelKey: 'transactions.table.columns.cashBackRate',
     rewardSortField: 'rate',
     widthPx: 112,
-    align: 'right',
-  },
-  {
-    id: TABLE_COLUMN.refAmount,
-    labelKey: 'transactions.table.columns.refAmount',
-    sortField: TRANSACTION_SORT_FIELD.refAmount,
-    widthPx: 128,
     align: 'right',
   },
   {
@@ -165,7 +157,6 @@ export const DEFAULT_VISIBLE_COLUMNS: TABLE_COLUMN[] = [
   TABLE_COLUMN.amount,
   TABLE_COLUMN.cashBackAmount,
   TABLE_COLUMN.cashBackRate,
-  TABLE_COLUMN.refAmount,
   TABLE_COLUMN.note,
   TABLE_COLUMN.tags,
 ];

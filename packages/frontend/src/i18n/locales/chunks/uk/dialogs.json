@@ -79,6 +79,7 @@
       "rewards": {
         "verified": "Підтверджено банком",
         "estimated": "Орієнтовно",
+        "effectiveRate": "Фактична ставка",
         "rateBeforeCaps": "Ставка до ліміту",
         "spendAboveCap": "Витрати понад ліміт",
         "issuerPoints": "Бали за даними банку"

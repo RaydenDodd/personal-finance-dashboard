@@ -21,7 +21,7 @@ import { storeToRefs } from 'pinia';
 import { reactive } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { TABLE_COLUMN } from './columns';
+import type { TABLE_COLUMN } from './columns';
 import { buildInlineEditPreview } from './inline-edit-payload';
 
 export type InlineCellSaveState = 'pending' | 'saved';
@@ -50,12 +50,8 @@ export const useInlineTransactionEdit = () => {
     columnLabel: string;
     body: UpdateTransactionBody;
   }) => {
-    // The server recomputes refAmount from amount, date and account currency.
-    const touchesRefAmount = body.amount !== undefined || body.time !== undefined || body.accountId !== undefined;
-    const keys = [column, ...(touchesRefAmount ? [TABLE_COLUMN.refAmount] : [])].map((c) =>
-      inlineCellKey({ txId: tx.id, column: c }),
-    );
-    keys.forEach((key) => cellStates.set(key, 'pending'));
+    const key = inlineCellKey({ txId: tx.id, column });
+    cellStates.set(key, 'pending');
 
     let context: ReturnType<typeof applyOptimisticTransactionUpdate> | undefined;
     try {
@@ -69,16 +65,13 @@ export const useInlineTransactionEdit = () => {
       await editTransaction({ txId: tx.id, ...body });
       // Awaited so the pending state lasts until server-derived values (refAmount, currency) land.
       await queryClient.invalidateQueries({ queryKey: [VUE_QUERY_GLOBAL_PREFIXES.transactionChange] });
-      keys.forEach((key) => cellStates.set(key, 'saved'));
-      setTimeout(
-        () => keys.forEach((key) => cellStates.get(key) === 'saved' && cellStates.delete(key)),
-        SAVED_FLASH_MS,
-      );
+      cellStates.set(key, 'saved');
+      setTimeout(() => cellStates.get(key) === 'saved' && cellStates.delete(key), SAVED_FLASH_MS);
     } catch (error) {
       // The snapshot can predate an overlapping save that succeeded, so refetch after restoring it.
       if (context) rollbackOptimisticUpdate({ queryClient, context });
       void queryClient.invalidateQueries({ queryKey: [VUE_QUERY_GLOBAL_PREFIXES.transactionChange] });
-      keys.forEach((key) => cellStates.delete(key));
+      cellStates.delete(key);
 
       // The API client already toasts these.
       if (

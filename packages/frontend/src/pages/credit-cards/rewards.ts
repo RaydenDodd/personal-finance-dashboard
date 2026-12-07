@@ -339,6 +339,7 @@ interface CardTotals {
 export interface TransactionReward {
   cashBack: number;
   rate: number;
+  issuerRate?: number;
   potentialRate: number;
   overCapSpend: number;
   verified: boolean;
@@ -477,6 +478,13 @@ export function summarizeRewards({
       issuerRateBps !== undefined && card.product ? issuerRateBps > card.product.baseRate * 100 : undefined;
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
     const grossPurchaseAmount = parts.reduce((sum, part) => sum + Math.abs(part.amount), 0);
+    // Compare in cents so a half-cent payout round-up cannot create a new advertised rate.
+    const issuerRate =
+      exactCash !== undefined &&
+      issuerRateBps !== undefined &&
+      Math.round(exactCash * 100) === Math.round((Math.round(grossPurchaseAmount * 100) * issuerRateBps) / 10_000)
+        ? issuerRateBps / 100
+        : undefined;
     const historicalMerchantCategory = historicalRewardMerchant(transaction);
     const learnedCategory =
       card.rewardMerchants?.get(normalizeRewardMerchant(transaction.note ?? '')) ??
@@ -578,11 +586,12 @@ export function summarizeRewards({
         if (includeSpendBreakdown) {
           const spendingCategory =
             broadDining || purchaseCategories.dining.names.test(name) ? 'Dining' : name || 'Other';
-          // Estimate and issuer amounts use the same denominator as the transaction badge.
+          // Use the payout ratio when recorded cash does not reconcile to the issuer rate.
           const rateSpend = exactCash !== undefined ? gross : amount;
-          const effectiveRate = modeled && rateSpend > 0 ? Math.round((reward * 1000) / rateSpend) / 10 : null;
+          const rateGroup =
+            modeled && rateSpend > 0 ? Math.round((issuerRate ?? (reward * 100) / rateSpend) * 10) / 10 : null;
           addSpend({ rows: spendingCategories, key: spendingCategory, ...entry });
-          addSpend({ rows: rewardRates, key: effectiveRate, ...entry });
+          addSpend({ rows: rewardRates, key: rateGroup, ...entry });
         }
         if (modeled) modeledSpend += base;
         spend += base;
@@ -649,6 +658,7 @@ export function summarizeRewards({
       byTransaction.set(transaction.id, {
         cashBack,
         rate: (cashBack * 100) / purchaseSpend,
+        issuerRate,
         potentialRate: purchasePotential / purchaseSpend,
         overCapSpend: purchaseOverCap,
         verified: issuerCash !== undefined,

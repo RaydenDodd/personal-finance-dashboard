@@ -219,7 +219,7 @@ describe('getInlineCellMode', () => {
   });
 
   it('keeps non-editable columns on the row click', () => {
-    const modes = [TABLE_COLUMN.refAmount, TABLE_COLUMN.group, TABLE_COLUMN.splitIndicator].map((column) =>
+    const modes = [TABLE_COLUMN.cashBackRate, TABLE_COLUMN.group, TABLE_COLUMN.splitIndicator].map((column) =>
       getInlineCellMode({
         tx: buildTx(),
         column,

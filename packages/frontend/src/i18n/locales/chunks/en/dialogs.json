@@ -79,6 +79,7 @@
       "rewards": {
         "verified": "Issuer verified",
         "estimated": "Estimated",
+        "effectiveRate": "Effective rate",
         "rateBeforeCaps": "Rate before caps",
         "spendAboveCap": "Spend above cap",
         "issuerPoints": "Issuer activity points"

@@ -15,6 +15,49 @@ import {
 import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
+  it('shows the issuer rate for cent rounding while preserving exact rewards and partial-rate purchases', () => {
+    const purchase = (id: string, amount: number, cashBack: number, issuerRate?: number) =>
+      ({
+        id,
+        accountId: 'discover',
+        categoryId: 'transit',
+        time: new Date(2026, 8, 15, 12),
+        currencyCode: 'USD',
+        amount,
+        refAmount: amount,
+        transactionType: TRANSACTION_TYPES.expense,
+        issuerReportedCashReward: cashBack,
+        issuerReportedCashRewardRateBps: issuerRate,
+      }) as TransactionModel;
+    const rounded = purchase('rounded', 2.5, 0.13, 500);
+    const partial = purchase('partial', 25, 0.5, 500);
+    const unspecified = purchase('unspecified', 2.5, 0.13);
+    const rows = [rounded, partial, unspecified];
+    const report = summarizeRewards({
+      cards: [{ id: 'discover', product: cardProducts.discover }],
+      transactions: rows,
+      categoryName: () => 'Public transit',
+      from: '2026-01-01',
+      to: '2026-12-06',
+      includeTransactionRewards: true,
+      includeSpendBreakdown: true,
+    });
+
+    expect(report.byTransaction.get(rounded.id)).toMatchObject({ rate: 5.2, issuerRate: 5, cashBack: 0.13 });
+    expect(report.byTransaction.get(partial.id)).toMatchObject({ rate: 2, issuerRate: undefined, cashBack: 0.5 });
+    expect(report.byTransaction.get(unspecified.id)).toMatchObject({ rate: 5.2, issuerRate: undefined });
+    expect(report.rewardRates.get(5)?.transactionIds).toEqual(new Set([rounded.id]));
+    expect(report.rewardRates.get(5.2)?.transactionIds).toEqual(new Set([unspecified.id]));
+    expect(matchingRewardRows({ rows, rewards: report.byTransaction, filters: { rateMin: 5, rateMax: 5 } })).toEqual([
+      rounded,
+    ]);
+    expect(sortRewardTransactions({ rows, rewards: report.byTransaction, sort: 'rate' })).toEqual([
+      unspecified,
+      rounded,
+      partial,
+    ]);
+  });
+
   it('scopes wallets to active-user ownership even when another user shares a credit card', () => {
     const account = { accountCategory: ACCOUNT_CATEGORIES.creditCard, userId: 2 };
     expect(isOwnedCreditCard({ account, userId: 1 })).toBe(false);
