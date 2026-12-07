@@ -110,9 +110,13 @@ const summary = computed(() =>
 );
 const rows = computed(() => {
   if (spendingGroup.value === 'rate') {
+    const positions = { variable: -1, refunded: -2, unmodeled: -3 };
     return [...summary.value.rewardRates]
-      .sort(([a], [b]) => (b ?? -1) - (a ?? -1))
-      .map(([rate, row]) => ({ label: rate === null ? t('creditCardSpending.unmodeled') : `${rate}%`, row }));
+      .sort(([a], [b]) => (typeof b === 'number' ? b : positions[b]) - (typeof a === 'number' ? a : positions[a]))
+      .map(([rate, row]) => ({
+        label: typeof rate === 'number' ? `${rate}%` : t(`creditCardSpending.${rate}`),
+        row,
+      }));
   }
   const groups =
     spendingGroup.value === 'category'
@@ -895,7 +899,10 @@ function viewRewardPurchases({
                         </th>
                         <td class="pl-2 text-right tabular-nums">{{ formatBaseCurrency(row.spend) }}</td>
                         <td class="text-success-text pl-2 text-right tabular-nums">
-                          <span v-if="row.modeledSpend" :title="$t(`creditCardSpending.${rewardEvidence(row)}`)">
+                          <span
+                            v-if="row.modeledSpend || row.earned"
+                            :title="$t(`creditCardSpending.${rewardEvidence(row)}`)"
+                          >
                             <span>{{ formatBaseCurrency(row.earned) }}</span>
                             <span class="sr-only">{{ $t(`creditCardSpending.${rewardEvidence(row)}`) }}</span>
                           </span>

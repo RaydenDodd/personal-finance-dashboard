@@ -1,7 +1,7 @@
 import { discoverQuarterRules } from './discover-calendar';
 
 export const purchaseCategories = {
-  groceries: { label: 'Groceries', mcc: ['5411'], names: /^(groceries|grocery stores?|supermarkets?)$/i },
+  groceries: { label: 'Grocery stores', mcc: ['5411'], names: /^(groceries|grocery stores?|supermarkets?)$/i },
   gas: { label: 'Gas stations', mcc: ['5541', '5542'], names: /^(gas|fuel|gas stations?)$/i },
   onlineRetail: { label: 'Online retail', mcc: [], names: /^online (retail|shopping)$/i },
   dining: {
@@ -250,7 +250,7 @@ export const cardProducts = {
           'Restaurants, bars, takeout and qualifying restaurant delivery. Earn 4 points per dollar on the first $2,000 each quarter, then 1 point per dollar.',
       },
       {
-        label: 'Groceries',
+        label: 'Grocery stores & supermarkets',
         categories: ['groceries'],
         rate: 2,
         detail: 'Qualifying grocery stores and supermarkets. Wholesale clubs and supercenters earn the standard rate.',

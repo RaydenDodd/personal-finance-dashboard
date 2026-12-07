@@ -107,7 +107,7 @@ describe('credit card rewards', () => {
     expect(report.byTransaction.get(partial.id)).toMatchObject({ rate: 2, issuerRate: undefined, cashBack: 0.5 });
     expect(report.byTransaction.get(unspecified.id)).toMatchObject({ rate: 5.2, issuerRate: undefined });
     expect(report.rewardRates.get(5)?.transactionIds).toEqual(new Set([rounded.id]));
-    expect(report.rewardRates.get(5.2)?.transactionIds).toEqual(new Set([unspecified.id]));
+    expect(report.rewardRates.get('variable')?.transactionIds).toEqual(new Set([partial.id, unspecified.id]));
     expect(matchingRewardRows({ rows, rewards: report.byTransaction, filters: { rateMin: 5, rateMax: 5 } })).toEqual([
       rounded,
     ]);
@@ -116,6 +116,97 @@ describe('credit card rewards', () => {
       rounded,
       partial,
     ]);
+  });
+
+  it('groups independently rounded Attune components under the recorded rate and retains refund evidence', () => {
+    const purchase = (id: string, amount: number, reward: number, refundedAmount = 0) =>
+      ({
+        id,
+        accountId: 'attune',
+        currencyCode: 'USD',
+        time: new Date(2026, 10, 24, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        amount,
+        refAmount: amount,
+        refundedAmount,
+        issuerReportedCashReward: reward,
+        issuerReportedCashRewardRateBps: 400,
+      }) as TransactionModel;
+    const roundedUp = purchase('metro', 2.5, 0.11);
+    const roundedDown = purchase('amtrak', 14.45, 0.57);
+    const mismatch = purchase('mismatch', 14.45, 0.61);
+    const refunded = purchase('refunded', 10, 0.4, 10);
+    const report = summarizeRewards({
+      cards: [{ id: 'attune', product: cardProducts.attune }],
+      transactions: [roundedUp, roundedDown, mismatch, refunded],
+      categoryName: () => 'Public transit',
+      from: '2026-01-01',
+      to: '2026-12-06',
+      includeTransactionRewards: true,
+      includeSpendBreakdown: true,
+    });
+
+    expect(report.byTransaction.get(roundedUp.id)).toMatchObject({ rate: 4.4, issuerRate: 4, cashBack: 0.11 });
+    expect(report.rewardRates.get(4)?.transactionIds).toEqual(new Set([roundedUp.id, roundedDown.id]));
+    expect(report.rewardRates.get('variable')?.transactionIds).toEqual(new Set([mismatch.id]));
+    expect(report.rewardRates.get('refunded')).toMatchObject({
+      spend: 0,
+      earned: 0.4,
+      transactionIds: new Set([refunded.id]),
+    });
+  });
+
+  it('applies the card and quarter rules to grocery-category superstores and wholesale clubs', () => {
+    const cases = [
+      ['blueCash', '2026-01-05', 'TARGET T-123', '5411', 1],
+      ['blueCash', '2026-01-05', 'COSTCO WHSE #123', '5411', 1],
+      ['blueCash', '2026-01-05', 'TARGET.COM', undefined, 3],
+      ['blueCash', '2026-01-05', 'PAYPAL *TARGET COM', undefined, 1],
+      ['altitudeGo', '2026-01-05', 'WALMART SUPERCENTER', '5411', 1],
+      ['altitudeGo', '2026-01-05', 'SAM’S CLUB FUEL', '5542', 1],
+      ['altitudeGo', '2026-01-05', 'LOCAL SUPERMARKET', '5411', 2],
+      ['discover', '2026-01-05', 'WALMART SUPERCENTER', '5411', 1],
+      ['discover', '2026-01-05', 'TARGET T-123', '5411', 1],
+      ['discover', '2026-01-05', 'COSTCO WHSE #123', '5300', 5],
+      ['discover', '2026-01-05', 'SAM’S CLUB GAS', '5542', 1],
+      ['discover', '2026-01-05', 'LOCAL SUPERMARKET', '5411', 5],
+      ['discover', '2024-07-05', 'WALMART SUPERCENTER', '5411', 5],
+      ['discover', '2024-10-05', 'TARGET T-123', '5411', 5],
+      ['discover', '2026-07-05', 'COSTCO GAS #123', '5542', 1],
+    ] as const;
+    const cards = (['blueCash', 'altitudeGo', 'discover'] as const).map((id) => ({
+      id,
+      product: cardProducts[id],
+      pointRedemptionId: 'bank-deposit',
+    }));
+    const transactions = cases.map(
+      ([accountId, date, note, mcc], index) =>
+        ({
+          id: `purchase-${index}`,
+          accountId,
+          time: new Date(`${date}T12:00:00`),
+          note,
+          mcc,
+          currencyCode: 'USD',
+          transactionType: TRANSACTION_TYPES.expense,
+          amount: 20,
+          refAmount: 20,
+        }) as TransactionModel,
+    );
+    const report = summarizeRewards({
+      cards,
+      transactions,
+      categoryName: () => 'Groceries',
+      from: '2024-01-01',
+      to: '2026-12-06',
+      includeTransactionRewards: true,
+      includeSpendBreakdown: true,
+    });
+
+    cases.forEach(([, , , , expectedRate], index) => {
+      expect(report.byTransaction.get(transactions[index]!.id)?.rate).toBeCloseTo(expectedRate);
+    });
+    expect(report.spendingCategories.get('Groceries')?.transactionIds.size).toBe(cases.length);
   });
 
   it('scopes wallets to active-user ownership even when another user shares a credit card', () => {

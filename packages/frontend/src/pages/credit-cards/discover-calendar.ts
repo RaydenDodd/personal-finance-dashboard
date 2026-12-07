@@ -58,6 +58,7 @@ export function discoverMerchantCategory({
 }): BonusCategory | undefined {
   for (const value of [merchantName, note]) {
     const text = value?.trim() ?? '';
+    const retailer = text.replace(/^paypal\s*\*\s*/i, '');
     if (
       /^(?:netflix|spotify|hulu|disney\+|disneyplus|paramount\+|peacock|sirius\s*xm|youtube\s+(?:premium|music|tv)|amazon\s+(?:music|prime video)|apple\s+(?:music|tv))(?:[\s.*+]|$)/i.test(
         text,
@@ -66,8 +67,10 @@ export function discoverMerchantCategory({
       return 'streaming';
     if (/^(?:(?:amzn|amazon)\s*(?:mktp|marketplace|retail|prime)|amazon\.com)(?:\s|\*|#|$)/i.test(text))
       return 'amazon';
-    if (/^(?:(?:wal[ -]?mart(?:\.com)?|wm\s+supercenter|wm\.com)(?:\s|\*|#|$)|wmt\s*\*)/i.test(text)) return 'walmart';
-    if (/^target(?:\.com|\s+stores?)?(?:\s*(?:[T#*][\s-]*\d|\d|\*)|$)/i.test(text)) return 'target';
+    if (/^(?:(?:wal[ -]?mart(?:\.com)?|wm\s+supercenter|wm\.com)(?:\s|\*|#|$)|wmt\s*\*)/i.test(retailer))
+      return 'walmart';
+    if (/^target(?:[. ]com|\s+stores?)?(?:\s*(?:[T#*][\s-]*\d|\d|\*)|$)/i.test(retailer)) return 'target';
+    if (/^(?:costco|sam['’]?s\s*club|bj['’]?s\s+(?:wholesale|gas))(?:[\s.*#-]|$)/i.test(retailer)) return 'wholesale';
     if (/^(?:uber[\s*]+trip|lyft|bolt[\s*]+ride)(?:[\s*]|$)/i.test(text)) return 'rideshare';
   }
 }

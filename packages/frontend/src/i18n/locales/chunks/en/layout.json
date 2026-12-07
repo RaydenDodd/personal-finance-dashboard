@@ -26,6 +26,8 @@
     },
     "baseRewards": "Other purchases",
     "unmodeled": "Rate unavailable",
+    "variable": "Variable rates",
+    "refunded": "Fully refunded",
     "reward": "Reward",
     "verified": "Issuer-verified rewards",
     "mixed": "Includes verified and estimated rewards",

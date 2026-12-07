@@ -298,6 +298,8 @@ interface CategoryTotals extends CategorySpending {
   verifiedSpend: number;
 }
 
+type RewardRateGroup = number | 'variable' | 'refunded' | 'unmodeled';
+
 function addSpend<Key>({
   rows,
   key,
@@ -395,7 +397,7 @@ export function summarizeRewards({
   const capSpending = new Map<string, CapSpending>();
   const rows = new Map<PurchaseCategory, CategoryTotals>();
   const spendingCategories = new Map<string, CategoryTotals>();
-  const rewardRates = new Map<number | null, CategoryTotals>();
+  const rewardRates = new Map<RewardRateGroup, CategoryTotals>();
   const byCard = new Map<string, CardTotals>();
   const byTransaction = new Map<RecordId, TransactionReward>();
   let spend = 0;
@@ -488,18 +490,26 @@ export function summarizeRewards({
       issuerRateBps !== undefined && card.product ? issuerRateBps > card.product.baseRate * 100 : undefined;
     const parts = transaction.splits?.length ? transaction.splits : [transaction];
     const grossPurchaseAmount = parts.reduce((sum, part) => sum + Math.abs(part.amount), 0);
-    // Compare in cents so a half-cent payout round-up cannot create a new advertised rate.
-    const issuerRate =
-      exactCash !== undefined &&
-      issuerRateBps !== undefined &&
-      Math.round(exactCash * 100) === Math.round((Math.round(grossPurchaseAmount * 100) * issuerRateBps) / 10_000)
-        ? issuerRateBps / 100
-        : undefined;
+    let issuerRate: number | undefined;
+    if (exactCash !== undefined && issuerRateBps !== undefined) {
+      const grossCents = Math.round(grossPurchaseAmount * 100);
+      const paidCents = Math.round(exactCash * 100);
+      const combinedCents = Math.round((grossCents * issuerRateBps) / 10_000);
+      const baseRateBps = (card.product?.baseRate ?? 0) * 100;
+      // Attune's activity lists base and bonus as independently rounded cash amounts.
+      const matchesAttuneComponents =
+        card.product === cardProducts.attune &&
+        issuerRateBps > baseRateBps &&
+        paidCents ===
+          Math.round((grossCents * baseRateBps) / 10_000) +
+            Math.round((grossCents * (issuerRateBps - baseRateBps)) / 10_000);
+      if (paidCents === combinedCents || matchesAttuneComponents) issuerRate = issuerRateBps / 100;
+    }
     const historicalMerchantCategory = historicalRewardMerchant(transaction);
     const learnedCategory =
       card.rewardMerchants?.get(normalizeRewardMerchant(transaction.note ?? '')) ??
       card.rewardMerchants?.get(normalizeRewardMerchant(transaction.merchantName ?? ''));
-    const merchantCategory = discoverMerchantCategory({
+    const merchantMatch = discoverMerchantCategory({
       merchantName: transaction.merchantName,
       note: transaction.note,
     });
@@ -509,14 +519,26 @@ export function summarizeRewards({
       isBlueCash && transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
     const note = transaction.note ?? '';
     const merchantDescription = `${note} ${transaction.merchantName ?? ''}`;
-    const isAmexWalmart =
+    const retailer =
+      merchantMatch === 'walmart' || merchantMatch === 'target' || merchantMatch === 'wholesale'
+        ? merchantMatch
+        : transaction.mcc === '5300'
+          ? 'wholesale'
+          : undefined;
+    const retailerFuel =
+      retailer !== undefined &&
+      (/^(?:5541|5542)$/.test(transaction.mcc ?? '') || /\b(?:fuel|gas)\b/i.test(merchantDescription));
+    const amexNeighborhoodMarket =
       isBlueCash &&
-      /\bwal[ -]?mart\b/i.test(merchantDescription) &&
-      !/\bneighborhood market\b/i.test(merchantDescription);
-    const walmartOnlineRetail =
+      retailer === 'walmart' &&
+      !retailerFuel &&
+      transaction.mcc === '5411' &&
+      /\bneighborhood market\b/i.test(merchantDescription);
+    const retailerOnline =
       transaction.issuerReportedOnlineRetail ||
       learnedCategory === 'onlineRetail' ||
-      (/\bwal[ -]?mart[. ]com\b/i.test(note) && !/\bpaypal\b/i.test(note));
+      (/^\s*(?:wal[ -]?mart|wm|target)\.com\b/i.test(note) && !/\bpaypal\b/i.test(note));
+    const merchantCategory = retailerFuel ? undefined : merchantMatch;
     const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
     const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
     const trackReward =
@@ -537,18 +559,20 @@ export function summarizeRewards({
       if (!gross || (!amount && exactCash === undefined)) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
       const classified =
-        confirmedOnlineRetail || (isAmexWalmart && walmartOnlineRetail)
+        confirmedOnlineRetail || (isBlueCash && retailer && !retailerFuel && retailerOnline)
           ? 'onlineRetail'
-          : isAmexWalmart
-            ? 'walmart'
-            : classifyPurchase({
-                mcc: transaction.mcc,
-                name,
-                issuerReportedOnlineRetail:
-                  transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
-                issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
-                historicalMerchantCategory: reportedAmexCategory ?? learnedCategory ?? historicalMerchantCategory,
-              });
+          : retailerFuel
+            ? 'other'
+            : retailer && !amexNeighborhoodMarket
+              ? retailer
+              : classifyPurchase({
+                  mcc: transaction.mcc,
+                  name,
+                  issuerReportedOnlineRetail:
+                    transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
+                  issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
+                  historicalMerchantCategory: reportedAmexCategory ?? learnedCategory ?? historicalMerchantCategory,
+                });
       const broadDining = BROAD_DINING_LABEL.test(name);
       const eligibleDiningFallback =
         card.product === cardProducts.altitudeGo && !transaction.mcc && classified === 'other' && broadDining;
@@ -608,16 +632,29 @@ export function summarizeRewards({
         if (includeSpendBreakdown) {
           const spendingCategory =
             broadDining || purchaseCategories.dining.names.test(name) ? 'Dining' : name || 'Other';
-          // Use the payout ratio when recorded cash does not reconcile to the issuer rate.
-          const rateSpend = exactCash !== undefined ? gross : amount;
-          const rateGroup =
-            modeled && rateSpend > 0
-              ? displayedRewardRate({
-                  rate: (reward * 100) / rateSpend,
-                  issuerRate,
-                  potentialRate: estimated.potentialRate,
-                })
-              : null;
+          let rateGroup: RewardRateGroup = 'unmodeled';
+          if (modeled && !amount) {
+            rateGroup = 'refunded';
+          } else if (modeled) {
+            const baseRate = (card.product?.baseRate ?? 0) * (getPointRedemption({ card, date })?.centsPerPoint ?? 1);
+            if (issuerRate !== undefined) {
+              rateGroup = issuerRate;
+            } else if (exactCash === undefined) {
+              rateGroup = !estimated.bonusSpend
+                ? baseRate
+                : estimated.bonusSpend === amount
+                  ? estimated.potentialRate
+                  : 'variable';
+            } else {
+              const rate = displayedRewardRate({
+                rate: (reward * 100) / gross,
+                potentialRate: estimated.potentialRate,
+              });
+              const matchesCardRate = rate === estimated.potentialRate || rate === baseRate;
+              rateGroup =
+                matchesCardRate || (issuerRateBps === undefined && Number.isInteger(rate)) ? rate : 'variable';
+            }
+          }
           addSpend({ rows: spendingCategories, key: spendingCategory, ...entry });
           addSpend({ rows: rewardRates, key: rateGroup, ...entry });
         }
