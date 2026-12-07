@@ -203,7 +203,6 @@
       "cardRewards": {
         "pickerTitle": "Which card should I use?",
         "coverageTitle": "Card rewards coverage",
-        "loading": "Loading current reward rates…",
         "everythingElse": "Everything else",
         "coverageHint": "Best available bonus by category, at your redemption rates.",
         "purchaseCategory": "Purchase category",
