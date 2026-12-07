@@ -12,7 +12,7 @@
   "creditCardCaps": {
     "estimatedRemaining": "Залишилося приблизно {amount}",
     "trackedOverCap": "Відстежено {amount} понад ліміт",
-    "confirmedByYou": "???????????? {date}",
+    "confirmedByYou": "Підтверджено {date}",
     "markReached": "Позначити ліміт як вичерпаний",
     "clearConfirmation": "Скасувати підтвердження"
   },
@@ -26,9 +26,9 @@
   "creditCardRewardTotals": {
     "breakdown": "Деталі винагород",
     "estimated": "Орієнтовно зароблені винагороди",
-    "estimatedDescription": "?? ???????????????? ????????? ? ????????? ??????.",
+    "estimatedDescription": "За синхронізованими покупками й правилами картки.",
     "posted": "Зараховані винагороди",
-    "postedDescription": "??????????, ?????????? ? ???????."
+    "postedDescription": "Винагороди, зараховані у виписці."
   },
   "navigation": {
     "dashboard": "Головна",
