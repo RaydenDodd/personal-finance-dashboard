@@ -29,6 +29,7 @@ const source = z.object({
   balanceCents: z.number().int().safe().optional(),
   cashRewardCents: z.number().int().safe().optional(),
   cashRewardRateBps: z.number().int().positive().max(10_000).optional(),
+  issuerActivityPoints: z.number().int().safe().optional(),
   rewardActivityDate: day.optional(),
   isRewardRedemption: z.literal(true).optional(),
 });
@@ -60,7 +61,18 @@ const row = z
   })
   .refine((value) => value.date === value.source.transactionDate && value.postedDate === value.source.postedDate)
   .refine(({ source, signedAmountCents, isTransfer, isRefund, existingTransactionId }) => {
-    const { cashRewardCents, cashRewardRateBps, isRewardRedemption, rewardActivityDate } = source;
+    const { cashRewardCents, cashRewardRateBps, isRewardRedemption, rewardActivityDate, issuerActivityPoints } = source;
+    if (issuerActivityPoints !== undefined) {
+      return (
+        source.institution === 'U.S. Bank' &&
+        Boolean(existingTransactionId) &&
+        !isTransfer &&
+        cashRewardCents === undefined &&
+        cashRewardRateBps === undefined &&
+        !isRewardRedemption &&
+        (issuerActivityPoints < 0 ? signedAmountCents > 0 && Boolean(isRefund) : signedAmountCents < 0 && !isRefund)
+      );
+    }
     const hasRewardEvidence = cashRewardCents !== undefined || isRewardRedemption;
     if (!hasRewardEvidence) return !existingTransactionId && cashRewardRateBps === undefined && !rewardActivityDate;
     if (isTransfer || !CASH_REWARD_ISSUERS.some((issuer) => issuer === source.institution)) return false;

@@ -94,6 +94,7 @@ export interface TransactionModel {
   issuerReportedOnlineRetail?: true;
   issuerReportedCashReward?: number;
   issuerReportedCashRewardRateBps?: number;
+  issuerActivityPoints?: number;
   issuerReportedCashRewardCategory?: 'gas' | 'groceries';
   issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;

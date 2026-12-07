@@ -59,3 +59,25 @@ export interface CreditCardIssuerBonus {
   description: string;
   rewardCents: number;
 }
+
+export interface CreditCardPointStatement {
+  from: string;
+  through: string;
+  earnedPoints: number;
+  earnedYearToDate: number;
+  rewardsBalance: number;
+  rewardsBalanceAsOf: string;
+  breakdown: { label: string; points: number }[];
+}
+
+export interface CreditCardPointReport {
+  accountId: string;
+  portal?: {
+    asOf: string;
+    availablePoints: number;
+    pendingPoints: number;
+    earnedYearToDate: number;
+    earnedLastStatement: number;
+  };
+  statements: CreditCardPointStatement[];
+}

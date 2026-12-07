@@ -33,6 +33,7 @@ import { type CardProduct, type ProductId, type PurchaseCategory, cardProducts }
 import CreditCardPurchasePicker from './components/credit-card-purchase-picker.vue';
 import CreditScoreHistory from './components/credit-score-history.vue';
 import DiscoverCalendarEditor from './components/discover-calendar-editor.vue';
+import IssuerPointsReport from './components/issuer-points-report.vue';
 import {
   type CardPreferences,
   categoryLabel,
@@ -496,6 +497,13 @@ function viewRewardPurchases({
                       </dd>
                     </div>
                   </dl>
+
+                  <IssuerPointsReport
+                    v-if="card.pointReport"
+                    :report="card.pointReport"
+                    :from="format(reportStart, 'yyyy-MM-dd')"
+                    :to="format(reportEnd, 'yyyy-MM-dd')"
+                  />
 
                   <section v-if="card.product?.pointRedemptions" class="border-border space-y-3 border-t pt-4">
                     <div>

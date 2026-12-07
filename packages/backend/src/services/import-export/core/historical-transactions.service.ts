@@ -203,6 +203,7 @@ export const executeHistoricalImport = withTransaction(
           const rewardFields = {
             cashRewardCents: existingSource?.cashRewardCents ?? row.source.cashRewardCents,
             cashRewardRateBps: existingSource?.cashRewardRateBps ?? row.source.cashRewardRateBps,
+            issuerActivityPoints: existingSource?.issuerActivityPoints ?? row.source.issuerActivityPoints,
             rewardActivityDate: existingSource?.rewardActivityDate ?? row.source.rewardActivityDate,
             isRewardRedemption: existingSource?.isRewardRedemption ?? row.source.isRewardRedemption,
           };

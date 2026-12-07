@@ -54,6 +54,7 @@ export interface TransactionApiResponse {
   issuerReportedOnlineRetail?: true;
   issuerReportedCashReward?: number;
   issuerReportedCashRewardRateBps?: number;
+  issuerActivityPoints?: number;
   issuerReportedCashRewardCategory?: 'gas' | 'groceries';
   issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
@@ -267,6 +268,7 @@ type HistoricalRewardEvidence = Pick<
   | 'issuerReportedDiscoverCategory'
   | 'issuerReportedCashReward'
   | 'issuerReportedCashRewardRateBps'
+  | 'issuerActivityPoints'
   | 'issuerReportedCashRewardCategory'
   | 'issuerReportedRewardRedemption'
 >;
@@ -278,16 +280,25 @@ function historicalRewardEvidence(sources: unknown): HistoricalRewardEvidence {
   const discoverCategories = new Set<DiscoverIssuerPurchaseCategory>();
   const cashRewards = new Set<number>();
   const cashRewardRates = new Set<number>();
+  const activityPoints = new Set<number>();
   const amexCategories = new Set<'gas' | 'groceries'>();
   for (const source of sources as Array<{
     institution?: unknown;
     category?: unknown;
     cashRewardCents?: unknown;
     cashRewardRateBps?: unknown;
+    issuerActivityPoints?: unknown;
     isRewardRedemption?: unknown;
   } | null>) {
     if (typeof source?.institution !== 'string') continue;
     const institution = source.institution.trim().toLowerCase();
+    if (
+      institution === 'u.s. bank' &&
+      typeof source.issuerActivityPoints === 'number' &&
+      Number.isSafeInteger(source.issuerActivityPoints)
+    ) {
+      activityPoints.add(source.issuerActivityPoints);
+    }
     if (CASH_REWARD_ISSUERS.some((issuer) => issuer.toLowerCase() === institution)) {
       const { cashRewardCents, cashRewardRateBps } = source;
       if (typeof cashRewardCents === 'number' && Number.isSafeInteger(cashRewardCents)) {
@@ -325,6 +336,7 @@ function historicalRewardEvidence(sources: unknown): HistoricalRewardEvidence {
     evidence.issuerReportedCashReward = cashRewards.values().next().value! / 100;
     if (cashRewardRates.size === 1) evidence.issuerReportedCashRewardRateBps = cashRewardRates.values().next().value;
   }
+  if (activityPoints.size === 1) evidence.issuerActivityPoints = activityPoints.values().next().value;
   return evidence;
 }
 

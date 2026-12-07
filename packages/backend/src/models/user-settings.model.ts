@@ -423,6 +423,41 @@ const ZodCreditCardIssuerBonuses = z
     (values) => new Set(values.map(({ accountId, sourceId }) => `${accountId}:${sourceId}`)).size === values.length,
   );
 
+const pointTotal = z.number().int().safe();
+const ZodCreditCardPointReports = z
+  .array(
+    z.object({
+      accountId: z.uuid(),
+      portal: z
+        .object({
+          asOf: z.iso.date(),
+          availablePoints: pointTotal.nonnegative(),
+          pendingPoints: pointTotal,
+          earnedYearToDate: pointTotal,
+          earnedLastStatement: pointTotal,
+        })
+        .optional(),
+      statements: z
+        .array(
+          z
+            .object({
+              from: z.iso.date(),
+              through: z.iso.date(),
+              earnedPoints: pointTotal,
+              earnedYearToDate: pointTotal,
+              rewardsBalance: pointTotal.nonnegative(),
+              rewardsBalanceAsOf: z.iso.date(),
+              breakdown: z.array(z.object({ label: z.string().trim().min(1).max(120), points: pointTotal })).max(30),
+            })
+            .refine(({ from, through }) => from <= through),
+        )
+        .max(240)
+        .refine((rows) => new Set(rows.map(({ through }) => through)).size === rows.length),
+    }),
+  )
+  .max(50)
+  .refine((rows) => new Set(rows.map(({ accountId }) => accountId)).size === rows.length);
+
 export const ZodSettingsSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).default(SUPPORTED_LOCALES.ENGLISH),
   ai: ZodAiSettingsSchema.optional(),
@@ -485,6 +520,7 @@ export const ZodSettingsSchema = z.object({
   creditCardPointValuations: ZodCreditCardPointValuations.optional(),
   creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
   creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
+  creditCardPointReports: ZodCreditCardPointReports.optional(),
   payday: ZodPaydaySchema.optional(),
   unrealizedLossAlerts: ZodUnrealizedLossAlertsSchema.optional(),
   weeklyTransactionEmail: z.boolean().optional(),
@@ -505,6 +541,7 @@ export const ZodSettingsPatchSchema = z.object({
   creditCardPointValuations: ZodCreditCardPointValuations.optional(),
   creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
   creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
+  creditCardPointReports: ZodCreditCardPointReports.optional(),
   ai: z
     .object({
       customInstructions: z.string().max(AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH).optional(),

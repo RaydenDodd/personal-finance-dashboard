@@ -70,6 +70,15 @@ describe('transaction issuer category evidence', () => {
     });
   });
 
+  it('keeps U.S. Bank activity points separate from cash rewards and conflicting sources', () => {
+    const source = { institution: 'U.S. Bank', issuerActivityPoints: 125 };
+    expect(serializeSources([source, source])).toHaveProperty('issuerActivityPoints', 125);
+    expect(serializeSources([source])).not.toHaveProperty('issuerReportedCashReward');
+    expect(serializeSources([source, { ...source, issuerActivityPoints: 130 }])).not.toHaveProperty(
+      'issuerActivityPoints',
+    );
+  });
+
   it.each([
     ['Dining', 'dining'],
     ['Entertainment', 'entertainment'],

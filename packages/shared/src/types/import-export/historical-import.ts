@@ -23,6 +23,8 @@ export interface HistoricalTransactionSource {
   /** Cash earned or reversed, as reported by the issuer. Redemptions are recorded separately. */
   cashRewardCents?: number;
   cashRewardRateBps?: number;
+  /** Points shown on the individual issuer activity line. Statement bonuses may post separately. */
+  issuerActivityPoints?: number;
   rewardActivityDate?: string;
   isRewardRedemption?: true;
 }
