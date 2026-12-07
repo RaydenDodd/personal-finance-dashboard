@@ -13,7 +13,6 @@ import { TRANSACTION_TYPES } from '@bt/shared/types';
 import {
   ArrowDownRightIcon,
   ArrowUpRightIcon,
-  BadgeCheckIcon,
   BarChart3Icon,
   ChevronRightIcon,
   CreditCardIcon,
@@ -819,7 +818,7 @@ function viewRewardPurchases({
 
           <div class="min-w-0 space-y-4">
             <Card>
-              <CardHeader class="px-4 pt-4 pb-3">
+              <CardHeader class="space-y-1 px-4 pt-3 pb-2 sm:pt-3 sm:pb-2">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <CardTitle class="flex items-center gap-2 text-base">
                     <BarChart3Icon class="text-primary-text size-4 shrink-0" aria-hidden="true" />
@@ -896,16 +895,7 @@ function viewRewardPurchases({
                         </th>
                         <td class="pl-2 text-right tabular-nums">{{ formatBaseCurrency(row.spend) }}</td>
                         <td class="text-success-text pl-2 text-right tabular-nums">
-                          <span
-                            v-if="row.modeledSpend"
-                            class="inline-flex items-center justify-end gap-1"
-                            :title="$t(`creditCardSpending.${rewardEvidence(row)}`)"
-                          >
-                            <BadgeCheckIcon
-                              v-if="row.verifiedSpend === row.modeledSpend"
-                              class="size-3 shrink-0"
-                              aria-hidden="true"
-                            />
+                          <span v-if="row.modeledSpend" :title="$t(`creditCardSpending.${rewardEvidence(row)}`)">
                             <span>{{ formatBaseCurrency(row.earned) }}</span>
                             <span class="sr-only">{{ $t(`creditCardSpending.${rewardEvidence(row)}`) }}</span>
                           </span>

@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { inject, type Ref } from 'vue';
-const target = inject<Ref<HTMLElement | null> | null>('widget-header-controls', null);
+import { computed, inject, type Ref } from 'vue';
+
+const props = defineProps<{ to?: HTMLElement | null }>();
+const defaultTarget = inject<Ref<HTMLElement | null> | null>('widget-header-controls', null);
+const target = computed(() => props.to ?? defaultTarget?.value);
 </script>
 <template>
   <Teleport v-if="target" :to="target"><slot /></Teleport><slot v-else />

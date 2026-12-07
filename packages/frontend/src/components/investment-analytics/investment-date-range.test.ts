@@ -29,7 +29,10 @@ describe('investment date controls', () => {
       expect(calendar.props('showPresetsOnDay')).toBe(true);
       const presets = calendar.props('presets')!;
       expect(presets.map(({ label }) => label)).toEqual(['1D', '1W', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX']);
-      const buttons = [...target.querySelectorAll('button')];
+      const shortcuts = target.querySelector('[aria-label="Investment period shortcuts"]')!;
+      expect(target.contains(calendar.element)).toBe(true);
+      expect(calendar.element.compareDocumentPosition(shortcuts)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      const buttons = [...shortcuts.querySelectorAll('button')];
       expect(buttons.map((button) => button.textContent.trim())).toEqual(['1D', '1W', '1M', 'YTD', 'MAX']);
       buttons.find((button) => button.textContent.trim() === '1W')!.click();
       const week = { preset: '1w' as const, from: '2026-11-29', through: '2026-12-05' };

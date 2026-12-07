@@ -300,6 +300,8 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
   <WidgetWrapper
     :is-fetching="isFetching || isPending"
     :mobile-stack-header="hasDashboardPresets || pagePeriodShortcuts"
+    :align-controls-right="inlinePerformanceHeader"
+    :header-class="inlinePerformanceHeader ? 'sm:pt-3 sm:pb-2' : undefined"
     :data-investment-widget="kind"
   >
     <template #title
@@ -327,7 +329,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       ></template
     >
     <template #controls>
-      <div v-if="pagePeriodShortcuts" ref="periodShortcutsTarget" class="empty:hidden" />
+      <div v-if="pagePeriodShortcuts" ref="periodShortcutsTarget" class="min-w-0 empty:hidden" />
       <div v-if="inlinePerformanceHeader && fullPage" ref="performanceModesTarget" class="empty:hidden" />
       <div
         v-if="hasDashboardPresets"

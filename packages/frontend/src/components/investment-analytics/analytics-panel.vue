@@ -446,6 +446,8 @@ const gainView = computed(
 );
 const gainLabel = computed(() => (percent.value ? 'Portfolio return' : 'Portfolio gain / loss'));
 const performanceSummary = computed(() => selectedPerformanceSummary(props.analytics.accountHistory, range.value));
+// Retain the original dividend palette independently of the savings color.
+const dividendColors = { cash: '#EAB308', reinvested: '#FACC15', unknown: '#CA8A04' };
 const chartSeries = computed<InvestmentChartSeries[]>(() => {
   if (gainView.value)
     return recordedAccountFallback.value || props.kind === 'portfolio-comparison'
@@ -471,21 +473,21 @@ const chartSeries = computed<InvestmentChartSeries[]>(() => {
             {
               key: 'knownNetInvested',
               label: 'Recorded net funding',
-              color: colors[3]!,
+              color: financial.savings,
             },
           ]
         : []),
     ];
   if (props.kind === 'dividends')
     return [
-      { key: 'cash', label: 'Cash dividends', color: financial.savings },
-      { key: 'reinvested', label: 'Reinvested dividends', color: financial.highYieldSavings },
+      { key: 'cash', label: 'Cash dividends', color: dividendColors.cash },
+      { key: 'reinvested', label: 'Reinvested dividends', color: dividendColors.reinvested },
       {
         key: 'unknown',
         label: 'Distribution treatment unknown',
-        color: financial.emergencyFund,
+        color: dividendColors.unknown,
       },
-      { key: 'interest', label: 'Interest', color: financial.highYieldSavings },
+      { key: 'interest', label: 'Interest', color: dividendColors.reinvested },
     ];
   if (props.kind === 'portfolio-comparison' || recordedAccountFallback.value)
     return [
@@ -499,7 +501,7 @@ const chartSeries = computed<InvestmentChartSeries[]>(() => {
             {
               key: 'knownNetInvested',
               label: historyLabels.knownNetInvested!,
-              color: colors[3]!,
+              color: financial.savings,
             },
           ]
         : []),
@@ -551,7 +553,8 @@ const chartSeries = computed<InvestmentChartSeries[]>(() => {
   return activeSeries.value.map((key, index) => ({
     key,
     label: historyLabels[key] ?? key,
-    color: colors[index % colors.length]!,
+    color:
+      props.kind === 'value-capital' && key === 'knownNetInvested' ? financial.savings : colors[index % colors.length]!,
   }));
 });
 const chartPoints = computed<InvestmentChartPoint[]>(() => {
@@ -786,7 +789,7 @@ const overlapAt = (left: string, right: string) => overlapPairs.value.get(overla
 const overlapStrength = (left: string, right: string) => {
   const value = Number(overlapAt(left, right)?.weightedOverlap ?? 0);
   return {
-    backgroundColor: `color-mix(in srgb, var(--financial-savings) ${Math.min(32, Math.max(0, value) * 0.32)}%, transparent)`,
+    backgroundColor: `color-mix(in srgb, var(--primary) ${Math.min(32, Math.max(0, value) * 0.32)}%, transparent)`,
   };
 };
 const compositionDates = computed(
@@ -1060,7 +1063,7 @@ const health = computed(() =>
       <strong
         v-if="kind === 'dividends' && compact"
         class="text-2xl font-semibold tabular-nums"
-        :style="{ color: financial.savings }"
+        :style="{ color: dividendColors.cash }"
         >{{
           money(
             payments

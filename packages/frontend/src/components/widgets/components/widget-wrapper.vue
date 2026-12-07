@@ -5,7 +5,7 @@
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="cn(isDashboard && 'sm:py-3')">
+    <CardHeader :class="cn(isDashboard && 'sm:py-3', headerClass)">
       <slot name="header">
         <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
           <div class="min-w-0">
@@ -28,7 +28,10 @@
               <div
                 ref="headerControls"
                 class="flex max-w-full min-w-0 flex-wrap items-center gap-1 empty:hidden"
-                :class="mobileStackHeader && '@max-sm/widget:basis-full'"
+                :class="[
+                  mobileStackHeader && '@max-sm/widget:basis-full',
+                  alignControlsRight && '@sm/widget:ml-auto @sm/widget:justify-end',
+                ]"
                 data-widget-header-controls
               >
                 <slot name="controls" />
@@ -90,6 +93,8 @@ withDefaults(
     higher?: boolean;
     compactHeader?: boolean;
     mobileStackHeader?: boolean;
+    alignControlsRight?: boolean;
+    headerClass?: string;
     styledScroll?: boolean;
     contentClass?: string;
     isFetching?: boolean;

@@ -71,10 +71,10 @@ function setPeriod(value: Period, preset?: DateSelectorPreset) {
 </script>
 
 <template>
-  <component :is="widget ? WidgetHeaderControls : 'div'" v-if="fullPage">
+  <component :is="widget ? WidgetHeaderControls : 'div'" v-if="fullPage" :to="widget ? shortcutsTarget : undefined">
     <div class="flex min-w-0 flex-wrap items-center gap-1.5" data-chart-controls data-testid="investment-date-range">
       <PeriodSelector
-        class="w-64 max-w-full @md/widget-header:w-72"
+        class="w-fit max-w-full"
         :model-value="period"
         :earliest-date="earliestDate"
         :presets="presets"
@@ -86,10 +86,8 @@ function setPeriod(value: Period, preset?: DateSelectorPreset) {
         @update:model-value="setPeriod"
         @navigate="model = $event === -1 ? shifted.previous : shifted.next"
       />
-      <slot name="actions" />
-    </div>
-    <Teleport v-if="widget && shortcutsTarget" :to="shortcutsTarget">
       <div
+        v-if="widget && shortcutsTarget"
         class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
         role="group"
         aria-label="Investment period shortcuts"
@@ -106,7 +104,8 @@ function setPeriod(value: Period, preset?: DateSelectorPreset) {
           >{{ label }}</Button
         >
       </div>
-    </Teleport>
+      <slot name="actions" />
+    </div>
   </component>
   <LegacyDateRange v-else v-model="model" :earliest="earliest" :compact="compact" subject="investment">
     <template #actions><slot name="actions" /></template>
