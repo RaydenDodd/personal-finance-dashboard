@@ -515,7 +515,6 @@ export function summarizeRewards({
       !/\bneighborhood market\b/i.test(merchantDescription);
     const walmartOnlineRetail =
       transaction.issuerReportedOnlineRetail ||
-      reportedAmexCategory === 'onlineRetail' ||
       learnedCategory === 'onlineRetail' ||
       (/\bwal[ -]?mart[. ]com\b/i.test(note) && !/\bpaypal\b/i.test(note));
     const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
