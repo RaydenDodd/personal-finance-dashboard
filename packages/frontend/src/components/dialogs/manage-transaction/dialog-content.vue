@@ -1830,12 +1830,6 @@ onUnmounted(() => {
       </DialogClose>
     </div>
     <ScrollArea class="min-h-0">
-      <TransactionRewardBadge
-        v-if="props.transaction"
-        :transaction-id="props.transaction.id"
-        class="mx-6 mb-3"
-        expanded
-      />
       <div class="relative grid grid-cols-1 md:grid-cols-[450px_minmax(0,1fr)]">
         <div class="px-6 pb-6">
           <type-selector
@@ -1888,6 +1882,8 @@ onUnmounted(() => {
               </form-row>
               <ReuseDateField v-if="isMobileView" />
             </div>
+
+            <TransactionRewardBadge v-if="transaction" :transaction-id="transaction.id" expanded />
 
             <p v-if="manualAfterLinkHint" class="text-muted-foreground -mt-1 px-1 text-xs">
               {{ manualAfterLinkHint }}

@@ -76,6 +76,13 @@
       }
     },
     "manageTransaction": {
+      "rewards": {
+        "verified": "Підтверджено банком",
+        "estimated": "Орієнтовно",
+        "rateBeforeCaps": "Ставка до ліміту",
+        "spendAboveCap": "Витрати понад ліміт",
+        "issuerPoints": "Бали за даними банку"
+      },
       "addTitle": "Додати транзакцію",
       "editTitle": "Редагувати транзакцію",
       "detailsTitle": "Деталі транзакції",

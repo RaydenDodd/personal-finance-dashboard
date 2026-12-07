@@ -29,8 +29,11 @@ it('snaps the cursor and guide to the nearest dated score as the pointer moves',
     expect(graph.get('line[stroke-dasharray="3 3"]').attributes('x1')).toBe(String(middleX));
     await move(lastX! - 4);
     expect(wrapper.get('p strong').text()).toBe('785');
+    await graph.trigger('pointerdown');
+    expect(graph.classes()).not.toContain('focus-visible:ring-1');
     await graph.trigger('keydown', { key: 'ArrowLeft' });
     expect(wrapper.get('p strong').text()).toBe('738');
+    expect(graph.classes()).toContain('focus-visible:ring-1');
   } finally {
     wrapper.unmount();
   }

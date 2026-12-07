@@ -12,6 +12,7 @@ const container = ref<HTMLElement | null>(null);
 const { width, height: availableHeight } = useElementSize(container);
 const height = computed(() => (props.fill ? Math.max(140, Math.round(availableHeight.value) - 24) : 214));
 const selectedDate = ref<number>();
+const pointerFocused = ref(false);
 const { dismiss, isScrolling } = useChartInteraction({
   containerRef: container,
   clear: () => (selectedDate.value = undefined),
@@ -65,14 +66,17 @@ function moveSelection(step: number) {
     <svg
       v-if="chart"
       :viewBox="`0 0 ${chart.chartWidth} ${height}`"
-      class="focus-visible:ring-ring block w-full cursor-crosshair touch-pan-y rounded-sm focus-visible:ring-1 focus-visible:outline-none"
-      :class="fill && 'min-h-0 flex-1'"
+      class="block w-full cursor-crosshair touch-pan-y rounded-sm outline-none"
+      :class="[fill && 'min-h-0 flex-1', !pointerFocused && 'focus-visible:ring-primary focus-visible:ring-1']"
       role="img"
       aria-label="FICO score trend by observation date. Move across the chart, tap, or use the arrow keys."
       tabindex="0"
+      @pointerdown="pointerFocused = true"
       @pointermove="selectPoint"
       @pointerup="selectPoint"
       @pointerleave="$event.pointerType !== 'touch' && dismiss()"
+      @blur="pointerFocused = false"
+      @keydown="pointerFocused = false"
       @keydown.left.prevent="moveSelection(-1)"
       @keydown.right.prevent="moveSelection(1)"
     >

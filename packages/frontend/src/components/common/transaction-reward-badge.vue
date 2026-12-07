@@ -11,6 +11,8 @@ const reward = computed(() => rewards?.value.get(props.transactionId));
 const { formatAmountByCurrencyCode } = useFormatCurrency();
 const rate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const displayAmount = computed(() => formatAmountByCurrencyCode(reward.value?.cashBack ?? 0, 'USD'));
+const displayRate = computed(() => (reward.value ? `${rate.format(reward.value.rate)}%` : ''));
+const displayPotentialRate = computed(() => (reward.value ? `${rate.format(reward.value.potentialRate)}%` : ''));
 const description = computed(() => {
   const item = reward.value;
   if (!item) return '';
@@ -34,21 +36,55 @@ const description = computed(() => {
 </script>
 
 <template>
-  <span v-if="valueOnly" :title="description || undefined" class="tabular-nums">
+  <span v-if="valueOnly" class="inline-flex items-center gap-1 tabular-nums">
     <template v-if="reward">
-      <span>{{ valueOnly === 'amount' ? displayAmount : `${rate.format(reward.rate)}%` }}</span>
-      <span class="sr-only">{{ description }}</span>
+      <BadgeCheckIcon
+        v-if="valueOnly === 'amount' && reward.verified"
+        class="text-app-income-color size-3 shrink-0"
+        aria-hidden="true"
+      />
+      <span>{{ valueOnly === 'amount' ? displayAmount : displayRate }}</span>
+      <span v-if="valueOnly === 'amount'" class="sr-only">
+        {{
+          $t(
+            reward.verified
+              ? 'dialogs.manageTransaction.rewards.verified'
+              : 'dialogs.manageTransaction.rewards.estimated',
+          )
+        }}
+      </span>
     </template>
     <span v-else class="text-muted-foreground">—</span>
   </span>
-  <div
-    v-if="reward && expanded"
-    class="border-border bg-muted/30 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
-  >
-    <BadgeCheckIcon v-if="reward.verified" class="text-app-income-color mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <CalculatorIcon v-else class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span>{{ description }}</span>
-  </div>
+  <dl v-else-if="reward && expanded" class="mb-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm tabular-nums">
+    <div>
+      <dt class="text-muted-foreground">{{ $t('transactions.table.columns.cashBackAmount') }}</dt>
+      <dd class="flex flex-wrap items-center gap-1 font-medium">
+        <BadgeCheckIcon v-if="reward.verified" class="text-app-income-color size-3.5 shrink-0" aria-hidden="true" />
+        <span>{{ displayAmount }}</span>
+        <span v-if="reward.verified" class="sr-only">{{ $t('dialogs.manageTransaction.rewards.verified') }}</span>
+        <span v-else class="text-muted-foreground text-xs font-normal">{{
+          $t('dialogs.manageTransaction.rewards.estimated')
+        }}</span>
+      </dd>
+    </div>
+    <div>
+      <dt class="text-muted-foreground">{{ $t('transactions.table.columns.cashBackRate') }}</dt>
+      <dd class="font-medium">{{ displayRate }}</dd>
+    </div>
+    <div v-if="displayPotentialRate !== displayRate">
+      <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.rateBeforeCaps') }}</dt>
+      <dd class="font-medium">{{ displayPotentialRate }}</dd>
+    </div>
+    <div v-if="reward.overCapSpend">
+      <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.spendAboveCap') }}</dt>
+      <dd class="font-medium">{{ formatAmountByCurrencyCode(reward.overCapSpend, 'USD') }}</dd>
+    </div>
+    <div v-if="reward.issuerActivityPoints !== undefined">
+      <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.issuerPoints') }}</dt>
+      <dd class="font-medium">{{ rate.format(reward.issuerActivityPoints) }}</dd>
+    </div>
+  </dl>
   <div
     v-else-if="reward"
     class="text-muted-foreground flex items-center justify-end gap-1 text-[11px] leading-3.5 whitespace-nowrap tabular-nums"

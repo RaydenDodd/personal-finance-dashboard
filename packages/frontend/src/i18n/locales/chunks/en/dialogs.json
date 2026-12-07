@@ -76,6 +76,13 @@
       }
     },
     "manageTransaction": {
+      "rewards": {
+        "verified": "Issuer verified",
+        "estimated": "Estimated",
+        "rateBeforeCaps": "Rate before caps",
+        "spendAboveCap": "Spend above cap",
+        "issuerPoints": "Issuer activity points"
+      },
       "addTitle": "Add transaction",
       "editTitle": "Edit transaction",
       "detailsTitle": "Transaction details",
