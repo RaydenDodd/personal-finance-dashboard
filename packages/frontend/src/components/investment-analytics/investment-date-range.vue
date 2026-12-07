@@ -88,7 +88,7 @@ function setPeriod(value: Period, preset?: DateSelectorPreset) {
       />
       <div
         v-if="widget && shortcutsTarget"
-        class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
+        class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5 @3xl/widget:ml-auto"
         role="group"
         aria-label="Investment period shortcuts"
         data-chart-controls

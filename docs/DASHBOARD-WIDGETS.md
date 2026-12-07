@@ -7,7 +7,7 @@ Dashboard cards resize inside the grid. Use the widget's available width for con
 - Use `WidgetWrapper` from `components/widgets/components`. It provides the widget container and the standard header and content layout.
 - Put the heading and icon in `title`. Put controls you use frequently, such as the FICO provider or date shortcuts, in `controls`. Use `header-bottom` for a separate value or detail that belongs beneath the title.
 - Put the page link and settings gear in `action`. The wrapper keeps that group at the top right while the title and controls use the remaining width. Use `mobile-stack-header` for controls that benefit from a full second line in a narrow widget. This option uses a widget container query.
-- Portfolio Performance aligns controls to the right when the widget is wide enough. In the Investments page header, the calendar comes before the period shortcuts and chart modes. Keep that order when the controls wrap.
+- In the Investments page Portfolio Performance header, put the calendar beside the title and keep period shortcuts, chart modes, and the settings gear on the right. Keep that order when controls wrap within the widget.
 - Use labelled, keyboard-accessible controls. Keep selected state and current data tied to the same widget instance after resizing or changing sources.
 
 ## Body and scrolling

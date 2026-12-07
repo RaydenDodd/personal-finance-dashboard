@@ -1,7 +1,7 @@
 import type { RecordId, TransactionModel } from '@bt/shared/types';
 import type { ComputedRef, InjectionKey } from 'vue';
 
-import type { TransactionReward } from './rewards';
+import { displayedRewardRate, type TransactionReward } from './rewards';
 
 export const transactionRewardsKey: InjectionKey<ComputedRef<ReadonlyMap<RecordId, TransactionReward>>> = Symbol();
 
@@ -14,7 +14,6 @@ export interface RewardFilters {
 }
 
 const rewardPrecision = 100;
-export const displayedRewardRate = (reward: TransactionReward) => reward.issuerRate ?? reward.rate;
 
 export function matchingRewardRows({
   rows,

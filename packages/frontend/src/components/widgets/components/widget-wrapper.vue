@@ -31,6 +31,7 @@
                 :class="[
                   mobileStackHeader && '@max-sm/widget:basis-full',
                   alignControlsRight && '@sm/widget:ml-auto @sm/widget:justify-end',
+                  controlsClass,
                 ]"
                 data-widget-header-controls
               >
@@ -94,6 +95,7 @@ withDefaults(
     compactHeader?: boolean;
     mobileStackHeader?: boolean;
     alignControlsRight?: boolean;
+    controlsClass?: string;
     headerClass?: string;
     styledScroll?: boolean;
     contentClass?: string;

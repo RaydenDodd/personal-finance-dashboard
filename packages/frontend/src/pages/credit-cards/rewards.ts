@@ -346,6 +346,16 @@ export interface TransactionReward {
   issuerActivityPoints?: number;
 }
 
+export function displayedRewardRate({
+  rate,
+  issuerRate,
+  potentialRate,
+}: Pick<TransactionReward, 'rate' | 'issuerRate' | 'potentialRate'>) {
+  if (issuerRate !== undefined) return issuerRate;
+  if (Math.abs(rate - potentialRate) < 1e-9) return potentialRate;
+  return Math.round(rate * 10) / 10;
+}
+
 export function getRewardCategorySpending({
   totals,
   categories,
@@ -493,9 +503,21 @@ export function summarizeRewards({
       merchantName: transaction.merchantName,
       note: transaction.note,
     });
+    const isBlueCash = card.product === cardProducts.blueCash;
+    const reportedAmexCategory = isBlueCash ? transaction.issuerReportedCashRewardCategory : undefined;
     const confirmedOnlineRetail =
-      card.product === cardProducts.blueCash &&
-      transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
+      isBlueCash && transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
+    const note = transaction.note ?? '';
+    const merchantDescription = `${note} ${transaction.merchantName ?? ''}`;
+    const isAmexWalmart =
+      isBlueCash &&
+      /\bwal[ -]?mart\b/i.test(merchantDescription) &&
+      !/\bneighborhood market\b/i.test(merchantDescription);
+    const walmartOnlineRetail =
+      transaction.issuerReportedOnlineRetail ||
+      reportedAmexCategory === 'onlineRetail' ||
+      learnedCategory === 'onlineRetail' ||
+      (/\bwal[ -]?mart[. ]com\b/i.test(note) && !/\bpaypal\b/i.test(note));
     const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
     const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
     const trackReward =
@@ -515,18 +537,19 @@ export function summarizeRewards({
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!gross || (!amount && exactCash === undefined)) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
-      const classified = confirmedOnlineRetail
-        ? 'onlineRetail'
-        : classifyPurchase({
-            mcc: transaction.mcc,
-            name,
-            issuerReportedOnlineRetail: transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
-            issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
-            historicalMerchantCategory:
-              (card.product === cardProducts.blueCash ? transaction.issuerReportedCashRewardCategory : undefined) ??
-              learnedCategory ??
-              historicalMerchantCategory,
-          });
+      const classified =
+        confirmedOnlineRetail || (isAmexWalmart && walmartOnlineRetail)
+          ? 'onlineRetail'
+          : isAmexWalmart
+            ? 'walmart'
+            : classifyPurchase({
+                mcc: transaction.mcc,
+                name,
+                issuerReportedOnlineRetail:
+                  transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
+                issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
+                historicalMerchantCategory: reportedAmexCategory ?? learnedCategory ?? historicalMerchantCategory,
+              });
       const broadDining = BROAD_DINING_LABEL.test(name);
       const eligibleDiningFallback =
         card.product === cardProducts.altitudeGo && !transaction.mcc && classified === 'other' && broadDining;
@@ -589,7 +612,13 @@ export function summarizeRewards({
           // Use the payout ratio when recorded cash does not reconcile to the issuer rate.
           const rateSpend = exactCash !== undefined ? gross : amount;
           const rateGroup =
-            modeled && rateSpend > 0 ? Math.round((issuerRate ?? (reward * 100) / rateSpend) * 10) / 10 : null;
+            modeled && rateSpend > 0
+              ? displayedRewardRate({
+                  rate: (reward * 100) / rateSpend,
+                  issuerRate,
+                  potentialRate: estimated.potentialRate,
+                })
+              : null;
           addSpend({ rows: spendingCategories, key: spendingCategory, ...entry });
           addSpend({ rows: rewardRates, key: rateGroup, ...entry });
         }

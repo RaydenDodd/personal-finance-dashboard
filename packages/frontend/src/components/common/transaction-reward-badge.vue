@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useFormatCurrency } from '@/composable/formatters';
-import { displayedRewardRate, transactionRewardsKey } from '@/pages/credit-cards/transaction-reward-display';
+import { displayedRewardRate } from '@/pages/credit-cards/rewards';
+import { transactionRewardsKey } from '@/pages/credit-cards/transaction-reward-display';
 import type { RecordId } from '@bt/shared/types';
 import { BadgeCheckIcon, CalculatorIcon } from '@lucide/vue';
 import { computed, inject } from 'vue';

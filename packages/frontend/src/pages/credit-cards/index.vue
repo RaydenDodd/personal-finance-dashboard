@@ -177,7 +177,7 @@ const expandedRewards = computed(() => {
   });
   return { rows, hasBonusRules: rules.length > 0 };
 });
-const percent = (value: number, total: number) => (total > 0 ? `${((100 * value) / total).toFixed(1)}%` : '—');
+const percent = (value: number, total: number) => (total > 0 ? `${Math.round((1000 * value) / total) / 10}%` : '—');
 const earnRate = (product: CardProduct, rate: number) =>
   product.pointRedemptions ? `${rate}× points` : `${rate}% back`;
 const stats = computed(() => [

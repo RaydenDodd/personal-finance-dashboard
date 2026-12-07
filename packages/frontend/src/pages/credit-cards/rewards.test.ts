@@ -5,6 +5,7 @@ import { cardProducts, identifyProduct } from './card-catalog';
 import { discoverMerchantCategory, discoverQuarterRules } from './discover-calendar';
 import {
   classifyPurchase,
+  displayedRewardRate,
   estimatePurchase,
   getRewardCapProgress,
   getRewardCategorySpending,
@@ -15,6 +16,65 @@ import {
 import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
+  it('rounds calculated display rates consistently and retains fractional card rates', () => {
+    expect(displayedRewardRate({ rate: 2.666666, potentialRate: 4 })).toBe(2.7);
+    expect(displayedRewardRate({ rate: 1.025, potentialRate: 1 })).toBe(1);
+    expect(displayedRewardRate({ rate: 0.75, potentialRate: 0.75 })).toBe(0.75);
+    expect(displayedRewardRate({ rate: 3.009, issuerRate: 3, potentialRate: 3 })).toBe(3);
+  });
+
+  it('requires online evidence for the Amex Walmart bonus and excludes store and fuel purchases', () => {
+    const purchase = (id: string, note: string, extra: Partial<TransactionModel> = {}) =>
+      ({
+        id,
+        accountId: 'amex',
+        categoryId: 'groceries',
+        currencyCode: 'USD',
+        time: new Date(2026, 11, 4, 12),
+        amount: 83.19,
+        refAmount: 83.19,
+        transactionType: TRANSACTION_TYPES.expense,
+        merchantName: 'Walmart',
+        note,
+        ...extra,
+      }) as TransactionModel;
+    const paypalDescriptor = 'PAYPAL *WALMART COM';
+    const store = purchase('store', 'WALMART SUPERCENTER', { mcc: '5411' });
+    const fuel = purchase('fuel', 'WALMART GAS PUMP', { mcc: '5542' });
+    const supermarket = purchase('market', 'WALMART NEIGHBORHOOD MARKET', { mcc: '5411' });
+    const paypal = purchase('paypal', paypalDescriptor);
+    const directOnline = purchase('direct', 'WALMART.COM');
+    const verifiedChannel = purchase('channel', paypalDescriptor, { issuerReportedOnlineRetail: true });
+    const verifiedEarnings = purchase('verified', paypalDescriptor, {
+      issuerReportedCashReward: 2.5,
+      issuerReportedCashRewardRateBps: 300,
+    });
+    const report = summarizeRewards({
+      cards: [
+        {
+          id: 'amex',
+          product: cardProducts.blueCash,
+          rewardMerchants: new Map([['paypal *walmart com', 'groceries']]),
+        },
+      ],
+      transactions: [store, fuel, supermarket, paypal, directOnline, verifiedChannel, verifiedEarnings],
+      categoryName: () => 'Groceries',
+      from: '2026-01-01',
+      to: '2026-12-06',
+      includeTransactionRewards: true,
+    });
+    for (const tx of [store, fuel, paypal]) expect(report.byTransaction.get(tx.id)?.rate).toBeCloseTo(1);
+    for (const tx of [supermarket, directOnline, verifiedChannel])
+      expect(report.byTransaction.get(tx.id)?.rate).toBeCloseTo(3);
+    expect(report.byTransaction.get(verifiedEarnings.id)).toMatchObject({
+      cashBack: 2.5,
+      issuerRate: 3,
+      verified: true,
+    });
+    expect(report.byCard.get('amex')?.categories.get('groceries')?.transactionIds).toEqual(new Set([supermarket.id]));
+    expect(report.byCard.get('amex')?.categories.get('gas')).toBeUndefined();
+  });
+
   it('shows the issuer rate for cent rounding while preserving exact rewards and partial-rate purchases', () => {
     const purchase = (id: string, amount: number, cashBack: number, issuerRate?: number) =>
       ({
