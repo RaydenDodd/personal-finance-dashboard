@@ -2,6 +2,45 @@ import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics'
 import { it, expect } from 'vitest';
 
 import { allocationDrilldown } from './allocation-drilldown';
+
+it('combines equivalent sector labels while keeping the company sources and unresolved slices', () => {
+  const sectors = [
+    { label: 'iShares sector · Information Technology', id: 'aapl', ticker: 'AAPL', value: '52.75' },
+    { label: 'Yahoo Finance · Technology', id: 'msft', ticker: 'MSFT', value: '31.15' },
+    { label: 'GICS · Information Technology', id: 'nvda', ticker: 'NVDA', value: '16.10' },
+    { label: 'ICB · Technology', id: 'other', ticker: 'OTHER', value: '4' },
+    { label: 'Unknown (conflicting classifications)', id: 'conflict', ticker: 'REVIEW', value: '3' },
+    { label: 'Unknown', id: 'unknown', ticker: 'MISSING', value: '2' },
+    { label: 'Non-company assets', id: 'cash', ticker: 'CASH', value: '1' },
+  ];
+  const analytics = {
+    allocations: {
+      sector: sectors.map(({ label, value, id }) => ({ key: label, label, value, securityIds: [id] })),
+    },
+    exposure: sectors.map(({ label, id, ticker, value }) => ({ id, symbol: ticker, sector: label, totalValue: value })),
+  } as unknown as InvestmentAnalytics;
+  const before = structuredClone(analytics);
+  const tree = allocationDrilldown(analytics, 'sector');
+  expect(tree.map(({ name }) => name)).toEqual([
+    'Technology',
+    'ICB · Technology',
+    'Unknown (conflicting classifications)',
+    'Unknown',
+    'Non-company assets',
+  ]);
+  expect(tree[0]).toEqual({
+    id: 'Technology',
+    name: 'Technology',
+    amount: 100,
+    children: [
+      { id: 'aapl', name: 'AAPL · iShares', amount: 52.75 },
+      { id: 'msft', name: 'MSFT · Yahoo Finance', amount: 31.15 },
+      { id: 'nvda', name: 'NVDA · GICS', amount: 16.1 },
+    ],
+  });
+  expect(tree.reduce((sum, slice) => sum + slice.amount, 0)).toBe(110);
+  expect(analytics).toEqual(before);
+});
 it('keeps ETFs intact at the root and uses only that fund?s recorded contributions on drilldown', () => {
   const analytics = {
     allocations: { holdings: [{ key: 'voo', label: 'VOO', value: '1000', percent: '50', securityIds: ['voo'] }] },

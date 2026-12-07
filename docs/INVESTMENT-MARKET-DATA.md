@@ -23,3 +23,5 @@ SEC fund disclosures establish the real constituents and weights but often have 
 The same reported sector is used for a matched company's direct and indirect exposure. The dated source links travel with the result. Reported iShares location can fill a missing country in this current view. Existing country evidence takes precedence. Catalog files supply no portfolio weights, values or positions. Industry still uses the existing source hierarchy, including stored company profiles. Unreported fund assets and unmatched classifications stay visible.
 
 The existing composition job checks the public files at startup and at 07:15 Eastern, at most once per source per Eastern date. The Redis catalog retains the last successful result if a download fails. A successful revision refreshes the cached investment analytics. Dashboard reads never request provider files.
+
+The Sector Allocation chart combines equivalent broad sectors from iShares, Yahoo Finance and GICS. Company drill-down labels preserve the original source or taxonomy. Conflicting and unclassified holdings remain separate.

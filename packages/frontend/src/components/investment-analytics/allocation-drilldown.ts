@@ -1,13 +1,57 @@
 import type { DonutNode } from '@/components/common/charts/drilldown-donut.vue';
-import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+import type { InvestmentAllocation, InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+
+const sectorNames = new Map([
+  ['basic materials', 'Materials'],
+  ['communication', 'Communication Services'],
+  ['communication services', 'Communication Services'],
+  ['consumer cyclical', 'Consumer Discretionary'],
+  ['consumer defensive', 'Consumer Staples'],
+  ['consumer discretionary', 'Consumer Discretionary'],
+  ['consumer staples', 'Consumer Staples'],
+  ['energy', 'Energy'],
+  ['financial services', 'Financials'],
+  ['financials', 'Financials'],
+  ['health care', 'Health Care'],
+  ['healthcare', 'Health Care'],
+  ['industrials', 'Industrials'],
+  ['information technology', 'Technology'],
+  ['materials', 'Materials'],
+  ['real estate', 'Real Estate'],
+  ['technology', 'Technology'],
+  ['utilities', 'Utilities'],
+]);
+
+function sectorName(label: string) {
+  const [source, sector, ...extra] = label.split(' · ');
+  if (extra.length || (sector && !['iShares sector', 'Yahoo Finance', 'GICS'].includes(source!))) return undefined;
+  return sectorNames.get((sector ?? label).trim().toLowerCase());
+}
+
+function sectorSlices(rows: InvestmentAllocation[]) {
+  const slices = new Map<string, { key: string; label: string; amount: number; securityIds: Set<string> }>();
+  for (const row of rows) {
+    const name = sectorName(row.label);
+    const key = name ?? row.key;
+    const slice = slices.get(key) ?? { key, label: name ?? row.label, amount: 0, securityIds: new Set<string>() };
+    slice.amount += Number(row.value);
+    for (const id of row.securityIds) slice.securityIds.add(id);
+    slices.set(key, slice);
+  }
+  return [...slices.values()].sort((a, b) => b.amount - a.amount);
+}
 
 /** Presentation grouping of existing exposure contributions. */
 export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string): DonutNode[] {
-  const rows = analytics.allocations[mode] ?? [];
+  const allocations = analytics.allocations[mode] ?? [];
+  const rows =
+    mode === 'sector'
+      ? sectorSlices(allocations)
+      : allocations.map(({ key, label, value, securityIds }) => ({ key, label, amount: Number(value), securityIds }));
   const toNode = (row: (typeof rows)[number]): DonutNode => ({
     id: row.key,
     name: row.label,
-    amount: Number(row.value),
+    amount: row.amount,
   });
   if (mode === 'brokerage' || mode === 'accountType') return rows.map(toNode);
 
@@ -44,17 +88,14 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
           amount: Number(source.value),
         })) ?? [];
     } else {
-      children = row.securityIds.flatMap((id) => {
+      children = [...row.securityIds].flatMap((id) => {
         const exposure = exposureById.get(id);
-        return exposure
-          ? [
-              {
-                id,
-                name: exposure.unknown ? exposure.name : exposure.symbol,
-                amount: Number(exposure.totalValue),
-              },
-            ]
-          : [];
+        if (!exposure) return [];
+        const classificationSource =
+          mode === 'sector' && exposure.sector?.includes(' · ') ? exposure.sector.split(' · ')[0] : undefined;
+        const name = exposure.unknown ? exposure.name : exposure.symbol;
+        const source = classificationSource === 'iShares sector' ? 'iShares' : classificationSource;
+        return [{ id, name: source ? `${name} · ${source}` : name, amount: Number(exposure.totalValue) }];
       });
     }
     return children.length ? { ...node, children: children.sort((a, b) => b.amount - a.amount) } : node;
