@@ -26,11 +26,16 @@ import {
 } from '@lucide/vue';
 import { endOfQuarter, endOfYear, format, isSameDay, min, parseISO, startOfQuarter, startOfYear } from 'date-fns';
 import { storeToRefs } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
-import { type CardProduct, type ProductId, type PurchaseCategory, cardProducts } from './card-catalog';
+import {
+  type CardProduct,
+  type ProductId,
+  type PurchaseCategory,
+  cardProducts,
+} from '@bt/shared/credit-cards/card-catalog';
 import CreditCardCoverage from './components/credit-card-coverage.vue';
 import CreditCardPurchasePicker from './components/credit-card-purchase-picker.vue';
 import CreditScoreHistory from './components/credit-score-history.vue';
@@ -38,13 +43,12 @@ import DiscoverCalendarEditor from './components/discover-calendar-editor.vue';
 import IssuerPointsReport from './components/issuer-points-report.vue';
 import RewardTotalsDialog from './components/reward-totals-dialog.vue';
 import {
-  type CardPreferences,
   categoryLabel,
   getPointRedemption,
   getRewardCapProgress,
   pointValueInDollars,
   summarizeRewards,
-} from './rewards';
+} from '@bt/shared/credit-cards/rewards';
 import { useCreditCardWallet } from './use-credit-card-wallet';
 
 const controlClass = 'border-input bg-background min-h-9 rounded-md border px-3 py-1.5 text-sm';
@@ -56,7 +60,8 @@ const {
   settings,
   setCapConfirmation,
   isPatchingCapConfirmation,
-  preferences,
+  setCardPreferences,
+  syncLegacyPreferences,
   categoriesMap,
   categoriesFetched,
   isAccountsFetched,
@@ -64,6 +69,13 @@ const {
   useRewardTransactions,
 } = useCreditCardWallet();
 const { user, isDemo } = storeToRefs(useUserStore());
+watch(
+  [settings, isAccountsFetched, isDemo],
+  ([loadedSettings, accountsFetched, demo]) => {
+    if (loadedSettings && accountsFetched && !demo) syncLegacyPreferences();
+  },
+  { immediate: true },
+);
 const { formatBaseCurrency, formatAmountByCurrencyCode } = useFormatCurrency();
 const expanded = ref<string>();
 const spendingGroups = ['category', 'rewards', 'rate'] as const;
@@ -239,10 +251,6 @@ const stats = computed(() => [
     tone: 'bg-warning/10 text-warning-text',
   },
 ]);
-
-function updatePreferences(id: string, change: Partial<CardPreferences>) {
-  preferences.value = { ...preferences.value, [id]: { ...preferences.value[id], ...change } };
-}
 
 function viewRewardPurchases({
   label,
@@ -555,7 +563,7 @@ function viewRewardPurchases({
                         :class="controlClass"
                         :value="getPointRedemption({ card })?.id"
                         @change="
-                          updatePreferences(card.id, { pointRedemptionId: ($event.target as HTMLSelectElement).value })
+                          setCardPreferences(card.id, { pointRedemptionId: ($event.target as HTMLSelectElement).value })
                         "
                       >
                         <option v-for="method in card.product.pointRedemptions" :key="method.id" :value="method.id">
@@ -784,7 +792,7 @@ function viewRewardPurchases({
                         :key="card.id"
                         :year="format(reportStart, 'yyyy')"
                         :overrides="card.pref?.discoverCalendarOverrides"
-                        @save="updatePreferences(card.id, { discoverCalendarOverrides: $event })"
+                        @save="setCardPreferences(card.id, { discoverCalendarOverrides: $event })"
                       />
                     </div>
                     <div class="border-border space-y-2 border-t pt-4">
@@ -806,7 +814,7 @@ function viewRewardPurchases({
                     <select
                       :class="controlClass"
                       :value="card.pref?.product ?? ''"
-                      @change="updatePreferences(card.id, { product: ($event.target as HTMLSelectElement).value })"
+                      @change="setCardPreferences(card.id, { product: ($event.target as HTMLSelectElement).value })"
                     >
                       <option value="">Auto-detect</option>
                       <option v-for="(item, key) in cardProducts" :key="key" :value="key">{{ item.name }}</option>

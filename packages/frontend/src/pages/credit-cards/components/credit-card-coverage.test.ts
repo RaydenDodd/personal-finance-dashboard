@@ -1,9 +1,9 @@
+import { cardProducts } from '@bt/shared/credit-cards/card-catalog';
 import { mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 
-import { cardProducts } from '../card-catalog';
 import CreditCardCoverage from './credit-card-coverage.vue';
 
 vi.mock('../use-credit-card-wallet', () => ({

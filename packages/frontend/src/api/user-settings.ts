@@ -1,4 +1,5 @@
 import { api } from '@/api/_api';
+import type { CardPreferences } from '@bt/shared/credit-cards/rewards';
 import type { SupportedLocale } from '@bt/shared/i18n/locales';
 import type {
   CategoryMappingPreset,
@@ -129,6 +130,7 @@ export interface UserSettingsSchema {
   };
   includeCreditLimitInStats?: boolean;
   creditCardPointValuations?: CreditCardPointValuation[];
+  creditCardPreferences?: Record<string, CardPreferences>;
   creditCardRewardMerchantRules?: CreditCardRewardMerchantRules[];
   creditCardIssuerBonuses?: CreditCardIssuerBonus[];
   creditCardPointReports?: CreditCardPointReport[];

@@ -96,6 +96,7 @@ import { getBudgetPlanTrendsTool } from './tools/get-budget-plan-trends';
 import { getCashFlowTool } from './tools/get-cash-flow';
 import { getCategoriesTool } from './tools/get-categories';
 import { getCategoryTransactionCountTool } from './tools/get-category-transaction-count';
+import { getCreditCardRewardsTool } from './tools/get-credit-card-rewards';
 import { getCumulativeStatsTool } from './tools/get-cumulative-stats';
 import { getEarliestTransactionDateTool } from './tools/get-earliest-transaction-date';
 import { getExchangeRateTool } from './tools/get-exchange-rate';
@@ -345,6 +346,7 @@ export const ALL_TOOLS: readonly ToolDef[] = [
   getCashFlowTool,
   getCategoriesTool,
   getCategoryTransactionCountTool,
+  getCreditCardRewardsTool,
   getCumulativeStatsTool,
   getEarliestTransactionDateTool,
   getExchangeRateTool,

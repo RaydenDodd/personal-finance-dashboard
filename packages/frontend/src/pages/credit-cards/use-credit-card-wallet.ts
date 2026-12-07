@@ -4,16 +4,14 @@ import { computeCreditUsed, getCreditBalanceMode } from '@/common/utils/account-
 import { useUserSettings } from '@/composable/data-queries/user-settings';
 import type { Period } from '@/composable/use-period-navigation';
 import { useAccountsStore, useCategoriesStore, useUserStore } from '@/stores';
+import { type CardPreferences, isOwnedCreditCard } from '@bt/shared/credit-cards/rewards';
+import { resolveRewardCard } from '@bt/shared/credit-cards/wallet';
 import { SORT_DIRECTIONS, TRANSACTION_SORT_FIELD, type TransactionModel } from '@bt/shared/types';
 import { useQuery } from '@tanstack/vue-query';
 import { useStorage } from '@vueuse/core';
 import { endOfDay } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
-
-import { type CardProduct, type ProductId, cardProducts, identifyProduct } from './card-catalog';
-import { discoverQuarterRules } from './discover-calendar';
-import { type CardPreferences, isOwnedCreditCard } from './rewards';
 
 export function useCreditCardWallet() {
   const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(useAccountsStore());
@@ -26,43 +24,19 @@ export function useCreditCardWallet() {
     activeAccounts.value
       .filter((account) => isOwnedCreditCard({ account, userId: user.value?.id }))
       .map((account) => {
-        const pref = preferences.value[account.id];
-        const productId =
-          pref?.product && Object.hasOwn(cardProducts, pref.product)
-            ? (pref.product as ProductId)
-            : account.id === import.meta.env.VITE_ALTITUDE_GO_ACCOUNT_ID
-              ? 'altitudeGo'
-              : identifyProduct({ name: account.name });
-        const product: CardProduct | undefined =
-          productId === 'discover' && pref?.discoverCalendarOverrides
-            ? { ...cardProducts.discover, rules: discoverQuarterRules({ overrides: pref.discoverCalendarOverrides }) }
-            : productId
-              ? cardProducts[productId]
-              : undefined;
         const { simpleFin, ...balanceMode } = getCreditBalanceMode({
           account,
           includeCreditLimit: Boolean(settings.value?.includeCreditLimitInStats),
         });
         return {
-          id: account.id,
+          ...resolveRewardCard({
+            account,
+            settings: settings.value,
+            legacyPreferences: preferences.value[account.id],
+            productHint: account.id === import.meta.env.VITE_ALTITUDE_GO_ACCOUNT_ID ? 'altitudeGo' : undefined,
+          }),
           account,
-          product,
-          rewardsModeled: Boolean(product && account.currencyCode === 'USD' && !account.excludeFromStats),
-          pointRedemptionId: pref?.pointRedemptionId,
-          pointValuation: settings.value?.creditCardPointValuations?.find(({ accountId }) => accountId === account.id),
-          pointReport: settings.value?.creditCardPointReports?.find(({ accountId }) => accountId === account.id),
-          rewardMerchants: new Map(
-            settings.value?.creditCardRewardMerchantRules
-              ?.find(({ accountId }) => accountId === account.id)
-              ?.merchants.map(({ descriptor, category }) => [descriptor, category]),
-          ),
-          issuerBonuses: settings.value?.creditCardIssuerBonuses?.filter(({ accountId }) => accountId === account.id),
-          productId,
-          onlineRetailCapConfirmedOn: pref?.onlineRetailCapConfirmedOn,
-          capConfirmations: settings.value?.creditCardCapConfirmations,
-          pref,
           simpleFin,
-          name: product?.name ?? account.name,
           debt: computeCreditUsed({
             ...balanceMode,
             balance: account.currentBalance,
@@ -124,7 +98,17 @@ export function useCreditCardWallet() {
     setCapConfirmation: (key: string, confirmed: boolean) =>
       patch({ creditCardCapConfirmations: { [key]: confirmed ? new Date().toISOString() : null } }),
     isPatchingCapConfirmation: isPatching,
-    preferences,
+    setCardPreferences: (id: string, change: CardPreferences) => patch({ creditCardPreferences: { [id]: change } }),
+    syncLegacyPreferences: () => {
+      if (!settings.value) return;
+      const unsaved = Object.fromEntries(
+        cards.value.flatMap(({ id }) => {
+          const local = preferences.value[id];
+          return local && !settings.value?.creditCardPreferences?.[id] ? [[id, local] as const] : [];
+        }),
+      );
+      if (Object.keys(unsaved).length) patch({ creditCardPreferences: unsaved });
+    },
     categoriesMap,
     categoriesFetched,
     isAccountsFetched,

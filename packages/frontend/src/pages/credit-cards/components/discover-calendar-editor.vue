@@ -4,8 +4,12 @@ import SelectField from '@/components/fields/select-field.vue';
 import { Button } from '@/components/lib/ui/button';
 import { computed, ref, watch } from 'vue';
 
-import { type BonusCategory, purchaseCategories } from '../card-catalog';
-import { type DiscoverCalendarOverrides, discoverCalendar, discoverQuarterMonths } from '../discover-calendar';
+import { type BonusCategory, purchaseCategories } from '@bt/shared/credit-cards/card-catalog';
+import {
+  type DiscoverCalendarOverrides,
+  discoverCalendar,
+  discoverQuarterMonths,
+} from '@bt/shared/credit-cards/discover-calendar';
 
 const props = defineProps<{ year: string; overrides?: DiscoverCalendarOverrides }>();
 const emit = defineEmits<{ save: [overrides: DiscoverCalendarOverrides] }>();
@@ -37,13 +41,11 @@ function toggle(category: BonusCategory) {
 
 function save() {
   if (!selected.value || !categories.value.length) return;
-  emit('save', { ...props.overrides, [selected.value]: categories.value });
+  emit('save', { [selected.value]: categories.value });
 }
 
 function reset() {
-  const overrides = { ...props.overrides };
-  delete overrides[selected.value];
-  emit('save', overrides);
+  if (selected.value) emit('save', { [selected.value]: [] });
 }
 </script>
 

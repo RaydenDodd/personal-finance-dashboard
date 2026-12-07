@@ -80,7 +80,7 @@ const points = computed(() => {
         ><DialogTitle>{{ holding.symbol }} · price history</DialogTitle></DialogHeader
       >
       <ScrollArea class="min-h-0 min-w-0 flex-1" viewport-class="max-h-[75dvh] [&>div]:!block">
-        <div class="space-y-3 pr-1" data-testid="investment-security-history">
+        <div class="@container/widget space-y-3 pr-1" data-testid="investment-security-history">
           <p class="text-muted-foreground text-xs break-words">
             {{ holding.name }} · {{ holding.currencyCode }} per unit.
             {{

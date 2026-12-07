@@ -20,6 +20,9 @@ export const discoverCalendar = {
 } satisfies Record<string, readonly BonusCategory[]>;
 
 export type DiscoverCalendarOverrides = Record<string, BonusCategory[]>;
+export function activeDiscoverOverrides(saved: DiscoverCalendarOverrides = {}): DiscoverCalendarOverrides {
+  return Object.fromEntries(Object.entries(saved).filter(([, categories]) => categories.length));
+}
 
 const quarterDetails: Record<string, string> = {
   '2024-07': 'Qualifying grocery stores and eligible Walmart purchases, including in-store and online purchases.',

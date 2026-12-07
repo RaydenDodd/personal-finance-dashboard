@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { type PurchaseCategory, purchaseCategories } from '../card-catalog';
-import { categoryLabel, estimatePurchase } from '../rewards';
+import { type PurchaseCategory, purchaseCategories } from '@bt/shared/credit-cards/card-catalog';
+import { categoryLabel, estimatePurchase } from '@bt/shared/credit-cards/rewards';
 import { useCreditCardWallet } from '../use-credit-card-wallet';
 import { format } from 'date-fns';
 import { computed } from 'vue';

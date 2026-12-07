@@ -1,7 +1,6 @@
+import { displayedRewardRate, type TransactionReward } from '@bt/shared/credit-cards/rewards';
 import type { RecordId, TransactionModel } from '@bt/shared/types';
 import type { ComputedRef, InjectionKey } from 'vue';
-
-import { displayedRewardRate, type TransactionReward } from './rewards';
 
 export const transactionRewardsKey: InjectionKey<ComputedRef<ReadonlyMap<RecordId, TransactionReward>>> = Symbol();
 

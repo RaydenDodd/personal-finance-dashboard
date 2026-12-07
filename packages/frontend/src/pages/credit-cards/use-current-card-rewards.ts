@@ -1,7 +1,7 @@
+import { summarizeRewards } from '@bt/shared/credit-cards/rewards';
 import { format, startOfYear } from 'date-fns';
 import { computed } from 'vue';
 
-import { summarizeRewards } from './rewards';
 import { useCreditCardWallet } from './use-credit-card-wallet';
 
 export function useCurrentCardRewards({ enabled = () => true }: { enabled?: () => boolean } = {}) {

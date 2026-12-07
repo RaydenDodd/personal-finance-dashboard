@@ -3,6 +3,7 @@ import { VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const/vue-query';
 import type { FiltersStruct } from '@/components/records-filters/const';
 import { buildFilterParams } from '@/components/records-filters/transactions-with-filters';
 import { type TableSorting } from '@/components/transactions-table/columns';
+import { type TransactionReward, summarizeRewards } from '@bt/shared/credit-cards/rewards';
 import {
   SORT_DIRECTIONS,
   TRANSACTION_SORT_FIELD,
@@ -14,7 +15,6 @@ import { useQuery } from '@tanstack/vue-query';
 import { endOfDay, endOfYear, format, startOfYear } from 'date-fns';
 import { computed, provide, type ComputedRef, type Ref } from 'vue';
 
-import { type TransactionReward, summarizeRewards } from './rewards';
 import {
   type RewardFilters,
   type RewardSort,

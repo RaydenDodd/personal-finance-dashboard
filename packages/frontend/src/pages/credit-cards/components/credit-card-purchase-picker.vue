@@ -6,8 +6,8 @@ import { useI18n } from 'vue-i18n';
 import { GlobeIcon, SparklesIcon, ZapIcon } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { purchaseCategories, type PurchaseCategory } from '../card-catalog';
-import { estimatePurchase } from '../rewards';
+import { purchaseCategories, type PurchaseCategory } from '@bt/shared/credit-cards/card-catalog';
+import { estimatePurchase } from '@bt/shared/credit-cards/rewards';
 import { useCurrentCardRewards } from '../use-current-card-rewards';
 
 defineProps<{ embedded?: boolean }>();

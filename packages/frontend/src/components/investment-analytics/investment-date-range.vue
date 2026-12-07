@@ -87,8 +87,8 @@ function setPeriod(value: Period, preset?: DateSelectorPreset) {
         @navigate="model = $event === -1 ? shifted.previous : shifted.next"
       />
       <div
-        v-if="widget && shortcutsTarget"
         class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5 @3xl/widget:ml-auto"
+        :class="!widget && 'ml-auto'"
         role="group"
         aria-label="Investment period shortcuts"
         data-chart-controls

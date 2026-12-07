@@ -1,8 +1,5 @@
-import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type RecordId, type TransactionModel } from '@bt/shared/types';
-import { describe, expect, it } from 'vitest';
-
-import { cardProducts, identifyProduct } from './card-catalog';
-import { discoverMerchantCategory, discoverQuarterRules } from './discover-calendar';
+import { cardProducts, identifyProduct } from '@bt/shared/credit-cards/card-catalog';
+import { discoverMerchantCategory, discoverQuarterRules } from '@bt/shared/credit-cards/discover-calendar';
 import {
   classifyPurchase,
   displayedRewardRate,
@@ -12,7 +9,10 @@ import {
   isOwnedCreditCard,
   pointValueInDollars,
   summarizeRewards,
-} from './rewards';
+} from '@bt/shared/credit-cards/rewards';
+import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type RecordId, type TransactionModel } from '@bt/shared/types';
+import { describe, expect, it } from 'vitest';
+
 import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {

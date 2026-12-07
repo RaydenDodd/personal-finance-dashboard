@@ -51,11 +51,43 @@ export interface RewardCard {
   capConfirmations?: Readonly<Record<string, string | null>>;
 }
 
+export type RewardTransaction = Pick<
+  TransactionModel,
+  | 'id'
+  | 'amount'
+  | 'refAmount'
+  | 'currencyCode'
+  | 'originalCurrencyCode'
+  | 'time'
+  | 'isPending'
+  | 'isPlanned'
+  | 'excludeFromStats'
+  | 'refundedAmount'
+  | 'merchantName'
+  | 'mcc'
+  | 'issuerReportedCashReward'
+  | 'issuerReportedCashRewardRateBps'
+  | 'issuerReportedCashRewardCategory'
+  | 'issuerReportedDiscoverCategory'
+  | 'issuerReportedOnlineRetail'
+  | 'issuerReportedRewardRedemption'
+  | 'issuerActivityPoints'
+> & {
+  accountId: string;
+  categoryId: string | null;
+  note: string | null;
+  transactionType: string;
+  tags?: { name: string }[];
+  splits?: { amount: number; refAmount: number; categoryId: string | null; refundedAmount?: number }[];
+};
+
+const calendarDate = (time: Date) => format(time, 'yyyy-MM-dd');
+
 export const isOwnedCreditCard = ({
   account,
   userId,
 }: {
-  account: Pick<AccountModel, 'accountCategory' | 'userId'>;
+  account: Pick<AccountModel, 'userId'> & { accountCategory: string };
   userId?: number;
 }) => account.accountCategory === ACCOUNT_CATEGORIES.creditCard && account.userId === userId;
 
@@ -86,7 +118,7 @@ const ENTERTAINMENT_MERCHANT =
 function historicalRewardMerchant({
   merchantName,
   note,
-}: Pick<TransactionModel, 'merchantName' | 'note'>): PurchaseCategory | undefined {
+}: Pick<RewardTransaction, 'merchantName' | 'note'>): PurchaseCategory | undefined {
   const names = [merchantName?.trim() ?? '', note?.trim() ?? ''];
   if (names.some((name) => AMTRAK_CONCESSION.test(name))) return 'dining';
   if (names.some((name) => TRANSIT_MERCHANT.test(name))) return 'transit';
@@ -170,6 +202,7 @@ export function getRewardCapProgress({
   to,
   usage,
   capSpending,
+  localDate = calendarDate,
 }: {
   card: RewardCard;
   rule: RewardRule;
@@ -177,6 +210,7 @@ export function getRewardCapProgress({
   to: Date;
   usage: ReadonlyMap<string, number>;
   capSpending: ReadonlyMap<string, CapSpending>;
+  localDate?: (time: Date) => string;
 }) {
   const { cap } = rule;
   if (!cap || from > to) return [];
@@ -195,7 +229,8 @@ export function getRewardCapProgress({
     const periodEnd = min([end, isQuarter ? endOfQuarter(window) : endOfYear(window)]);
     const confirmation = getCapConfirmation({ card, rule, date: windowDate, key });
     const confirmedReached = Boolean(
-      confirmation && format(parseISO(confirmation), 'yyyy-MM-dd') <= format(periodEnd, 'yyyy-MM-dd'),
+      confirmation &&
+      (confirmation.length === 10 ? confirmation : localDate(parseISO(confirmation))) <= calendarDate(periodEnd),
     );
     const totals = capSpending.get(key);
     const used = confirmedReached ? cap : Math.min(cap, Math.round((usage.get(key) ?? 0) * 100) / 100);
@@ -229,6 +264,7 @@ export function estimatePurchase({
   merchantCategory,
   standaloneBar = false,
   prospective = false,
+  localDate = calendarDate,
 }: {
   card: RewardCard;
   category: PurchaseCategory;
@@ -240,6 +276,7 @@ export function estimatePurchase({
   merchantCategory?: BonusCategory;
   standaloneBar?: boolean;
   prospective?: boolean;
+  localDate?: (time: Date) => string;
 }) {
   const { product } = card;
   if (!product) return { earned: 0, units: 0, bonusSpend: 0, potentialRate: 0, key: undefined, rule: undefined };
@@ -262,7 +299,7 @@ export function estimatePurchase({
     rule?.cap && (!rule.capStartsOn || date >= rule.capStartsOn) ? capKey({ cardId: card.id, rule, date }) : undefined;
   const confirmation = key && rule ? getCapConfirmation({ card, rule, date, key }) : undefined;
   const confirmedAt = confirmation ? parseISO(confirmation) : undefined;
-  const confirmationDay = confirmedAt ? format(confirmedAt, 'yyyy-MM-dd') : undefined;
+  const confirmationDay = confirmation?.length === 10 ? confirmation : confirmedAt ? localDate(confirmedAt) : undefined;
   const afterCapConfirmation =
     confirmationDay !== undefined &&
     (date > confirmationDay ||
@@ -296,6 +333,7 @@ interface CategoryTotals extends CategorySpending {
   modeledSpend: number;
   earned: number;
   verifiedSpend: number;
+  verifiedEarned: number;
 }
 
 type RewardRateGroup = number | 'variable' | 'refunded' | 'unmodeled';
@@ -317,11 +355,21 @@ function addSpend<Key>({
   verified: boolean;
   transactionId: RecordId;
 }) {
-  const row = rows.get(key) ?? { spend: 0, modeledSpend: 0, earned: 0, verifiedSpend: 0, transactionIds: new Set() };
+  const row = rows.get(key) ?? {
+    spend: 0,
+    modeledSpend: 0,
+    earned: 0,
+    verifiedSpend: 0,
+    verifiedEarned: 0,
+    transactionIds: new Set(),
+  };
   row.spend += spend;
   row.earned += reward;
   if (modeled) row.modeledSpend += spend;
-  if (verified) row.verifiedSpend += spend;
+  if (verified) {
+    row.verifiedSpend += spend;
+    row.verifiedEarned += reward;
+  }
   row.transactionIds.add(transactionId);
   rows.set(key, row);
 }
@@ -333,7 +381,7 @@ interface CardTotals {
   issuerCashCents: number;
   issuerCashPurchases: number;
   issuerBonusCents: number;
-  categories: Map<PurchaseCategory, CategorySpending & { units: number }>;
+  categories: Map<PurchaseCategory, CategorySpending & { units: number; earned: number; verifiedEarned: number }>;
   ruleSpending: Map<RewardRule, CategorySpending>;
   baseSpending: CategorySpending;
 }
@@ -383,14 +431,16 @@ export function summarizeRewards({
   to,
   includeTransactionRewards = false,
   includeSpendBreakdown = false,
+  localDate = calendarDate,
 }: {
-  transactions: TransactionModel[];
+  transactions: RewardTransaction[];
   cards: RewardCard[];
   categoryName: (id: string) => string | undefined;
   from: string;
   to: string;
   includeTransactionRewards?: boolean;
   includeSpendBreakdown?: boolean;
+  localDate?: (time: Date) => string;
 }) {
   const byAccount = new Map(cards.map((card) => [card.id, card]));
   const usage = new Map<string, number>();
@@ -438,7 +488,7 @@ export function summarizeRewards({
   for (const transaction of ordered) {
     const card = byAccount.get(transaction.accountId);
     if (!card || transaction.isPending || transaction.isPlanned || transaction.excludeFromStats) continue;
-    const date = format(transaction.time, 'yyyy-MM-dd');
+    const date = localDate(new Date(transaction.time));
     if (date > to) continue;
     const visible = date >= from;
     const totals: CardTotals = byCard.get(card.id) ?? {
@@ -475,7 +525,7 @@ export function summarizeRewards({
       }
       continue;
     }
-    const category = categoryName(transaction.categoryId);
+    const category = categoryName(transaction.categoryId ?? '');
     if (NON_PURCHASE.test(category ?? '') || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
     if (visible && issuerCash !== undefined && issuerCash >= 0) {
       const cents = Math.round(issuerCash * 100);
@@ -552,7 +602,7 @@ export function summarizeRewards({
     let hasOpportunity = false;
     let usedOpportunity = false;
     for (const part of parts) {
-      const name = categoryName(part.categoryId)?.trim() ?? '';
+      const name = categoryName(part.categoryId ?? '')?.trim() ?? '';
       if (NON_PURCHASE.test(name)) continue;
       const gross = Math.abs(part.amount);
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
@@ -601,6 +651,7 @@ export function summarizeRewards({
         usage,
         merchantCategory,
         standaloneBar,
+        localDate,
       });
       const reward =
         exactCash !== undefined
@@ -667,10 +718,14 @@ export function summarizeRewards({
         const cardCategory = totals.categories.get(bucket) ?? {
           spend: 0,
           units: 0,
+          earned: 0,
+          verifiedEarned: 0,
           transactionIds: new Set<RecordId>(),
         };
         cardCategory.spend += amount;
         cardCategory.units += units;
+        cardCategory.earned += reward;
+        if (exactCash !== undefined) cardCategory.verifiedEarned += reward;
         cardCategory.transactionIds.add(transaction.id);
         totals.categories.set(bucket, cardCategory);
         if (estimated.rule) {
@@ -700,6 +755,7 @@ export function summarizeRewards({
                 usage,
                 merchantCategory,
                 standaloneBar,
+                localDate,
               }).bonusSpend > 0,
           );
           usedOpportunity ||= issuerBonus ?? estimated.bonusSpend > 0;

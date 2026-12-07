@@ -155,6 +155,11 @@
       "description": "Count the transactions filed under a category, planned ones and split lines included."
     },
     {
+      "name": "get_credit_card_rewards",
+      "toolset": "core",
+      "description": "Get your credit card limits, balances, rewards terms, caps, historical cash back and category coverage."
+    },
+    {
       "name": "get_cumulative_stats",
       "toolset": "core",
       "description": "Get running totals of expenses, income or savings by month for a period, next to the period of the same length right before it, plus the percent change, in the base currency."
@@ -177,7 +182,7 @@
     {
       "name": "get_net_worth_history",
       "toolset": "core",
-      "description": "Get net worth over time as points, each with assets by kind (cash, investments, vehicles, ventures), liabilities by kind (credit-card, loan, overdraft) and the net worth, in the base currency."
+      "description": "Get net worth over time as points, each with assets by kind (cash, savings, investments, vehicles, ventures), liabilities by kind (credit-card, loan, overdraft) and the net worth, in the base currency."
     },
     {
       "name": "get_payee",

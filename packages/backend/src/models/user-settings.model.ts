@@ -1,3 +1,4 @@
+import { cardProducts, type ProductId } from '@bt/shared/credit-cards/card-catalog';
 import { SUPPORTED_LOCALES } from '@bt/shared/i18n/locales';
 import {
   AIConnectionInfo,
@@ -463,6 +464,15 @@ const ZodCreditCardCapKey = z
   .max(180)
   .regex(/^[\da-f-]{36}:\d{4}(?:-Q[1-4]|-\d{2})?:.+$/i);
 const ZodCreditCardCapConfirmation = z.iso.datetime().nullable();
+const ZodDiscoverQuarter = z.string().regex(/^20\d{2}-(01|04|07|10)$/);
+const ZodDiscoverCategories = z.array(z.enum(CREDIT_CARD_REWARD_CATEGORIES)).max(CREDIT_CARD_REWARD_CATEGORIES.length);
+const ZodCreditCardCapYear = z.string().regex(/^20\d{2}$/);
+const ZodCardPreference = z.object({
+  product: z.union([z.enum(Object.keys(cardProducts) as ProductId[]), z.literal('')]).optional(),
+  pointRedemptionId: z.enum(CREDIT_CARD_POINT_REDEMPTIONS).optional(),
+  discoverCalendarOverrides: z.record(ZodDiscoverQuarter, ZodDiscoverCategories).optional(),
+  onlineRetailCapConfirmedOn: z.record(ZodCreditCardCapYear, z.iso.date()).optional(),
+});
 
 export const ZodSettingsSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).default(SUPPORTED_LOCALES.ENGLISH),
@@ -524,6 +534,7 @@ export const ZodSettingsSchema = z.object({
   fireHistory: z.array(ZodFireSettingsSnapshotSchema).max(FIRE_HISTORY_MAX_ENTRIES).optional(),
   creditScoreHistory: z.array(creditScoreObservationSchema).max(CREDIT_SCORE_HISTORY_LIMIT).optional(),
   creditCardPointValuations: ZodCreditCardPointValuations.optional(),
+  creditCardPreferences: z.record(z.uuid(), ZodCardPreference).optional(),
   creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
   creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
   creditCardPointReports: ZodCreditCardPointReports.optional(),
@@ -546,6 +557,15 @@ export type StoredAiSettings = NonNullable<SettingsSchema['ai']>;
 export const ZodSettingsPatchSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).optional(),
   creditCardPointValuations: ZodCreditCardPointValuations.optional(),
+  creditCardPreferences: z
+    .record(
+      z.uuid(),
+      ZodCardPreference.extend({
+        discoverCalendarOverrides: z.record(ZodDiscoverQuarter, ZodDiscoverCategories.optional()).optional(),
+        onlineRetailCapConfirmedOn: z.record(ZodCreditCardCapYear, z.iso.date().optional()).optional(),
+      }).optional(),
+    )
+    .optional(),
   creditCardRewardMerchantRules: ZodCreditCardRewardMerchantRules.optional(),
   creditCardIssuerBonuses: ZodCreditCardIssuerBonuses.optional(),
   creditCardPointReports: ZodCreditCardPointReports.optional(),
