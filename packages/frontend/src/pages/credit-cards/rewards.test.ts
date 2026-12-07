@@ -47,9 +47,68 @@ describe('credit card rewards', () => {
       to: '2026-11-30',
       includeTransactionRewards: true,
     });
-    expect(result).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1, posted: 0, earned: 4 });
+    expect(result).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1, posted: 0 });
+    expect(result.earned).toBeCloseTo(4.53);
     expect(result.byCard.get('navy')).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1 });
     expect(result.byTransaction.get(purchase.id)).toMatchObject({ cashBack: 2.53, potentialRate: 2, verified: true });
+  });
+
+  it('groups all purchases independently by ledger category, card reward category and effective rate', () => {
+    const purchase = (id: string, accountId: string, categoryId: string, extra: Partial<TransactionModel> = {}) =>
+      ({
+        id,
+        accountId,
+        categoryId,
+        time: new Date(2026, 10, 29, 12),
+        currencyCode: 'USD',
+        amount: 100,
+        refAmount: 100,
+        transactionType: TRANSACTION_TYPES.expense,
+        ...extra,
+      }) as TransactionModel;
+    const bar = purchase('bar', 'go', 'bar');
+    const concession = purchase('concession', 'go', 'food');
+    const cafe = purchase('cafe', 'attune', 'food', { mcc: '4112', issuerReportedCashReward: 4 });
+    const snack = purchase('snack', 'amex', 'food', { mcc: '5541', issuerReportedCashReward: 3 });
+    const discoverBar = purchase('discover-bar', 'discover', 'bar', { mcc: '5813' });
+    const labels: Record<string, string> = {
+      bar: 'Bars, alcohol',
+      food: 'Food & Drinks',
+      software: 'Software, apps, games',
+    };
+    const options = {
+      cards: [
+        { id: 'go', product: cardProducts.altitudeGo, pointRedemptionId: 'bank-deposit' },
+        { id: 'attune', product: cardProducts.attune },
+        { id: 'amex', product: cardProducts.blueCash },
+        { id: 'discover', product: cardProducts.discover },
+      ],
+      categoryName: (id: string) => labels[id],
+      from: '2026-10-01',
+      to: '2026-12-06',
+      includeTransactionRewards: true,
+      includeSpendBreakdown: true,
+    };
+    const transactions = [bar, concession, cafe, snack, discoverBar, purchase('software', 'go', 'software')];
+    const report = summarizeRewards({ ...options, transactions });
+    expect(report.spendingCategories.get('Dining')).toMatchObject({ spend: 500, earned: 16, verifiedSpend: 200 });
+    expect(report.spendingCategories.get('Software, apps, games')).toMatchObject({ spend: 100 });
+    expect(report.rows.get('transit')).toMatchObject({ spend: 100, earned: 4, verifiedSpend: 100 });
+    expect(report.rows.get('gas')).toMatchObject({ spend: 100, earned: 3, verifiedSpend: 100 });
+    expect(report.byTransaction.get(bar.id)).toMatchObject({ rate: 4, verified: false, overCapSpend: 0 });
+    expect(report.byTransaction.get(discoverBar.id)).toMatchObject({ rate: 1, verified: false });
+    expect(report.rewardRates.get(4)).toMatchObject({ spend: 300, earned: 12, verifiedSpend: 100 });
+    for (const view of [report.rows, report.spendingCategories, report.rewardRates]) {
+      expect([...view.values()].reduce((sum, row) => sum + row.spend, 0)).toBe(600);
+      expect([...view.values()].reduce((sum, row) => sum + row.earned, 0)).toBe(17);
+    }
+
+    const edited = transactions.map((tx) => (tx.id === snack.id ? { ...tx, categoryId: 'software' as RecordId } : tx));
+    const refreshed = summarizeRewards({ ...options, transactions: edited });
+    expect(refreshed.spendingCategories.get('Dining')).toMatchObject({ spend: 400, earned: 13 });
+    expect(refreshed.spendingCategories.get('Software, apps, games')).toMatchObject({ spend: 200, earned: 4 });
+    expect(refreshed.byTransaction.get(snack.id)).toEqual(report.byTransaction.get(snack.id));
+    expect(refreshed.rewardRates).toEqual(report.rewardRates);
   });
 
   it.each(['blueCash', 'discover'] as const)(
@@ -145,6 +204,7 @@ describe('credit card rewards', () => {
   it('maps groceries by issuer code and supports explicit online retail', () => {
     expect(classifyPurchase({ mcc: '5411', name: 'Shopping' })).toBe('groceries');
     expect(classifyPurchase({ mcc: '5311', name: 'Online retail' })).toBe('onlineRetail');
+    expect(classifyPurchase({ mcc: '5541', name: 'Online retail' })).toBe('gas');
     expect(classifyPurchase({ name: 'Transport' })).toBe('other');
   });
 

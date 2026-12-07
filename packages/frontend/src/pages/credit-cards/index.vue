@@ -12,7 +12,9 @@ import { TRANSACTION_TYPES } from '@bt/shared/types';
 import {
   ArrowDownRightIcon,
   ArrowUpRightIcon,
+  BadgeCheckIcon,
   BarChart3Icon,
+  CalculatorIcon,
   ChevronRightIcon,
   CreditCardIcon,
   ExternalLinkIcon,
@@ -64,6 +66,8 @@ const {
 const { user, isDemo } = storeToRefs(useUserStore());
 const { formatBaseCurrency, formatAmountByCurrencyCode } = useFormatCurrency();
 const expanded = ref<string>();
+const spendingGroups = ['category', 'rewards', 'rate'] as const;
+const spendingGroup = ref<(typeof spendingGroups)[number]>('category');
 const today = new Date();
 const thisYear = startOfYear(today);
 const selectedPeriod = ref<Period>({ from: thisYear, to: endOfYear(today) });
@@ -101,11 +105,28 @@ const summary = computed(() =>
     ...analyticsInput.value,
     from: format(reportStart.value, 'yyyy-MM-dd'),
     to: format(reportEnd.value, 'yyyy-MM-dd'),
+    includeSpendBreakdown: true,
   }),
 );
-const rows = computed(() =>
-  [...summary.value.rows].sort(([a, x], [b, y]) => (a === 'other' ? 1 : b === 'other' ? -1 : y.spend - x.spend)),
-);
+const rows = computed(() => {
+  if (spendingGroup.value === 'rate') {
+    return [...summary.value.rewardRates]
+      .sort(([a], [b]) => (b ?? -1) - (a ?? -1))
+      .map(([rate, row]) => ({ label: rate === null ? t('creditCardSpending.unmodeled') : `${rate}%`, row }));
+  }
+  const groups =
+    spendingGroup.value === 'category'
+      ? [...summary.value.spendingCategories].map(([label, row]) => ({ label, row, uncategorized: label === 'Other' }))
+      : [...summary.value.rows].map(([category, row]) => ({
+          label: category === 'other' ? t('creditCardSpending.baseRewards') : categoryLabel({ category }),
+          row,
+          uncategorized: category === 'other',
+        }));
+  return groups.sort((a, b) => Number(a.uncategorized) - Number(b.uncategorized) || b.row.spend - a.row.spend);
+});
+const purchaseRewards = computed(() => [...summary.value.rows.values()].reduce((total, row) => total + row.earned, 0));
+const rewardEvidence = (row: { modeledSpend: number; verifiedSpend: number }) =>
+  row.verifiedSpend === row.modeledSpend ? 'verified' : row.verifiedSpend ? 'mixed' : 'estimated';
 const totalDebt = computed(() => cards.value.reduce((sum, card) => sum + card.refDebt, 0));
 const totalLimit = computed(() => cards.value.reduce((sum, { account }) => sum + account.refCreditLimit, 0));
 const unusedLimit = computed(() =>
@@ -796,9 +817,27 @@ function viewRewardPurchases({
               <CardHeader class="px-4 pt-4 pb-3">
                 <CardTitle class="flex items-center gap-2 text-base">
                   <BarChart3Icon class="text-primary-text size-4" aria-hidden="true" />
-                  Spend by category
+                  {{ $t(`creditCardSpending.groupTitles.${spendingGroup}`) }}
                 </CardTitle>
-                <p class="text-muted-foreground text-xs">{{ reportRange }}</p>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-muted-foreground text-xs">{{ reportRange }}</p>
+                  <div
+                    :aria-label="$t('creditCardSpending.groupBy')"
+                    class="bg-muted/60 inline-flex gap-0.5 rounded-lg p-0.5"
+                    role="group"
+                  >
+                    <Button
+                      v-for="group in spendingGroups"
+                      :key="group"
+                      size="sm"
+                      class="px-2 text-xs"
+                      :aria-pressed="spendingGroup === group"
+                      :variant="spendingGroup === group ? 'secondary' : 'ghost'"
+                      @click="spendingGroup = group"
+                      >{{ $t(`creditCardSpending.groups.${group}`) }}</Button
+                    >
+                  </div>
+                </div>
               </CardHeader>
               <CardContent class="px-4 pb-4">
                 <p v-if="isError" class="text-destructive-text text-sm">
@@ -814,32 +853,30 @@ function viewRewardPurchases({
                   <table class="w-full text-sm">
                     <thead class="text-muted-foreground text-xs">
                       <tr>
-                        <th scope="col" class="text-left"><span class="sr-only">Category</span></th>
+                        <th scope="col" class="text-left">
+                          <span class="sr-only">{{ $t(`creditCardSpending.groups.${spendingGroup}`) }}</span>
+                        </th>
                         <th scope="col" class="text-right">Spend</th>
-                        <th scope="col" class="text-right">Est. reward</th>
-                        <th
-                          scope="col"
-                          class="text-right"
-                          title="Rewards divided by spending. Uses issuer data when available for Amex, Attune and Discover."
-                        >
+                        <th scope="col" class="text-right">{{ $t('creditCardSpending.reward') }}</th>
+                        <th scope="col" class="text-right" :title="$t('creditCardSpending.averageRateInfo')">
                           Avg. rate
                         </th>
                       </tr>
                     </thead>
                     <tbody class="divide-border divide-y">
-                      <tr v-for="[bucket, row] in rows" :key="bucket">
+                      <tr v-for="{ label, row } in rows" :key="label">
                         <th scope="row" class="py-2 pr-2 text-left text-xs font-medium">
                           <button
                             type="button"
                             class="text-primary inline-flex items-center gap-1 text-left hover:underline"
                             @click="
                               viewRewardPurchases({
-                                label: categoryLabel({ category: bucket }),
+                                label,
                                 transactionIds: row.transactionIds,
                               })
                             "
                           >
-                            {{ categoryLabel({ category: bucket }) }}
+                            {{ label }}
                             <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
                           </button>
                           <span
@@ -847,19 +884,28 @@ function viewRewardPurchases({
                             aria-hidden="true"
                           >
                             <span
-                              :class="
-                                cn(
-                                  'block h-full rounded-full',
-                                  bucket === 'other' ? 'bg-muted-foreground' : 'bg-primary',
-                                )
-                              "
+                              class="bg-primary block h-full rounded-full"
                               :style="{ width: percent(row.spend, summary.spend) }"
                             />
                           </span>
                         </th>
                         <td class="pl-2 text-right tabular-nums">{{ formatBaseCurrency(row.spend) }}</td>
                         <td class="text-success-text pl-2 text-right tabular-nums">
-                          {{ row.modeledSpend ? formatBaseCurrency(row.earned) : '—' }}
+                          <span
+                            v-if="row.modeledSpend"
+                            class="inline-flex items-center justify-end gap-1"
+                            :title="$t(`creditCardSpending.${rewardEvidence(row)}`)"
+                          >
+                            <BadgeCheckIcon
+                              v-if="row.verifiedSpend === row.modeledSpend"
+                              class="size-3 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <CalculatorIcon v-else class="text-muted-foreground size-3 shrink-0" aria-hidden="true" />
+                            <span>{{ formatBaseCurrency(row.earned) }}</span>
+                            <span class="sr-only">{{ $t(`creditCardSpending.${rewardEvidence(row)}`) }}</span>
+                          </span>
+                          <span v-else>—</span>
                         </td>
                         <td class="text-muted-foreground pl-2 text-right text-xs tabular-nums">
                           {{ percent(row.earned, row.modeledSpend) }}
@@ -868,10 +914,10 @@ function viewRewardPurchases({
                     </tbody>
                     <tfoot class="border-border border-t font-semibold">
                       <tr>
-                        <th scope="row" class="py-2 text-left">Total</th>
+                        <th scope="row" class="py-2 text-left">{{ $t('creditCardSpending.purchaseTotal') }}</th>
                         <td class="text-right">{{ formatBaseCurrency(summary.spend) }}</td>
-                        <td class="text-right">{{ formatBaseCurrency(summary.earned) }}</td>
-                        <td class="text-right">{{ percent(summary.earned, summary.modeledSpend) }}</td>
+                        <td class="text-right">{{ formatBaseCurrency(purchaseRewards) }}</td>
+                        <td class="text-right">{{ percent(purchaseRewards, summary.modeledSpend) }}</td>
                       </tr>
                     </tfoot>
                   </table>

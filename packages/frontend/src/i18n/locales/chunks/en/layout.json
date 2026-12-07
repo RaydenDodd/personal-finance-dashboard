@@ -17,6 +17,21 @@
     "clearConfirmation": "Clear confirmation"
   },
   "creditCardSpending": {
+    "groupBy": "Group card spending by",
+    "groups": { "category": "Category", "rewards": "Rewards", "rate": "Rate" },
+    "groupTitles": {
+      "category": "Spend by category",
+      "rewards": "Spend by rewards category",
+      "rate": "Spend by reward rate"
+    },
+    "baseRewards": "Other purchases",
+    "unmodeled": "Rate unavailable",
+    "reward": "Reward",
+    "verified": "Issuer-verified rewards",
+    "mixed": "Includes verified and estimated rewards",
+    "estimated": "Estimated rewards",
+    "averageRateInfo": "Purchase rewards divided by spending on cards with a reward rate.",
+    "purchaseTotal": "Purchase total",
     "amountSpent": "{amount} spent",
     "spendShare": "{percent}% of card spend",
     "spendShareLabel": "{category} share of card spending",

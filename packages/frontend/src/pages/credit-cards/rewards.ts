@@ -31,6 +31,7 @@ import {
 import { type DiscoverCalendarOverrides, discoverMerchantCategory } from './discover-calendar';
 
 const AMEX_ONLINE_RETAIL_TAG = 'amex online retail';
+const BROAD_DINING_LABEL = /^(?:food\s*(?:&|and)\s*drinks|bars?,\s*alcohol)$/i;
 
 export interface CardPreferences {
   product?: string;
@@ -112,10 +113,10 @@ export function classifyPurchase({
     (typeof purchaseCategories)[Exclude<PurchaseCategory, 'other'>],
   ][];
   const categoryName = name?.trim() ?? '';
-  if (purchaseCategories.onlineRetail.names.test(categoryName)) return 'onlineRetail';
+  const namedOnlineRetail = purchaseCategories.onlineRetail.names.test(categoryName);
   if (mcc && /^3[012]\d{2}$/.test(mcc)) return 'airlines';
   const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
-  if (issuerReportedOnlineRetail && match?.[0] === 'departmentStores') return 'onlineRetail';
+  if ((issuerReportedOnlineRetail || namedOnlineRetail) && match?.[0] === 'departmentStores') return 'onlineRetail';
   if (match) return match[0];
   if (!mcc && issuerReportedDiscoverCategory) return issuerReportedDiscoverCategory;
   if (!mcc && historicalMerchantCategory) return historicalMerchantCategory;
@@ -294,6 +295,33 @@ interface CategorySpending {
 interface CategoryTotals extends CategorySpending {
   modeledSpend: number;
   earned: number;
+  verifiedSpend: number;
+}
+
+function addSpend<Key>({
+  rows,
+  key,
+  spend,
+  reward,
+  modeled,
+  verified,
+  transactionId,
+}: {
+  rows: Map<Key, CategoryTotals>;
+  key: Key;
+  spend: number;
+  reward: number;
+  modeled: boolean;
+  verified: boolean;
+  transactionId: RecordId;
+}) {
+  const row = rows.get(key) ?? { spend: 0, modeledSpend: 0, earned: 0, verifiedSpend: 0, transactionIds: new Set() };
+  row.spend += spend;
+  row.earned += reward;
+  if (modeled) row.modeledSpend += spend;
+  if (verified) row.verifiedSpend += spend;
+  row.transactionIds.add(transactionId);
+  rows.set(key, row);
 }
 
 interface CardTotals {
@@ -340,6 +368,7 @@ export function summarizeRewards({
   from,
   to,
   includeTransactionRewards = false,
+  includeSpendBreakdown = false,
 }: {
   transactions: TransactionModel[];
   cards: RewardCard[];
@@ -347,11 +376,14 @@ export function summarizeRewards({
   from: string;
   to: string;
   includeTransactionRewards?: boolean;
+  includeSpendBreakdown?: boolean;
 }) {
   const byAccount = new Map(cards.map((card) => [card.id, card]));
   const usage = new Map<string, number>();
   const capSpending = new Map<string, CapSpending>();
   const rows = new Map<PurchaseCategory, CategoryTotals>();
+  const spendingCategories = new Map<string, CategoryTotals>();
+  const rewardRates = new Map<number | null, CategoryTotals>();
   const byCard = new Map<string, CardTotals>();
   const byTransaction = new Map<RecordId, TransactionReward>();
   let spend = 0;
@@ -406,10 +438,7 @@ export function summarizeRewards({
     };
     byCard.set(card.id, totals);
     const issuerCash = transaction.currencyCode === 'USD' ? transaction.issuerReportedCashReward : undefined;
-    const hasExactCash =
-      card.product === cardProducts.blueCash ||
-      card.product === cardProducts.attune ||
-      card.product === cardProducts.discover;
+    const hasExactCash = Boolean(card.product);
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
       if (
         visible &&
@@ -469,8 +498,8 @@ export function summarizeRewards({
     let hasOpportunity = false;
     let usedOpportunity = false;
     for (const part of parts) {
-      const name = categoryName(part.categoryId);
-      if (NON_PURCHASE.test(name ?? '')) continue;
+      const name = categoryName(part.categoryId)?.trim() ?? '';
+      if (NON_PURCHASE.test(name)) continue;
       const gross = Math.abs(part.amount);
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!gross || (!amount && exactCash === undefined)) continue;
@@ -487,11 +516,15 @@ export function summarizeRewards({
               learnedCategory ??
               historicalMerchantCategory,
           });
-      const bucket =
-        isDiscover &&
-        merchantCategory &&
-        (classified === 'other' ||
-          (identifiedTransport && !transaction.mcc && !transaction.issuerReportedDiscoverCategory))
+      const broadDining = BROAD_DINING_LABEL.test(name);
+      const eligibleDiningFallback =
+        card.product === cardProducts.altitudeGo && !transaction.mcc && classified === 'other' && broadDining;
+      const bucket = eligibleDiningFallback
+        ? 'dining'
+        : isDiscover &&
+            merchantCategory &&
+            (classified === 'other' ||
+              (identifiedTransport && !transaction.mcc && !transaction.issuerReportedDiscoverCategory))
           ? merchantCategory
           : classified;
       const standaloneBar =
@@ -530,15 +563,25 @@ export function summarizeRewards({
         purchaseOverCap += overCap;
       }
       if (visible) {
-        const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0, transactionIds: new Set<RecordId>() };
-        row.spend += base;
-        row.earned += reward;
-        row.transactionIds.add(transaction.id);
-        if (card.product && isUsd) {
-          row.modeledSpend += base;
-          modeledSpend += base;
+        const modeled = Boolean(card.product && isUsd);
+        const entry = {
+          spend: base,
+          reward,
+          modeled,
+          verified: exactCash !== undefined,
+          transactionId: transaction.id,
+        };
+        addSpend({ rows, key: bucket, ...entry });
+        if (includeSpendBreakdown) {
+          const spendingCategory =
+            broadDining || purchaseCategories.dining.names.test(name) ? 'Dining' : name || 'Other';
+          // Estimate and issuer amounts use the same denominator as the transaction badge.
+          const rateSpend = exactCash !== undefined ? gross : amount;
+          const effectiveRate = modeled && rateSpend > 0 ? Math.round((reward * 1000) / rateSpend) / 10 : null;
+          addSpend({ rows: spendingCategories, key: spendingCategory, ...entry });
+          addSpend({ rows: rewardRates, key: effectiveRate, ...entry });
         }
-        rows.set(bucket, row);
+        if (modeled) modeledSpend += base;
         spend += base;
         earned += reward;
         totals.earned += reward;
@@ -613,6 +656,8 @@ export function summarizeRewards({
   }
   return {
     rows,
+    spendingCategories,
+    rewardRates,
     byCard,
     byTransaction,
     spend,
