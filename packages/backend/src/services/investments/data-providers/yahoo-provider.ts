@@ -13,6 +13,7 @@ import { Op } from 'sequelize';
 import YahooFinance from 'yahoo-finance2';
 import { z } from 'zod';
 
+import { baseIssuerName, usVenue } from '../composition/identities';
 import {
   BaseSecurityDataProvider,
   BulkPriceData,
@@ -193,7 +194,7 @@ export class YahooDataProvider extends BaseSecurityDataProvider {
     }
   }
 
-  public async getCompanyClassifications(providerSymbol: ProviderSymbol) {
+  public async getCompanyClassifications(providerSymbol: ProviderSymbol, identity?: { usIssuerName: string }) {
     const raw = await this.client.quoteSummary(
       providerSymbol,
       { modules: ['assetProfile', 'quoteType'] },
@@ -201,7 +202,13 @@ export class YahooDataProvider extends BaseSecurityDataProvider {
     );
     const parsed = z
       .object({
-        quoteType: z.object({ symbol: z.string(), quoteType: z.string() }),
+        quoteType: z.object({
+          symbol: z.string(),
+          quoteType: z.string(),
+          exchange: z.string().nullish(),
+          longName: z.string().nullish(),
+          shortName: z.string().nullish(),
+        }),
         assetProfile: z.object({ sector: z.string().optional(), industry: z.string().optional() }).optional(),
       })
       .safeParse(raw);
@@ -212,6 +219,17 @@ export class YahooDataProvider extends BaseSecurityDataProvider {
       String(result.quoteType?.quoteType).toUpperCase() !== 'EQUITY'
     )
       return null;
+    if (identity) {
+      const expected = baseIssuerName(identity.usIssuerName);
+      if (
+        !expected ||
+        !usVenue(result.quoteType.exchange) ||
+        ![result.quoteType.longName, result.quoteType.shortName].some(
+          (name) => name && baseIssuerName(name) === expected,
+        )
+      )
+        return null;
+    }
     const valid = (value: string | undefined) =>
       value?.trim() && !/^(unknown|n\/a|-)$/i.test(value.trim()) ? value.trim() : undefined;
     const sector = valid(result.assetProfile?.sector),

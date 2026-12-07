@@ -39,7 +39,7 @@ export async function loadIssuerSectorCatalogs(): Promise<IssuerSectorCatalog[]>
   }
 }
 
-async function fetchIssuerFile(url: string) {
+export async function fetchIssuerFile(url: string) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
   if (!response.ok || !response.body) throw new Error(`Issuer download returned HTTP ${response.status}.`);
   const chunks: Uint8Array[] = [];

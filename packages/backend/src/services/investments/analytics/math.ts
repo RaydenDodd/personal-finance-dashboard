@@ -276,6 +276,13 @@ const countryAliases: Record<string, string> = {
   CA: 'CA',
   CAN: 'CA',
   CANADA: 'CA',
+  'KOREA (SOUTH)': 'KR',
+  'REPUBLIC OF KOREA': 'KR',
+  'HONG KONG SAR': 'HK',
+  'HONG KONG SAR CHINA': 'HK',
+  'CZECH REPUBLIC': 'CZ',
+  'UNITED ARAB EMIRATES': 'AE',
+  'IVORY COAST': 'CI',
 };
 const issuerCountryLookup = (() => {
   const names = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });

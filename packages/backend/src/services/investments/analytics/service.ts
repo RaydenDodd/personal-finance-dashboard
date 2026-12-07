@@ -29,8 +29,11 @@ import * as UsersCurrencies from '@models/users-currencies.model';
 import { withDeduplication } from '@services/common/with-deduplication';
 import { latestSnapshot } from '@services/investments/broker-records/schema';
 import { fillMissingCompanyClassifications } from '@services/investments/classification-values';
+import { strongId } from '@services/investments/composition/identities';
+import { loadIssuerIndustries } from '@services/investments/composition/issuer-industry-catalog';
 import { loadIssuerSectorCatalogs } from '@services/investments/composition/issuer-sector-catalog';
 import { applyIssuerSectors } from '@services/investments/composition/issuer-sector-matching';
+import { loadIssuerStyles } from '@services/investments/composition/issuer-style-catalog';
 import { isCompositionIdentityConflict, isFundSecurity } from '@services/investments/composition/registry';
 import {
   compositionStatuses,
@@ -48,6 +51,7 @@ import { Op, literal } from 'sequelize';
 
 import { getAccountGainSources } from './account-gain-sources';
 import { reconcileAccountGains } from './account-gains';
+import { exposureAssetClass, geographyForCountry, investmentType } from './allocation-classifications';
 import { compactAnalytics } from './compact-response';
 import { sqlRows } from './daily-account-cache';
 import { dailyPositionChange } from './daily-performance';
@@ -433,10 +437,37 @@ async function getAnalyticsImpl({
     const exposure = lookThrough(holdings, fundSnapshots, allocationValue);
     const companies = exposure.filter(isCompanyExposure);
     const directCompanies = holdings.filter((h) => !h.isFund && h.assetClass === 'stocks');
-    const catalogs = await loadIssuerSectorCatalogs();
-    applyIssuerSectors([...companies, ...directCompanies], securities, catalogs);
+    const [catalogs, styles, industries] = await Promise.all([
+      loadIssuerSectorCatalogs(),
+      loadIssuerStyles(),
+      loadIssuerIndustries(),
+    ]);
+    const classifiedCompanies = [...companies, ...directCompanies];
+    const identities = applyIssuerSectors(classifiedCompanies, securities, catalogs);
     fillMissingCompanyClassifications(companies, securities);
     fillMissingCompanyClassifications(directCompanies, securities);
+    const nativeById = new Map(securities.map((security) => [String(security.id), security]));
+    for (const row of classifiedCompanies) {
+      const geography = geographyForCountry(investmentIssuerCountry(row.country));
+      if (geography.region) row.region = geography.region;
+      if (geography.market) row.market = geography.market;
+      const id = strongId(nativeById.get(row.id) ?? { id: row.id }) ?? identities.get(row.id);
+      if (!id) continue;
+      const style = styles[id];
+      if (style) {
+        row.marketCap = style.marketCap;
+        row.style = style.style;
+        row.classificationSources = { ...row.classificationSources, marketCap: style.evidence, style: style.evidence };
+      }
+      const profile = industries[id];
+      if (profile?.industry && (!row.industry || /^unknown\b/i.test(row.industry))) {
+        row.industry = `Yahoo Finance · ${profile.industry}`;
+        row.classificationSources = {
+          ...row.classificationSources,
+          industry: `Yahoo Finance · observed ${profile.observedAt} · https://finance.yahoo.com/quote/${encodeURIComponent(profile.symbol)}/profile/`,
+        };
+      }
+    }
     const fundValue = sum(holdings.filter((h) => h.isFund).map((h) => h.marketValue));
     const coveredFundValue = sum(
       holdings
@@ -473,6 +504,16 @@ async function getAnalyticsImpl({
       holdings.map((h) => ({ key: h.id, label: h.symbol, value: h.marketValue, id: h.id })),
       allocationValue,
     );
+    allocations.investmentType = allocation(
+      [
+        ...holdings.map((h) => {
+          const label = investmentType(h);
+          return { key: label, label, value: h.marketValue, id: h.id };
+        }),
+        ...(new Big(knownCash).gt(0) ? [{ key: 'Cash', label: 'Cash', value: knownCash, id: 'cash' }] : []),
+      ],
+      allocationValue,
+    );
     if (new Big(knownCash).gt(0))
       allocations.holdings.push({
         key: 'cash',
@@ -506,7 +547,9 @@ async function getAnalyticsImpl({
               ? 'Non-company assets'
               : mode === 'country'
                 ? (investmentIssuerCountry(e.country) ?? 'Unknown')
-                : (e[mode] ?? 'Unknown');
+                : mode === 'assetClass'
+                  ? exposureAssetClass(e.assetClass)
+                  : (e[mode] ?? 'Unknown');
           return { key: label, label, value: e.totalValue, id: e.id };
         }),
         allocationValue,

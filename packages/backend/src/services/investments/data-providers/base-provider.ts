@@ -126,6 +126,7 @@ export abstract class BaseSecurityDataProvider {
   /** Optional public equity metadata; providers without it retain source gaps. */
   async getCompanyClassifications(
     _symbol: ProviderSymbol,
+    _identity?: { usIssuerName: string },
   ): Promise<{ symbol: string; sector?: string; industry?: string } | null> {
     return null;
   }

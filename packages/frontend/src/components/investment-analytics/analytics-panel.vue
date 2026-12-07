@@ -754,7 +754,7 @@ const allocationTree = computed(() => allocationDrilldown(props.analytics, alloc
 const allocation = computed(() => props.analytics.allocations[allocationMode.value] ?? []);
 const fullAllocationKnown = computed(() => props.analytics.metrics.marketValue?.value != null);
 const allocationTotalLabel = computed(() =>
-  ['holdings', 'brokerage', 'accountType'].includes(allocationMode.value)
+  ['holdings', 'investmentType', 'brokerage', 'accountType'].includes(allocationMode.value)
     ? fullAllocationKnown.value
       ? 'Investment allocation'
       : 'Known investment allocation'
@@ -1365,13 +1365,19 @@ const health = computed(() =>
       </details>
       <p
         v-show="inlineInformation && showInformation"
-        v-if="!['holdings', 'brokerage', 'accountType'].includes(allocationMode)"
+        v-if="['country', 'region', 'usInternational', 'development'].includes(allocationMode)"
         class="text-muted-foreground text-xs"
       >
-        Issuer-country methodology; fund listing location and domicile do not establish company geography. Unknown
-        amounts remain in the total. Fund composition coverage {{ pct(analytics.coverage.lookThroughPercent) }}.
-        Effective dates: {{ compositionDates.join(', ') || 'No dated compositions' }}. Positive exposures form the
-        doughnut; signed derivatives and liabilities remain in the accompanying values.
+        Geography uses the issuer country. Market groups follow MSCI. Fund composition coverage
+        {{ pct(analytics.coverage.lookThroughPercent) }}.
+      </p>
+      <p
+        v-show="inlineInformation && showInformation"
+        v-if="['marketCap', 'style'].includes(allocationMode)"
+        class="text-muted-foreground text-xs"
+      >
+        Size and style use S&amp;P index membership. A stock held by both style indexes appears under Blend. Holdings
+        without a matching classification remain Unknown.
       </p>
     </template>
     <HoldingsTable

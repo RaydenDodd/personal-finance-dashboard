@@ -76,7 +76,8 @@ export const INVESTMENT_ALLOCATION_MODES = [
   ['underlying', 'Underlying companies'],
   ['sector', 'Sector'],
   ['industry', 'Industry'],
-  ['assetClass', 'Asset class'],
+  ['assetClass', 'Asset class (underlying)'],
+  ['investmentType', 'Investment type (ETFs, stocks, funds)'],
   ['brokerage', 'Brokerage'],
   ['accountType', 'Account type'],
   ['country', 'Issuer country'],
@@ -108,13 +109,13 @@ export const investmentWidgetSettings = (
     kind === 'allocation-underlying'
       ? 'underlying'
       : typeof stored.allocationMode === 'string' &&
-    INVESTMENT_ALLOCATION_MODES.some(([id]) => id === stored.allocationMode)
-      ? stored.allocationMode
-      : kind === 'sector'
-        ? 'sector'
-        : kind === 'geography'
-          ? 'country'
-          : 'holdings',
+          INVESTMENT_ALLOCATION_MODES.some(([id]) => id === stored.allocationMode)
+        ? stored.allocationMode
+        : kind === 'sector'
+          ? 'sector'
+          : kind === 'geography'
+            ? 'country'
+            : 'holdings',
   holdingsMode: stored.holdingsMode === 'underlying' ? 'underlying' : 'direct',
   securityId:
     typeof stored.securityId === 'string'

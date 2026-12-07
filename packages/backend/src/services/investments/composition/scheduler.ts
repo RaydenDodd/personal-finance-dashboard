@@ -1,7 +1,9 @@
 import InvestmentFundSnapshots from '@models/investments/fund-holdings-snapshot.model';
 
 import { compositionRefreshDue } from './cadence';
-import { refreshIssuerSectorCatalogs } from './issuer-sector-catalog';
+import { refreshIssuerIndustries } from './issuer-industry-catalog';
+import { loadIssuerSectorCatalogs, refreshIssuerSectorCatalogs } from './issuer-sector-catalog';
+import { refreshIssuerStyles } from './issuer-style-catalog';
 import { definitionFor } from './registry';
 import {
   getCompositionAttempts,
@@ -21,6 +23,7 @@ export async function runDueCompositionRefreshes() {
     failed = 0;
   try {
     await refreshIssuerSectorCatalogs();
+    await Promise.all([refreshIssuerStyles(), loadIssuerSectorCatalogs().then(refreshIssuerIndustries)]);
     const configurations = await InvestmentFundSnapshots.findAll({
       where: { 'data.kind': 'refresh-configuration' },
       attributes: ['userId'],

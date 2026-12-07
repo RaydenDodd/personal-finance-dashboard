@@ -140,7 +140,8 @@ const fieldClass = 'bg-background border-input min-h-9 w-full rounded-md border 
                       ['brokerage', 'Brokerage'],
                       ['country', 'Country'],
                       ['region', 'Region'],
-                      ['assetClass', 'Asset class'],
+                      ['assetClass', 'Asset class (underlying)'],
+                      ['investmentType', 'Investment type (ETFs, stocks, funds)'],
                       ['accountType', 'Account type'],
                     ]"
                     :key="value"

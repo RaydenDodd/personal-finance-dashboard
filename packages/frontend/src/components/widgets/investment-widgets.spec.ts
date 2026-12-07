@@ -22,12 +22,18 @@ import { useDashboardLayout } from '@/pages/dashboard/composables/use-dashboard-
 beforeEach(() => {
   const entries = new Map<string, string>();
   const storage: Storage = {
-    get length() { return entries.size; },
+    get length() {
+      return entries.size;
+    },
     clear: () => entries.clear(),
     getItem: (key) => entries.get(String(key)) ?? null,
     key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => { entries.delete(String(key)); },
-    setItem: (key, value) => { entries.set(String(key), String(value)); },
+    removeItem: (key) => {
+      entries.delete(String(key));
+    },
+    setItem: (key, value) => {
+      entries.set(String(key), String(value));
+    },
   };
   vi.stubGlobal('localStorage', storage);
 });
@@ -177,8 +183,10 @@ describe('concurrent independent widget settings', () => {
 });
 
 describe('investment widget presentation settings', () => {
-  it('preserves separate valid settings and all thirteen allocation modes', () => {
-    expect(INVESTMENT_ALLOCATION_MODES).toHaveLength(13);
+  it('keeps direct investment types and underlying asset classes as distinct saved modes', () => {
+    expect(INVESTMENT_ALLOCATION_MODES.map(([mode]) => mode)).toEqual(
+      expect.arrayContaining(['investmentType', 'assetClass']),
+    );
     for (const [allocationMode] of INVESTMENT_ALLOCATION_MODES) {
       expect(investmentWidgetSettings('allocation', { allocationMode }).allocationMode).toBe(allocationMode);
     }
@@ -195,7 +203,9 @@ describe('investment widget presentation settings', () => {
     expect(normalized).toMatchObject({ ...stored, portfolioIds: ['a', 'b'] });
     expect(stored.portfolioIds).toEqual(['a', 'a', 'b']);
     expect(investmentWidgetSettings('allocation-underlying').allocationMode).toBe('underlying');
-    expect(investmentWidgetSettings('allocation-underlying', { allocationMode: 'holdings' }).allocationMode).toBe('underlying');
+    expect(investmentWidgetSettings('allocation-underlying', { allocationMode: 'holdings' }).allocationMode).toBe(
+      'underlying',
+    );
     expect(investmentWidgetSettings('sector').allocationMode).toBe('sector');
     expect(investmentWidgetSettings('geography').allocationMode).toBe('country');
   });

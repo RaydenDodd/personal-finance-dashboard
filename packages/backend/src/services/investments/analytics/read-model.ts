@@ -13,7 +13,9 @@ import Portfolios from '@models/investments/portfolios.model';
 import UserSettings from '@models/user-settings.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
 import { redisClient } from '@root/redis-client';
+import { issuerIndustryRevision } from '@services/investments/composition/issuer-industry-catalog';
 import { issuerSectorRevision } from '@services/investments/composition/issuer-sector-catalog';
+import { issuerStyleRevision } from '@services/investments/composition/issuer-style-catalog';
 import { createHash } from 'crypto';
 
 import { sqlRows } from './daily-account-cache';
@@ -126,14 +128,18 @@ export function readStatus(
 }
 
 async function sourceRevision(): Promise<string> {
-  const [[row], sectorRevision] = await Promise.all([
+  const [[row], sectorRevision, styleRevision, industryRevision] = await Promise.all([
     sqlRows<{ revision: string }>(`
     SELECT COALESCE(string_agg(source || ':' || revision::text, ',' ORDER BY source), '') AS revision
     FROM "InvestmentAnalyticsSourceRevisions"
   `),
     issuerSectorRevision(),
+    issuerStyleRevision(),
+    issuerIndustryRevision(),
   ]);
-  return easternDate() + ':' + (row?.revision ?? '') + ':sectors:' + sectorRevision;
+  return [easternDate(), row?.revision ?? '', 'allocations-v2', sectorRevision, styleRevision, industryRevision].join(
+    ':',
+  );
 }
 export function projectionCacheKey(userId: number, key: string, section: InvestmentAnalyticsSection, builtAt: string) {
   return `investment-projection:v2:${userId}:${key}:${section}:${builtAt}`;

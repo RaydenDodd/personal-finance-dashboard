@@ -40,6 +40,7 @@ export function applyIssuerSectors(
     }
   }
   const native = new Map(securities.map((s) => [s.id, s]));
+  const confirmedIdentities = new Map<string, string>();
   for (const row of rows) {
     const security = native.get(row.id);
     const id = security ? strongId(security) : row.id;
@@ -65,6 +66,7 @@ export function applyIssuerSectors(
       if (candidates.length === 1) match = candidates[0];
     }
     if (!match) continue;
+    confirmedIdentities.set(row.id, match.entry.id);
     // The current chart uses the same issuer observation for direct and indirect exposure.
     // Original issuer classifications and weights remain in their dated snapshots.
     row.sector = `iShares sector · ${match.entry.sector}`;
@@ -78,4 +80,5 @@ export function applyIssuerSectors(
       row.classificationSources.country = detail;
     }
   }
+  return confirmedIdentities;
 }

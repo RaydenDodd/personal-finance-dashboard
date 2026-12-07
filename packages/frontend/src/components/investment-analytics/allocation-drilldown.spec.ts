@@ -3,6 +3,17 @@ import { it, expect } from 'vitest';
 
 import { allocationDrilldown } from './allocation-drilldown';
 
+it('drills through investment types to the instruments actually owned', () => {
+  const analytics = {
+    allocations: { investmentType: [{ key: 'ETFs', label: 'ETFs', value: '1000', securityIds: ['voo'] }] },
+    holdings: [{ id: 'voo', symbol: 'VOO', isFund: true, marketValue: '1000' }],
+    exposure: [{ id: 'aapl', symbol: 'AAPL', totalValue: '70' }],
+  } as unknown as InvestmentAnalytics;
+  expect(allocationDrilldown(analytics, 'investmentType')).toEqual([
+    { id: 'ETFs', name: 'ETFs', amount: 1000, children: [{ id: 'voo', name: 'VOO', amount: 1000 }] },
+  ]);
+});
+
 it('combines equivalent sector labels while keeping the company sources and unresolved slices', () => {
   const sectors = [
     { label: 'iShares sector · Information Technology', id: 'aapl', ticker: 'AAPL', value: '52.75' },

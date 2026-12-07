@@ -489,6 +489,19 @@ const EQUITY_SECTORS = new Set([
   'Utilities',
 ]);
 
+/** Positive equity membership in an official State Street S&P style fund. */
+export async function parseStyleConstituents(bytes: Buffer, symbol: string, expectedName: RegExp) {
+  const [sheet] = await workbookRows(bytes);
+  if (!sheet) throw new Error('Style holdings worksheet is missing.');
+  const { asOf, holdings } = parseIssuerRows(sheet, symbol, 'ssga-xlsx', undefined, expectedName);
+  const ids = holdings.flatMap((row) => {
+    if (row.assetClass !== 'Equity' || !new Big(row.weight).gt(0)) return [];
+    const id = strongId(row);
+    return id ? [id] : [];
+  });
+  return { asOf, ids: new Set(ids) };
+}
+
 /** Read classifications and bridge the CSV listings to identifiers reported by another issuer. */
 export async function parseIssuerSectorFiles({
   classifications,

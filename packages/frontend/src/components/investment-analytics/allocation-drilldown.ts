@@ -56,6 +56,7 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
   if (mode === 'brokerage' || mode === 'accountType') return rows.map(toNode);
 
   const exposureById = new Map(analytics.exposure.map((row) => [row.id, row]));
+  const holdingsById = mode === 'investmentType' ? new Map(analytics.holdings.map((row) => [row.id, row])) : undefined;
   const fundChildren = new Map<string, DonutNode[]>();
   if (mode === 'holdings') {
     const funds = new Set(analytics.holdings.filter((holding) => holding.isFund).map((holding) => holding.id));
@@ -80,6 +81,11 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
     if (mode === 'holdings') {
       children = fundChildren.get(row.key) ?? [];
       if (!children.some((child) => !exposureById.get(child.id)?.unknown)) children = [];
+    } else if (holdingsById) {
+      children = [...row.securityIds].flatMap((id) => {
+        const holding = holdingsById.get(id);
+        return holding ? [{ id, name: holding.symbol, amount: Number(holding.marketValue) }] : [];
+      });
     } else if (mode === 'underlying') {
       children =
         exposureById.get(row.key)?.contributions.map((source, index) => ({
@@ -91,8 +97,9 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
       children = [...row.securityIds].flatMap((id) => {
         const exposure = exposureById.get(id);
         if (!exposure) return [];
-        const classificationSource =
-          mode === 'sector' && exposure.sector?.includes(' · ') ? exposure.sector.split(' · ')[0] : undefined;
+        const classification =
+          mode === 'sector' ? exposure.sector : mode === 'industry' ? exposure.industry : undefined;
+        const classificationSource = classification?.includes(' · ') ? classification.split(' · ')[0] : undefined;
         const name = exposure.unknown ? exposure.name : exposure.symbol;
         const source = classificationSource === 'iShares sector' ? 'iShares' : classificationSource;
         return [{ id, name: source ? `${name} · ${source}` : name, amount: Number(exposure.totalValue) }];
