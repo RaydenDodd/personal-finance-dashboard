@@ -1,4 +1,5 @@
 import { transactionRewardsKey } from '@/pages/credit-cards/transaction-reward-display';
+import type { RecordId } from '@bt/shared/types';
 import { mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import { ref } from 'vue';
@@ -9,6 +10,7 @@ vi.mock('@/composable/formatters', () => ({
   useFormatCurrency: () => ({ formatAmountByCurrencyCode: (amount: number) => `$${amount.toFixed(2)}` }),
 }));
 
+const transactionId = 'purchase' as RecordId;
 const reward = {
   cashBack: 0.13,
   rate: 5.2,
@@ -20,9 +22,9 @@ const reward = {
 
 function render(props: { valueOnly?: 'amount' | 'rate'; expanded?: boolean }) {
   return mount(TransactionRewardBadge, {
-    props: { transactionId: 'purchase', ...props },
+    props: { transactionId, ...props },
     global: {
-      provide: { [transactionRewardsKey]: ref(new Map([['purchase', reward]])) },
+      provide: { [transactionRewardsKey]: ref(new Map([[transactionId, reward]])) },
       mocks: { $t: (key: string) => key },
     },
   });
