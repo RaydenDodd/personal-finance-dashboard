@@ -132,6 +132,7 @@
       <!-- Amount (original currency) -->
       <template v-else-if="column.id === TABLE_COLUMN.amount">
         <span :class="['text-amount tabular-nums', amountColorClass]">{{ formattedAmount }}</span>
+        <TransactionRewardBadge :transaction-id="tx.id" />
       </template>
 
       <!-- Ref amount (base currency) -->
@@ -247,6 +248,7 @@
 </template>
 
 <script lang="ts" setup>
+import TransactionRewardBadge from '@/components/common/transaction-reward-badge.vue';
 import AccountLogo from '@/components/common/account-logo.vue';
 import BrandLogo from '@/components/common/brand-logo.vue';
 import { toEntityLogoDisplayProps, toLogoDisplayProps, toLogoSelection } from '@/components/common/logo-selection';

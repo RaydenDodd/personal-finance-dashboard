@@ -248,12 +248,15 @@ function viewRewardPurchases({
   transactionIds,
   period = reportPeriod.value,
   accounts = accountIds.value,
+  permalink = false,
 }: {
   label: string;
   transactionIds: ReadonlySet<string>;
   period?: Period;
   accounts?: string[];
+  permalink?: boolean;
 }) {
+  const ids = [...transactionIds];
   void router.push({
     name: ROUTES_NAMES.transactions,
     query: {
@@ -262,9 +265,10 @@ function viewRewardPurchases({
       accountIds: accounts,
       transactionType: TRANSACTION_TYPES.expense,
       rewardPurchases: label,
+      ...(permalink && ids.length <= 75 ? { calendarIds: ids.join(',') } : {}),
     },
     // Keep large lists of IDs out of the address bar.
-    state: { rewardTransactionIds: [...transactionIds] },
+    state: { rewardTransactionIds: ids },
   });
 }
 </script>
@@ -742,7 +746,20 @@ function viewRewardPurchases({
                                       : 'Cap reached'
                                 }}
                               </span>
-                              <span v-if="cap.overCap" class="text-muted-foreground">
+                              <button
+                                v-if="cap.overCap && cap.overCapTransactionIds?.size"
+                                type="button"
+                                class="text-primary inline-flex items-center gap-1 text-right hover:underline"
+                                @click="
+                                  viewRewardPurchases({
+                                    label: `${rule.label} · ${cap.label} over cap`,
+                                    transactionIds: cap.overCapTransactionIds,
+                                    accounts: [card.id],
+                                    period: cap.period,
+                                    permalink: true,
+                                  })
+                                "
+                              >
                                 {{
                                   cap.confirmedReached
                                     ? $t('creditCardCaps.trackedOverCap', {
@@ -752,7 +769,8 @@ function viewRewardPurchases({
                                 }}
                                 ·
                                 {{ earnRate(card.product, card.product.baseRate) }}
-                              </span>
+                                <ArrowUpRightIcon class="size-3 shrink-0" aria-hidden="true" />
+                              </button>
                             </div>
                             <Button
                               v-if="

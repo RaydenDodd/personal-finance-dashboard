@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import CurrencyChip from '@/components/common/currency-chip.vue';
+import TransactionRewardBadge from '@/components/common/transaction-reward-badge.vue';
 import { getExchangeRatePair } from '@/api/currencies';
 import { loadTransactionById } from '@/api/transactions';
 import { OUT_OF_WALLET_ACCOUNT_MOCK, VERBOSE_PAYMENT_TYPES, VUE_QUERY_CACHE_KEYS } from '@/common/const';
@@ -1829,6 +1830,12 @@ onUnmounted(() => {
       </DialogClose>
     </div>
     <ScrollArea class="min-h-0">
+      <TransactionRewardBadge
+        v-if="props.transaction"
+        :transaction-id="props.transaction.id"
+        class="mx-6 mb-3"
+        expanded
+      />
       <div class="relative grid grid-cols-1 md:grid-cols-[450px_minmax(0,1fr)]">
         <div class="px-6 pb-6">
           <type-selector

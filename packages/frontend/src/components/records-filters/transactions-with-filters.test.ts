@@ -54,6 +54,18 @@ describe('reward purchase drill-down', () => {
     expect(buildFilterParams({ filter: makeFilters(parsed ?? {}) }).transactionIds).toEqual([]);
   });
 
+  it('opens a shared rewards link using its exact purchase IDs, independent of browser history', () => {
+    const parsed = useFiltersFromQuery().parseFiltersFromQuery({
+      query: { ...query, calendarIds: 'crosses-cap,above-cap,above-cap' },
+      rewardTransactionIds: ['unrelated'],
+    });
+    expect(buildFilterParams({ filter: makeFilters(parsed ?? {}) })).toMatchObject({
+      transactionIds: ['crosses-cap', 'above-cap'],
+      accountIds: ['card'],
+      transactionType: 'expense',
+    });
+  });
+
   it('sends long exact selections in the request body for both the list and summary', async () => {
     const transactionIds = Array.from({ length: 300 }, (_, index) => `purchase-${index}`);
     apiGet.mockClear();

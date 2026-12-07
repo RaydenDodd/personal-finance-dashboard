@@ -266,14 +266,17 @@
       <div v-if="!hideDate" class="text-muted-foreground text-xs whitespace-nowrap">
         {{ formateDate(transaction.time) }}
       </div>
-      <div
-        :class="[
-          'text-amount text-right text-sm whitespace-nowrap',
-          transaction.transactionType === TRANSACTION_TYPES.income && 'text-app-income-color',
-          transaction.transactionType === TRANSACTION_TYPES.expense && 'text-app-expense-color',
-        ]"
-      >
-        {{ formattedAmount }}
+      <div>
+        <div
+          :class="[
+            'text-amount text-right text-sm whitespace-nowrap',
+            transaction.transactionType === TRANSACTION_TYPES.income && 'text-app-income-color',
+            transaction.transactionType === TRANSACTION_TYPES.expense && 'text-app-expense-color',
+          ]"
+        >
+          {{ formattedAmount }}
+        </div>
+        <TransactionRewardBadge :transaction-id="transaction.id" />
       </div>
     </div>
     <div v-else>
@@ -286,6 +289,7 @@
       >
         {{ formattedAmount }}
       </div>
+      <TransactionRewardBadge :transaction-id="transaction.id" />
       <div v-if="formattedPaymentShare" class="text-muted-foreground text-amount text-right text-xs">
         ≈ {{ formattedPaymentShare }}
       </div>
@@ -297,6 +301,7 @@
 </template>
 
 <script lang="ts" setup>
+import TransactionRewardBadge from '@/components/common/transaction-reward-badge.vue';
 import AccountLogo from '@/components/common/account-logo.vue';
 import BrandLogo from '@/components/common/brand-logo.vue';
 import { toLogoDisplayProps, toLogoSelection } from '@/components/common/logo-selection';

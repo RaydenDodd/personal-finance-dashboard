@@ -38,6 +38,30 @@
       </Button>
     </DefineTrashLink>
 
+    <DefineRewardSort>
+      <div v-if="hasRewardCards" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <label class="text-muted-foreground flex items-center gap-2">
+          <CoinsIcon class="text-primary size-4" aria-hidden="true" />
+          Card rewards
+          <select
+            v-model="rewardSort"
+            class="border-border bg-background text-foreground rounded-md border px-2 py-1.5"
+          >
+            <option value="">Transaction order</option>
+            <option value="cashBack">Highest cash back</option>
+            <option value="cashBackAscending">Lowest cash back</option>
+            <option value="rate">Highest reward rate</option>
+            <option value="rateAscending">Lowest reward rate</option>
+          </select>
+        </label>
+        <span v-if="isLoadingSort" class="text-muted-foreground" role="status">Calculating rewards…</span>
+        <span v-else-if="isSortError" class="text-muted-foreground" role="status">Couldn’t load rewards.</span>
+        <span v-else-if="rewardSort" class="text-muted-foreground" role="status">
+          {{ sortedRows.length }} matching card purchases
+        </span>
+      </div>
+    </DefineRewardSort>
+
     <div
       ref="pageContentRef"
       :class="[
@@ -53,6 +77,7 @@
           : 'h-[calc(100dvh-var(--header-height)-32px)] min-h-0',
       ]"
     >
+      <RewardSortControl v-if="!isFullscreenMode" />
       <!-- Mobile compact layout: filters behind a dialog button, user toggles
            between the compact list and the full table. -->
       <template v-if="showMobileLayout">
@@ -134,17 +159,17 @@
             <ScrollArea class="h-full" :scroll-area-id="SCROLL_AREA_IDS.transactionsPage">
               <!-- No top padding: the list's bulk toolbar is sticky top-0 and must sit flush
                    with the scroll viewport edge, otherwise rows peek through the gap -->
-              <div v-if="isFetched" class="pb-3 sm:px-3">
+              <div v-if="isDisplayFetched" class="pb-3 sm:px-3">
                 <TransactionsList
                   ref="transactionsListRef"
                   enable-bulk-edit
                   :content-filters-active="contentFiltersActive"
-                  :transactions="transactionsPages?.pages.flat() ?? []"
-                  :has-next-page="hasNextPage"
-                  :is-fetching-next-page="isFetchingNextPage"
+                  :transactions="displayRows"
+                  :has-next-page="displayHasNextPage"
+                  :is-fetching-next-page="!rewardSort && isFetchingNextPage"
                   :scroll-area-id="SCROLL_AREA_IDS.transactionsPage"
                   :selection-scope-key="selectionScopeKey"
-                  :matching="matching"
+                  :matching="displayMatching"
                   @fetch-next-page="fetchNextPage"
                 />
               </div>
@@ -208,17 +233,17 @@
 
           <Card class="min-h-0 flex-1 overflow-hidden">
             <ScrollArea class="h-full" :scroll-area-id="SCROLL_AREA_IDS.transactionsPage">
-              <div v-if="isFetched" class="px-3 pb-3">
+              <div v-if="isDisplayFetched" class="px-3 pb-3">
                 <TransactionsList
                   ref="transactionsListRef"
                   enable-bulk-edit
                   :content-filters-active="contentFiltersActive"
-                  :transactions="transactionsPages?.pages.flat() ?? []"
-                  :has-next-page="hasNextPage"
-                  :is-fetching-next-page="isFetchingNextPage"
+                  :transactions="displayRows"
+                  :has-next-page="displayHasNextPage"
+                  :is-fetching-next-page="!rewardSort && isFetchingNextPage"
                   :scroll-area-id="SCROLL_AREA_IDS.transactionsPage"
                   :selection-scope-key="selectionScopeKey"
-                  :matching="matching"
+                  :matching="displayMatching"
                   @fetch-next-page="fetchNextPage"
                 />
               </div>
@@ -294,6 +319,7 @@
           "
         >
           <template v-if="isFullscreenMode">
+            <RewardSortControl />
             <!-- Desktop focus mode keeps the inline filter row from the regular
                  table view; the exit button slots in alongside the other actions
                  so the layout matches what's familiar. -->
@@ -364,16 +390,16 @@
           <Card v-show="showTableCard" :class="['overflow-hidden', tableCardSizingClass]">
             <TransactionsTable
               ref="tableRef"
-              :transactions="transactionsPages?.pages.flat() ?? []"
+              :transactions="displayRows"
               :visible-columns="visibleColumns"
               @resize-column="setColumnWidth"
               :sorting="sorting"
-              :has-next-page="hasNextPage"
-              :is-fetching-next-page="isFetchingNextPage"
-              :is-fetched="isFetched"
+              :has-next-page="displayHasNextPage"
+              :is-fetching-next-page="!rewardSort && isFetchingNextPage"
+              :is-fetched="isDisplayFetched"
               :is-mobile-mode="isMobileMode"
               :selection-scope-key="selectionScopeKey"
-              :matching="matching"
+              :matching="displayMatching"
               :always-show-locked-cells="alwaysShowLockedCells"
               @update:sorting="onSortingChange"
               @fetch-next-page="fetchNextPage"
@@ -412,6 +438,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/common/dropdown-menu';
 import {
+  CoinsIcon,
   EllipsisIcon,
   ListIcon,
   Maximize2Icon,
@@ -436,6 +463,8 @@ import { useTableColumns } from '@/components/transactions-table/use-table-colum
 import { useTransactionsView } from './components/use-transactions-view';
 import UpcomingSection from './components/upcoming-section.vue';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
+import { type RewardSort } from '@/pages/credit-cards/transaction-reward-display';
+import { useTransactionRewards } from '@/pages/credit-cards/use-transaction-rewards';
 
 const sorting = ref<TableSorting>({ ...DEFAULT_SORTING });
 
@@ -455,6 +484,18 @@ const {
   matching,
 } = useTransactionsWithFilters({ sorting, withSummary: true });
 
+const rewardSort = ref<RewardSort>('');
+const visibleRows = computed(() => transactionsPages.value?.pages.flat() ?? []);
+const { sortedRows, hasRewardCards, isLoadingSort, isSortError } = useTransactionRewards({
+  visibleRows,
+  filters: appliedFilters,
+  sort: rewardSort,
+});
+const displayRows = computed(() => (rewardSort.value ? sortedRows.value : visibleRows.value));
+const displayHasNextPage = computed(() => !rewardSort.value && hasNextPage.value);
+const displayMatching = computed(() => (rewardSort.value ? undefined : matching.value));
+const isDisplayFetched = computed(() => (rewardSort.value ? !isLoadingSort.value : isFetched.value));
+
 const { visibleColumns, configurableColumns, toggleColumn, reorderColumns, setColumnWidth, resetToDefaults } =
   useTableColumns();
 
@@ -472,6 +513,7 @@ const { mobileView, setMobileView, desktopView, setDesktopView, alwaysShowLocked
 
 const [DefineTableSettings, TableSettings] = createReusableTemplate<{ anchor?: HTMLElement | null }>();
 const [DefineTrashLink, TrashLink] = createReusableTemplate();
+const [DefineRewardSort, RewardSortControl] = createReusableTemplate();
 
 const { data: userSettings, patch: patchSettings } = useUserSettings();
 
@@ -481,7 +523,7 @@ const { data: userSettings, patch: patchSettings } = useUserSettings();
  * toggle.
  */
 const showUpcomingSection = computed(
-  () => !isAnyFiltersApplied.value && !userSettings.value?.ui?.transactionsList?.hideUpcoming,
+  () => !rewardSort.value && !isAnyFiltersApplied.value && !userSettings.value?.ui?.transactionsList?.hideUpcoming,
 );
 
 function toggleHideUpcoming() {
@@ -583,16 +625,26 @@ watch(filters, (next, previous) => {
 
 // Content filters dissolve groups in the list view – only date filters keep
 // groups visible.
-const contentFiltersActive = computed(() => isAnyGroupDissolvingFilterActive(appliedFilters.value));
+const contentFiltersActive = computed(
+  () => Boolean(rewardSort.value) || isAnyGroupDissolvingFilterActive(appliedFilters.value),
+);
 
-const selectionScopeKey = computed(() => JSON.stringify({ filters: appliedFilters.value, sorting: sorting.value }));
+const selectionScopeKey = computed(() =>
+  JSON.stringify({ filters: appliedFilters.value, sorting: sorting.value, rewardSort: rewardSort.value }),
+);
 
 const tableRef = ref<InstanceType<typeof TransactionsTable> | null>(null);
 
 const onSortingChange = (value: TableSorting) => {
+  rewardSort.value = '';
   sorting.value = value;
   tableRef.value?.scrollToTop();
 };
+
+watch(rewardSort, () => {
+  tableRef.value?.scrollToTop();
+  transactionsListRef.value?.scrollToIndex(0);
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -606,6 +658,7 @@ const activeSavedView = useActiveView();
 const resetFiltersAndView = () => {
   resetFilters();
   activeSavedView.value = null;
+  if (route.query.rewardPurchases && route.query.calendarIds) void router.replace({ query: {} });
 };
 
 // Initialize filters from query parameters (e.g. deep links from the dashboard),
@@ -628,8 +681,8 @@ onMounted(() => {
 
   if (queryFilters) {
     activeSavedView.value = null;
-    // Clear query params from URL (replace to preserve back navigation to dashboard)
-    router.replace({ query: {} });
+    // Preserve exact reward links so they can be copied and reopened.
+    if (!route.query.rewardPurchases || !route.query.calendarIds) void router.replace({ query: {} });
   }
 });
 

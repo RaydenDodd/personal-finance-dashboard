@@ -138,9 +138,9 @@ function capKey({ cardId, rule, date }: { cardId: string; rule: RewardRule; date
 }
 
 interface CapSpending {
-  spend: number;
-  spendAfterConfirmation: number;
+  overCap: number;
   transactionIds: Set<RecordId>;
+  overCapTransactionIds: Set<RecordId>;
 }
 
 function getOnlineRetailCapConfirmation({ card, rule, date }: { card: RewardCard; rule: RewardRule; date: string }) {
@@ -183,7 +183,6 @@ export function getRewardCapProgress({
     const confirmedReached = Boolean(confirmation && confirmation <= format(periodEnd, 'yyyy-MM-dd'));
     const totals = capSpending.get(key);
     const used = confirmedReached ? cap : Math.min(cap, Math.round((usage.get(key) ?? 0) * 100) / 100);
-    const overCap = Math.max(0, (totals?.spend ?? 0) - cap, totals?.spendAfterConfirmation ?? 0);
     return {
       key,
       label: format(window, isQuarter ? "'Q'Q yyyy" : 'yyyy'),
@@ -194,9 +193,10 @@ export function getRewardCapProgress({
       cap,
       used,
       remaining: cap - used,
-      overCap: Math.round(overCap * 100) / 100,
+      overCap: Math.round((totals?.overCap ?? 0) * 100) / 100,
       confirmedReached,
       transactionIds: totals?.transactionIds,
+      overCapTransactionIds: totals?.overCapTransactionIds,
     };
   });
 }
@@ -223,7 +223,7 @@ export function estimatePurchase({
   prospective?: boolean;
 }) {
   const { product } = card;
-  if (!product) return { earned: 0, units: 0, bonusSpend: 0, key: undefined };
+  if (!product) return { earned: 0, units: 0, bonusSpend: 0, potentialRate: 0, key: undefined };
   const rule = product.rules.find((candidate) => {
     if (foreign && candidate.domesticOnly) return false;
     const categoryMatches =
@@ -251,8 +251,8 @@ export function estimatePurchase({
     earned: pointValueInDollars({ points: units, centsPerPoint }),
     units,
     bonusSpend,
+    potentialRate: (rule?.rate ?? product.baseRate) * centsPerPoint,
     key,
-    afterCapConfirmation,
   };
 }
 
@@ -281,6 +281,15 @@ interface CardTotals {
   categories: Map<PurchaseCategory, CategorySpending & { units: number }>;
 }
 
+export interface TransactionReward {
+  cashBack: number;
+  rate: number;
+  potentialRate: number;
+  overCapSpend: number;
+  verified: boolean;
+  issuerActivityPoints?: number;
+}
+
 export function getRewardCategorySpending({
   totals,
   categories,
@@ -304,18 +313,21 @@ export function summarizeRewards({
   categoryName,
   from,
   to,
+  includeTransactionRewards = false,
 }: {
   transactions: TransactionModel[];
   cards: RewardCard[];
   categoryName: (id: string) => string | undefined;
   from: string;
   to: string;
+  includeTransactionRewards?: boolean;
 }) {
   const byAccount = new Map(cards.map((card) => [card.id, card]));
   const usage = new Map<string, number>();
   const capSpending = new Map<string, CapSpending>();
   const rows = new Map<PurchaseCategory, CategoryTotals>();
   const byCard = new Map<string, CardTotals>();
+  const byTransaction = new Map<RecordId, TransactionReward>();
   let spend = 0;
   let modeledSpend = 0;
   let earned = 0;
@@ -418,6 +430,12 @@ export function summarizeRewards({
       transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
     const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
     const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
+    const trackReward =
+      includeTransactionRewards && visible && Boolean(card.product) && transaction.currencyCode === 'USD';
+    let purchaseSpend = 0;
+    let purchaseCashBack = 0;
+    let purchasePotential = 0;
+    let purchaseOverCap = 0;
     let countsAsPurchase = false;
     let matchesCategory = false;
     let hasOpportunity = false;
@@ -471,6 +489,17 @@ export function summarizeRewards({
           : isUsd && amount
             ? (estimated.earned * base) / amount
             : 0;
+      const overCap =
+        estimated.key && (issuerBonus !== false || estimated.bonusSpend === 0)
+          ? Math.max(0, Math.round((amount - estimated.bonusSpend) * 100) / 100)
+          : 0;
+      if (trackReward) {
+        const spendBasis = issuerCash === undefined ? amount : gross;
+        purchaseSpend += spendBasis;
+        purchasePotential += estimated.potentialRate * spendBasis;
+        purchaseCashBack += estimated.earned;
+        purchaseOverCap += overCap;
+      }
       if (visible) {
         const row = rows.get(bucket) ?? { spend: 0, modeledSpend: 0, earned: 0, transactionIds: new Set<RecordId>() };
         row.spend += base;
@@ -517,15 +546,26 @@ export function summarizeRewards({
       if (isUsd && amount && estimated.key && (issuerBonus !== false || estimated.bonusSpend === 0)) {
         usage.set(estimated.key, (usage.get(estimated.key) ?? 0) + estimated.bonusSpend);
         const cap = capSpending.get(estimated.key) ?? {
-          spend: 0,
-          spendAfterConfirmation: 0,
+          overCap: 0,
           transactionIds: new Set<RecordId>(),
+          overCapTransactionIds: new Set<RecordId>(),
         };
-        cap.spend += amount;
-        if (estimated.afterCapConfirmation) cap.spendAfterConfirmation += amount;
+        cap.overCap += overCap;
+        if (overCap > 0) cap.overCapTransactionIds.add(transaction.id);
         cap.transactionIds.add(transaction.id);
         capSpending.set(estimated.key, cap);
       }
+    }
+    if (trackReward && purchaseSpend > 0) {
+      const cashBack = issuerCash ?? purchaseCashBack;
+      byTransaction.set(transaction.id, {
+        cashBack,
+        rate: (cashBack * 100) / purchaseSpend,
+        potentialRate: purchasePotential / purchaseSpend,
+        overCapSpend: purchaseOverCap,
+        verified: issuerCash !== undefined,
+        issuerActivityPoints: transaction.issuerActivityPoints,
+      });
     }
     purchases += Number(countsAsPurchase);
     matched += Number(matchesCategory);
@@ -535,6 +575,7 @@ export function summarizeRewards({
   return {
     rows,
     byCard,
+    byTransaction,
     spend,
     modeledSpend,
     earned,

@@ -12,6 +12,7 @@ import {
   pointValueInDollars,
   summarizeRewards,
 } from './rewards';
+import { sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
   it('scopes wallets to active-user ownership even when another user shares a credit card', () => {
@@ -44,9 +45,11 @@ describe('credit card rewards', () => {
       categoryName: () => 'Other',
       from: '2026-11-01',
       to: '2026-11-30',
+      includeTransactionRewards: true,
     });
     expect(result).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1, posted: 0, earned: 4 });
     expect(result.byCard.get('navy')).toMatchObject({ issuerCashCents: 253, issuerCashPurchases: 1 });
+    expect(result.byTransaction.get(purchase.id)).toMatchObject({ cashBack: 2.53, potentialRate: 2, verified: true });
   });
 
   it.each(['blueCash', 'discover'] as const)(
@@ -606,6 +609,87 @@ describe('credit card rewards', () => {
     const input = { card, category: 'dining' as const, amount: 2500, foreign: false, usage: new Map<string, number>() };
     expect(estimatePurchase({ ...input, date: '2025-04-13' })).toMatchObject({ units: 10000, key: undefined });
     expect(estimatePurchase({ ...input, date: '2025-04-14' })).toMatchObject({ units: 8500, bonusSpend: 2000 });
+  });
+
+  it('recalculates the wallet and individual rewards as new booked purchases cross the cap', () => {
+    const id = 'go';
+    const card = {
+      id,
+      product: cardProducts.altitudeGo,
+      pointValuation: {
+        accountId: id,
+        effectiveFrom: '2026-12-06',
+        beforeMethod: 'bank-deposit' as const,
+        afterMethod: 'statement-credit' as const,
+      },
+    };
+    const purchase = (day: number, amount: number, extra: Partial<TransactionModel> = {}) =>
+      ({
+        id: `tx-${day}` as RecordId,
+        accountId: id,
+        currencyCode: 'USD',
+        refAmount: amount,
+        amount,
+        time: new Date(2026, 11, day, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        note: 'MATCHED RESTAURANT',
+        ...extra,
+      }) as TransactionModel;
+    const first = purchase(4, 1980);
+    const crosses = purchase(5, 40, { issuerActivityPoints: 40 });
+    const after = purchase(6, 100);
+    const summarize = (transactions: TransactionModel[]) =>
+      summarizeRewards({
+        transactions,
+        cards: [{ ...card, rewardMerchants: new Map([['matched restaurant', 'dining']]) }],
+        categoryName: () => undefined,
+        from: '2026-12-01',
+        to: '2026-12-06',
+        includeTransactionRewards: true,
+      });
+
+    expect(summarize([first, { ...crosses, isPending: true }]).earned).toBe(79.2);
+    const refreshed = summarize([after, crosses, first]);
+    expect(refreshed.earned).toBeCloseTo(80.95);
+    expect(refreshed.byTransaction.get(first.id)).toMatchObject({
+      cashBack: 79.2,
+      rate: 4,
+      potentialRate: 4,
+      overCapSpend: 0,
+    });
+    expect(refreshed.byTransaction.get(crosses.id)).toMatchObject({
+      cashBack: 1,
+      rate: 2.5,
+      potentialRate: 4,
+      overCapSpend: 20,
+      verified: false,
+      issuerActivityPoints: 40,
+    });
+    expect(refreshed.byTransaction.get(after.id)).toMatchObject({
+      cashBack: 0.75,
+      rate: 0.75,
+      potentialRate: 3,
+      overCapSpend: 100,
+    });
+    const sortableRows = [after, crosses, first, { ...first, id: 'non-purchase' as RecordId }];
+    expect(sortRewardTransactions({ rows: sortableRows, rewards: refreshed.byTransaction, sort: 'cashBack' })).toEqual([
+      first,
+      crosses,
+      after,
+    ]);
+    expect(
+      sortRewardTransactions({ rows: sortableRows, rewards: refreshed.byTransaction, sort: 'rateAscending' }),
+    ).toEqual([after, crosses, first]);
+    expect(
+      getRewardCapProgress({
+        card,
+        rule: cardProducts.altitudeGo.rules[0]!,
+        from: new Date(2026, 11, 1),
+        to: new Date(2026, 11, 6),
+        usage: refreshed.usage,
+        capSpending: refreshed.capSpending,
+      })[0],
+    ).toMatchObject({ overCap: 120, overCapTransactionIds: new Set([crosses.id, after.id]) });
   });
 
   it('uses earlier spend for caps and excludes pending rows, fees and refunds from visible spend', () => {

@@ -89,7 +89,7 @@ export const useFiltersFromQuery = () => {
 
     if (typeof query.rewardPurchases === 'string' && query.rewardPurchases) {
       filters.rewardPurchaseLabel = query.rewardPurchases;
-      filters.calendarIds = Array.isArray(rewardTransactionIds)
+      filters.calendarIds ??= Array.isArray(rewardTransactionIds)
         ? [...new Set(rewardTransactionIds.filter((id): id is string => typeof id === 'string' && Boolean(id)))]
         : [];
     }
