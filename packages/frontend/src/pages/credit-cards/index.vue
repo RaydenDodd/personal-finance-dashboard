@@ -15,7 +15,6 @@ import {
   ArrowUpRightIcon,
   BadgeCheckIcon,
   BarChart3Icon,
-  CalculatorIcon,
   ChevronRightIcon,
   CreditCardIcon,
   ExternalLinkIcon,
@@ -944,7 +943,6 @@ function viewRewardPurchases({
                               class="size-3 shrink-0"
                               aria-hidden="true"
                             />
-                            <CalculatorIcon v-else class="text-muted-foreground size-3 shrink-0" aria-hidden="true" />
                             <span>{{ formatBaseCurrency(row.earned) }}</span>
                             <span class="sr-only">{{ $t(`creditCardSpending.${rewardEvidence(row)}`) }}</span>
                           </span>
