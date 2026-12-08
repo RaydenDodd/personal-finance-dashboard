@@ -16,6 +16,57 @@ import { describe, expect, it } from 'vitest';
 import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
+  it('uses merchant evidence for rewards independently of the household spending category', () => {
+    const purchase = (id: string, accountId: string, merchantName: string, extra: Partial<TransactionModel> = {}) =>
+      ({
+        id,
+        accountId,
+        merchantName,
+        categoryId: 'Restaurant, fast-food',
+        amount: 25.15,
+        refAmount: 25.15,
+        currencyCode: 'USD',
+        time: new Date(2026, 7, 26, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        ...extra,
+      }) as TransactionModel;
+    const gas = purchase('gas', 'discover', 'ExxonMobil');
+    const streaming = purchase('streaming', 'go', 'Spotify');
+    const transit = purchase('transit', 'attune', 'Uber Trip');
+    const fromCode = purchase('code', 'discover', 'ExxonMobil', { mcc: '5814' });
+    const fromSource = purchase('source', 'discover', 'ExxonMobil', { issuerReportedDiscoverCategory: 'dining' });
+    const verified = purchase('verified', 'amex', 'ExxonMobil', { issuerReportedCashReward: 0.25 });
+    const issuerGas = purchase('issuer', 'go', 'Local station', {
+      mcc: '5999',
+      issuerReportedCashRewardCategory: 'gas',
+    });
+    const unrelated = purchase('unrelated', 'discover', 'Shell Restaurant');
+    const toll = purchase('toll', 'discover', 'EZPASSVA AUTO REPLENISH', { categoryId: 'Fuel' as RecordId });
+    const report = summarizeRewards({
+      cards: [
+        { id: 'discover', product: cardProducts.discover },
+        { id: 'go', product: cardProducts.altitudeGo, pointRedemptionId: 'bank-deposit' },
+        { id: 'attune', product: cardProducts.attune },
+        { id: 'amex', product: cardProducts.blueCash },
+      ],
+      transactions: [gas, streaming, transit, fromCode, fromSource, verified, issuerGas, unrelated, toll],
+      categoryName: (name) => name,
+      from: '2026-08-01',
+      to: '2026-08-31',
+      includeTransactionRewards: true,
+      includeSpendBreakdown: true,
+    });
+    expect(report.byTransaction.get(gas.id)?.cashBack).toBeCloseTo(1.2575);
+    expect(report.byCard.get('go')?.categories.get('streaming')?.transactionIds.has(streaming.id)).toBe(true);
+    expect(report.byCard.get('attune')?.categories.get('rideshare')?.transactionIds.has(transit.id)).toBe(true);
+    expect(report.byTransaction.get(issuerGas.id)?.rate).toBeCloseTo(2);
+    for (const row of [fromCode, fromSource, unrelated, toll])
+      expect(report.byTransaction.get(row.id)?.rate).toBeCloseTo(1);
+    expect(report.byTransaction.get(verified.id)).toMatchObject({ cashBack: 0.25, verified: true });
+    expect(report.spendingCategories.get('Dining')?.transactionIds.size).toBe(8);
+    expect(classifyPurchase({ name: 'Fuel', mcc: '5921' })).toBe('other');
+  });
+
   it('requires corroboration for an Amex groceries label on a dining or bar purchase', () => {
     const purchase = (id: string, merchantName: string, categoryId: string, extra: Partial<TransactionModel> = {}) =>
       ({

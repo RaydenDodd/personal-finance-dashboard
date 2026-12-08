@@ -1,3 +1,4 @@
+import type { BonusCategory } from '../../credit-cards/card-catalog';
 import type { ACCOUNT_TYPES } from '../accounts';
 import type { EmbeddedCategoryModel } from '../categories';
 import type { CategorizationMeta } from '../categorization';
@@ -95,7 +96,8 @@ export interface TransactionModel {
   issuerReportedCashReward?: number;
   issuerReportedCashRewardRateBps?: number;
   issuerActivityPoints?: number;
-  issuerReportedCashRewardCategory?: 'gas' | 'groceries';
+  /** A specific merchant category from the issuer's source data. Independent of budget category and cash paid. */
+  issuerReportedCashRewardCategory?: BonusCategory;
   issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;

@@ -83,8 +83,43 @@ describe('transaction issuer category evidence', () => {
     ['Dining', 'dining'],
     ['Entertainment', 'entertainment'],
     ['Utilities', 'utilities'],
+    ['Grocery', 'groceries'],
   ])('recognizes Discover export category %s', (category, expected) => {
     expect(serializeSources([{ institution: 'Discover', category }]).issuerReportedDiscoverCategory).toBe(expected);
+  });
+
+  it.each([
+    ['American Express', 'Restaurant-Bar & Café', 'dining'],
+    ['American Express', 'Transportation-Rail Services', 'transit'],
+    ['American Express', 'Travel-Airline', 'airlines'],
+    ['Navy Federal Credit Union', 'Gasoline/Fuel', 'gas'],
+    ['Navy Federal Credit Union', 'Restaurants/Dining', 'dining'],
+    ['Discover', 'Supermarkets', 'groceries'],
+  ])('exposes %s merchant category %s independently of cash paid', (institution, category, expected) => {
+    const row = serializeSources([{ institution, category }]);
+    expect(row.issuerReportedCashRewardCategory).toBe(expected);
+    expect(row.issuerReportedCashReward).toBeUndefined();
+  });
+
+  it('does not infer a bonus from broad labels or contradictory issuer classifications', () => {
+    const overlapping = serializeSources([
+      { institution: 'Discover', category: 'Dining' },
+      { institution: 'Navy Federal Credit Union', category: 'Gasoline/Fuel' },
+    ]);
+    expect(overlapping.issuerReportedCashRewardCategory).toBeUndefined();
+    expect(overlapping.issuerReportedDiscoverCategory).toBeUndefined();
+    expect(
+      serializeSources([{ institution: 'Discover', category: 'Gas/Automotive' }]).issuerReportedCashRewardCategory,
+    ).toBeUndefined();
+    expect(
+      serializeSources([{ institution: 'Discover', category: 'Other Travel' }]).issuerReportedCashRewardCategory,
+    ).toBeUndefined();
+    expect(
+      serializeSources([
+        { institution: 'Navy Federal Credit Union', category: 'Gasoline/Fuel' },
+        { institution: 'Navy Federal Credit Union', category: 'Groceries' },
+      ]).issuerReportedCashRewardCategory,
+    ).toBeUndefined();
   });
 
   it('uses exact Discover labels and keeps mixed issuer categories unclassified', () => {

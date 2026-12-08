@@ -117,12 +117,17 @@ const GYM_MERCHANT =
   /^(?:pure\s*gym|planet fitness|anytime fitness|crunch fitness|la fitness|gold['’]s gym)(?:[\s.*#-]|$)/i;
 const ENTERTAINMENT_MERCHANT =
   /^(?:(?:seatgeek tickets|look cinemas|ticketmaster|vivid seats)(?:[\s.*#-]|$)|(?:tm\s*\*|pp\*vivid seats\b|paypal\s*\*frontgatetx\b))/i;
+const FUEL_MERCHANT =
+  /^(?:exxon(?:\s*mobil)?|mobil|shell(?:\s+oil)?|chevron|sunoco|texaco|bp)(?:[\s#*-]+(?:\d.*|(?:gas|fuel|station)\b.*))?$/i;
+const TOLL_MERCHANT = /^e[- ]?zpass(?:va)?(?:[\s#*-]|$)/i;
 
 function historicalRewardMerchant({
   merchantName,
   note,
 }: Pick<RewardTransaction, 'merchantName' | 'note'>): PurchaseCategory | undefined {
   const names = [merchantName?.trim() ?? '', note?.trim() ?? ''];
+  if (names.some((name) => FUEL_MERCHANT.test(name))) return 'gas';
+  if (names.some((name) => TOLL_MERCHANT.test(name))) return 'other';
   if (names.some((name) => AMTRAK_CONCESSION.test(name))) return 'dining';
   if (names.some((name) => TRANSIT_MERCHANT.test(name))) return 'transit';
   if (names.some((name) => GYM_MERCHANT.test(name))) return 'fitness';
@@ -135,12 +140,14 @@ export function classifyPurchase({
   name,
   issuerReportedOnlineRetail,
   issuerReportedDiscoverCategory,
+  issuerReportedCashRewardCategory,
   historicalMerchantCategory,
 }: {
   mcc?: string | null;
   name?: string;
   issuerReportedOnlineRetail?: boolean;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
+  issuerReportedCashRewardCategory?: BonusCategory;
   historicalMerchantCategory?: PurchaseCategory;
 }): PurchaseCategory {
   const categories = Object.entries(purchaseCategories) as [
@@ -153,7 +160,8 @@ export function classifyPurchase({
   const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
   if ((issuerReportedOnlineRetail || namedOnlineRetail) && match?.[0] === 'departmentStores') return 'onlineRetail';
   if (match) return match[0];
-  if (!mcc && issuerReportedDiscoverCategory) return issuerReportedDiscoverCategory;
+  const issuerCategory = issuerReportedDiscoverCategory ?? issuerReportedCashRewardCategory;
+  if (issuerCategory) return issuerCategory;
   if (!mcc && historicalMerchantCategory) return historicalMerchantCategory;
   const namedCategory = categories.find(([, item]) => item.names.test(categoryName))?.[0];
   // Amex's internet purchase label can include digital purchases and services.
@@ -163,8 +171,8 @@ export function classifyPurchase({
     !/^(software, apps, games|communication, pc)$/i.test(categoryName)
   )
     return 'onlineRetail';
-  // A supplied non-dining code can describe a retailer or venue whose app category is Dining.
-  return mcc && namedCategory === 'dining' ? 'other' : (namedCategory ?? 'other');
+  // A known code outside the bonus catalog cannot qualify from a household category alone.
+  return mcc ? 'other' : (namedCategory ?? 'other');
 }
 
 function capKey({ cardId, rule, date }: { cardId: string; rule: RewardRule; date: string }) {
@@ -628,8 +636,22 @@ export function summarizeRewards({
       learnedCategory === 'onlineRetail' ||
       (/^\s*(?:wal[ -]?mart|wm|target)\.com\b/i.test(note) && !/\bpaypal\b/i.test(note));
     const merchantCategory = retailerFuel ? undefined : merchantMatch;
-    const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
-    const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
+    const recognizedMerchant = historicalMerchantCategory ?? merchantCategory;
+    const merchantEvidence = learnedCategory ?? recognizedMerchant;
+    // Amex's broad groceries activity label also covers specialty shops and bars.
+    const broadAmexGroceries =
+      reportedAmexCategory === 'groceries' &&
+      !transaction.mcc &&
+      !(groceryMerchantKey && verifiedAmexGroceryMerchants.has(groceryMerchantKey));
+    const specificMerchant = learnedCategory === 'groceries' ? recognizedMerchant : merchantEvidence;
+    // Merchant-specific quarters (e.g. Amazon) can apply alongside an industry's MCC.
+    const quarterMerchant =
+      merchantCategory === 'amazon' ||
+      merchantCategory === 'walmart' ||
+      merchantCategory === 'target' ||
+      merchantCategory === 'wholesale'
+        ? merchantCategory
+        : undefined;
     const trackReward = includeTransactionRewards && visible && isUsd && Boolean(card.product);
     let purchaseSpend = 0;
     let purchaseCashBack = 0;
@@ -645,12 +667,11 @@ export function summarizeRewards({
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!gross || (!amount && exactCash === undefined)) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
-      // Amex's broad groceries activity label also covers specialty shops and bars.
-      const conflictingDiningLabel =
-        reportedAmexCategory === 'groceries' &&
-        !transaction.mcc &&
-        (purchaseCategories.dining.names.test(name) || /^bars?,\s*alcohol$/i.test(name)) &&
-        !(groceryMerchantKey && verifiedAmexGroceryMerchants.has(groceryMerchantKey));
+      const amexGroceryOverride = broadAmexGroceries
+        ? (specificMerchant ??
+          (purchaseCategories.dining.names.test(name) || /^bars?,\s*alcohol$/i.test(name) ? 'dining' : undefined))
+        : undefined;
+      const issuerCategory = amexGroceryOverride ? undefined : transaction.issuerReportedCashRewardCategory;
       const classified =
         confirmedOnlineRetail || (isBlueCash && retailer && !retailerFuel && retailerOnline)
           ? 'onlineRetail'
@@ -664,25 +685,23 @@ export function summarizeRewards({
                   issuerReportedOnlineRetail:
                     transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
                   issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
-                  historicalMerchantCategory: conflictingDiningLabel
-                    ? 'dining'
-                    : (reportedAmexCategory ?? learnedCategory ?? historicalMerchantCategory),
+                  issuerReportedCashRewardCategory: issuerCategory,
+                  historicalMerchantCategory: amexGroceryOverride ?? merchantEvidence,
                 });
       const broadDining = BROAD_DINING_LABEL.test(name);
       const eligibleDiningFallback =
-        card.product === cardProducts.altitudeGo && !transaction.mcc && classified === 'other' && broadDining;
-      const bucket = eligibleDiningFallback
-        ? 'dining'
-        : isDiscover &&
-            merchantCategory &&
-            (classified === 'other' ||
-              (identifiedTransport && !transaction.mcc && !transaction.issuerReportedDiscoverCategory))
-          ? merchantCategory
-          : classified;
+        card.product === cardProducts.altitudeGo &&
+        !transaction.mcc &&
+        !merchantEvidence &&
+        classified === 'other' &&
+        broadDining;
+      const bucket = eligibleDiningFallback ? 'dining' : classified;
       const standaloneBar =
         transaction.mcc === '5813' ||
         (!transaction.mcc &&
           !transaction.issuerReportedDiscoverCategory &&
+          !issuerCategory &&
+          !merchantEvidence &&
           /^(bars?|pubs?)$/i.test(name?.trim() ?? ''));
       const foreign = Boolean(transaction.originalCurrencyCode && transaction.originalCurrencyCode !== 'USD');
       const estimated = estimatePurchase({
@@ -693,7 +712,7 @@ export function summarizeRewards({
         time: new Date(transaction.time),
         foreign,
         usage,
-        merchantCategory,
+        merchantCategory: quarterMerchant,
         standaloneBar,
         localDate,
       });
@@ -800,7 +819,7 @@ export function summarizeRewards({
                 time: new Date(transaction.time),
                 foreign,
                 usage,
-                merchantCategory,
+                merchantCategory: quarterMerchant,
                 standaloneBar,
                 localDate,
               }).bonusSpend > 0,

@@ -5,6 +5,7 @@
  * Money fields auto-convert via .toNumber().
  * Deserializers convert API decimal inputs to Money.
  */
+import type { BonusCategory } from '@bt/shared/credit-cards/card-catalog';
 import { CASH_REWARD_ISSUERS, PAYMENT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
 import type {
   CategorizationMeta,
@@ -55,7 +56,7 @@ export interface TransactionApiResponse {
   issuerReportedCashReward?: number;
   issuerReportedCashRewardRateBps?: number;
   issuerActivityPoints?: number;
-  issuerReportedCashRewardCategory?: 'gas' | 'groceries';
+  issuerReportedCashRewardCategory?: BonusCategory;
   issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
   isBalanceAdjustment?: boolean;
@@ -259,7 +260,29 @@ const discoverCategoryLabels = new Map<string, DiscoverIssuerPurchaseCategory>([
   ['entertainment', 'entertainment'],
   ['utilities', 'utilities'],
   ['gasoline', 'gas'],
+  ['grocery', 'groceries'],
   ['supermarkets', 'groceries'],
+]);
+
+// These are merchant classifications in issuer exports. Broad labels such as
+// Discover's Gas/Automotive and Other Travel each include multiple merchant types.
+const amexCategoryLabels = new Map<string, BonusCategory>([
+  ['merchandise & supplies-groceries', 'groceries'],
+  ['transportation-fuel', 'gas'],
+  ['restaurant-restaurant', 'dining'],
+  ['restaurant-bar & café', 'dining'],
+  ['restaurant-bar & cafe', 'dining'],
+  ['transportation-rail services', 'transit'],
+  ['travel-airline', 'airlines'],
+  ['merchandise & supplies-sporting goods stores', 'recreation'],
+]);
+const navyFederalCategoryLabels = new Map<string, BonusCategory>([
+  ['restaurants/dining', 'dining'],
+  ['gasoline/fuel', 'gas'],
+  ['groceries', 'groceries'],
+  ['entertainment', 'entertainment'],
+  ['home improvement', 'homeImprovement'],
+  ['pets/pet care', 'pets'],
 ]);
 
 type HistoricalRewardEvidence = Pick<
@@ -281,7 +304,7 @@ function historicalRewardEvidence(sources: unknown): HistoricalRewardEvidence {
   const cashRewards = new Set<number>();
   const cashRewardRates = new Set<number>();
   const activityPoints = new Set<number>();
-  const amexCategories = new Set<'gas' | 'groceries'>();
+  const merchantCategories = new Set<BonusCategory>();
   for (const source of sources as Array<{
     institution?: unknown;
     category?: unknown;
@@ -315,22 +338,32 @@ function historicalRewardEvidence(sources: unknown): HistoricalRewardEvidence {
       if (source.isRewardRedemption === true) evidence.issuerReportedRewardRedemption = true;
     }
     if (typeof source.category !== 'string') continue;
-    const label = source.category.trim().toLowerCase();
+    const label = source.category
+      .trim()
+      .toLowerCase()
+      .replace(/\s*-\s*/g, '-');
     if (institution === 'american express') {
-      if (/^merchandise & supplies\s*-\s*internet purchase$/.test(label)) evidence.issuerReportedOnlineRetail = true;
-      if (/^merchandise & supplies\s*-\s*groceries$/.test(label)) amexCategories.add('groceries');
-      if (/^transportation\s*-\s*fuel$/.test(label)) amexCategories.add('gas');
+      if (label === 'merchandise & supplies-internet purchase') evidence.issuerReportedOnlineRetail = true;
+      const category = amexCategoryLabels.get(label);
+      if (category) merchantCategories.add(category);
+    }
+    if (institution === 'navy federal credit union') {
+      const category = navyFederalCategoryLabels.get(label);
+      if (category) merchantCategories.add(category);
     }
     if (institution === 'discover') {
       const category = discoverCategoryLabels.get(label);
-      if (category) discoverCategories.add(category);
+      if (category) {
+        discoverCategories.add(category);
+        merchantCategories.add(category);
+      }
     }
   }
-  if (discoverCategories.size === 1) {
+  if (discoverCategories.size === 1 && merchantCategories.size === 1) {
     evidence.issuerReportedDiscoverCategory = discoverCategories.values().next().value;
   }
-  if (amexCategories.size === 1 && !evidence.issuerReportedOnlineRetail) {
-    evidence.issuerReportedCashRewardCategory = amexCategories.values().next().value;
+  if (merchantCategories.size === 1 && !evidence.issuerReportedOnlineRetail) {
+    evidence.issuerReportedCashRewardCategory = merchantCategories.values().next().value;
   }
   if (cashRewards.size === 1) {
     evidence.issuerReportedCashReward = cashRewards.values().next().value! / 100;

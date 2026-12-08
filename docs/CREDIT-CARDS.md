@@ -6,6 +6,8 @@ Use the calendar and arrows beside the **Credit cards** heading to choose a peri
 
 The spending table defaults to **Category**, using the transaction's MoneyMatter category. Dining combines restaurants, cafés, bars and Food & Drinks. Groceries and the other transaction categories keep their own rows. **Rewards** groups the same purchases by the modeled card rewards category. **Rate** groups purchases by earn rate and shows the exact payouts in **Reward**. **Variable rates** contains blended or atypical payouts. A fully refunded purchase with recorded rewards appears in **Fully refunded** with zero net spend and its original reward. Changing the grouping leaves purchase spending and rewards totals consistent. Hover over a reward amount to see its source. Purchase totals exclude standalone rewards and adjustments shown in the wallet total.
 
+The budget category describes what you bought. The reward category describes how the card treats the merchant. For example, food bought at a gas station can appear under **Dining** in the Category view and **Gas stations** in the Rewards view. The estimate uses the card terms and cap for that purchase date. When merchant evidence is missing, the estimator can use the budget category as a fallback. An issuer-reported cash amount takes priority over the estimate.
+
 Select **Total rewards earned** for the wallet or an individual card to see how much each source contributes in USD.
 
 - **Issuer-reported cash back** includes recorded purchase rewards, reward reversals and issuer bonuses.
@@ -31,6 +33,8 @@ Discover calendar changes, card product assignments and point redemption selecti
 ## Credit cards in MCP
 
 `get_credit_card_rewards` is included in the core MoneyMatter tools with `finance:read`. It returns active cards you own, account-currency limits and available credit, issuer terms, cap progress, and USD rewards under the same rules as the wallet. Period totals distinguish issuer cash and purchase estimates, with spending grouped by budget category, rewards category, and rate. Ask for a page of purchases to see issuer cash, estimates, effective rates and cap splits. The latest saved credit score per source is available on request.
+
+Each purchase in the MCP response includes its saved `spendingCategory` and the `rewardCategories` used in the rewards breakdown. A split purchase can contribute to multiple reward categories.
 
 For a wallet gap, compare the report's spending with the best rate before caps and the best available rate today for a sample purchase. Use the issuer rewards categories for eligibility and the budget categories for spending habits. If the user pays by debit or cash, request the spending report for those accounts as well. Compare current issuer terms and fees against the wallet's rates before recommending a new card.
 

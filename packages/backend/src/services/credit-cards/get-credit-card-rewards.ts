@@ -430,6 +430,9 @@ export async function getCreditCardRewards({
                 amount,
                 currency: currencyCode,
                 spendingCategory: categoriesById.get(categoryId ?? '') ?? null,
+                rewardCategories: [...report.rows]
+                  .filter(([, bucket]) => bucket.transactionIds.has(id))
+                  .map(([category]) => category),
                 note,
                 ...reward,
                 displayedRate: 'potentialRate' in reward ? displayedRewardRate(reward) : reward.rate,

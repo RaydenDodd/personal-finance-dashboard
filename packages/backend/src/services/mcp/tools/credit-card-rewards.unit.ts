@@ -81,7 +81,8 @@ describe('get_credit_card_rewards', () => {
       purchase('used-cap', DISCOVER, '2026-05-31T16:00:00Z', 1495, 'food'),
       purchase('split-cap', DISCOVER, '2026-06-02T01:00:00Z', 10, 'food'),
       {
-        ...purchase('rounded', ATTUNE, '2026-06-02T15:00:00Z', 2.5, 'metro'),
+        ...purchase('rounded', ATTUNE, '2026-06-02T15:00:00Z', 2.5, 'food'),
+        mcc: '4112',
         issuerReportedCashReward: 0.11,
         issuerReportedCashRewardRateBps: 400,
       },
@@ -144,7 +145,14 @@ describe('get_credit_card_rewards', () => {
       transactionRewards: {
         total: 2,
         purchases: [
-          { transactionId: 'rounded', displayedRate: 4, cashBack: 0.11, verified: true },
+          {
+            transactionId: 'rounded',
+            spendingCategory: 'Restaurant, fast-food',
+            rewardCategories: ['transit'],
+            displayedRate: 4,
+            cashBack: 0.11,
+            verified: true,
+          },
           { transactionId: 'split-cap', date: '2026-06-01', displayedRate: 3, overCapSpend: 5, verified: false },
         ],
       },
