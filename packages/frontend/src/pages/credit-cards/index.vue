@@ -157,6 +157,14 @@ const knownLimitDebt = computed(() =>
 );
 const unknownLimits = computed(() => cards.value.filter(({ account }) => account.creditLimit <= 0).length);
 const dataReady = computed(() => !isPending.value && !isError.value && categoriesFetched.value);
+function hasRewardData(card: (typeof cards.value)[number]) {
+  const totals = summary.value.byCard.get(card.id);
+  return (
+    dataReady.value &&
+    (card.rewardsModeled ||
+      Boolean(totals?.issuerCashPurchases || totals?.issuerCashCents || totals?.posted || totals?.merchantOfferCredits))
+  );
+}
 const expandedRewards = computed(() => {
   const card = cards.value.find(({ id }) => id === expanded.value);
   if (!card?.product) return { rows: [], hasBonusRules: false };
@@ -218,16 +226,16 @@ const stats = computed(() => [
     tone: 'bg-primary/10 text-primary-text',
   },
   {
-    label: t('creditCardRewardTotals.estimated'),
+    label: t('creditCardRewardTotals.earned'),
     breakdown: true,
-    value: dataReady.value ? formatBaseCurrency(summary.value.earned) : '—',
+    value: dataReady.value ? formatAmountByCurrencyCode(summary.value.earned, 'USD') : '—',
     icon: SparklesIcon,
     tone: 'bg-warning/10 text-warning-text',
   },
   {
     label: 'Avg. reward rate',
     value: dataReady.value
-      ? percent(summary.value.earned - summary.value.issuerBonusCents / 100, summary.value.modeledSpend)
+      ? percent(summary.value.earned - summary.value.issuerBonusCents / 100, summary.value.rewardSpendUsd)
       : '—',
     icon: PercentIcon,
     tone: 'bg-success/10 text-success-text',
@@ -482,10 +490,10 @@ function viewRewardPurchases({
                       <dd class="font-medium">{{ card.product ? `${card.product.foreignFee}%` : 'Unknown' }}</dd>
                     </div>
                     <div>
-                      <dt class="sr-only">{{ $t('creditCardRewardTotals.estimated') }}</dt>
+                      <dt class="sr-only">{{ $t('creditCardRewardTotals.earned') }}</dt>
                       <dd>
                         <RewardTotalsDialog
-                          :ready="dataReady && card.rewardsModeled"
+                          :ready="hasRewardData(card)"
                           :report-range="reportRange"
                           :totals="summary.byCard.get(card.id)"
                         >
@@ -496,11 +504,11 @@ function viewRewardPurchases({
                             >
                               <span class="min-w-0 flex-1">
                                 <span class="text-muted-foreground block">{{
-                                  $t('creditCardRewardTotals.estimated')
+                                  $t('creditCardRewardTotals.earned')
                                 }}</span>
                                 <span class="font-medium tabular-nums">{{
-                                  dataReady && card.rewardsModeled
-                                    ? formatBaseCurrency(summary.byCard.get(card.id)?.earned ?? 0)
+                                  hasRewardData(card)
+                                    ? formatAmountByCurrencyCode(summary.byCard.get(card.id)?.earned ?? 0, 'USD')
                                     : '—'
                                 }}</span>
                               </span>
@@ -531,7 +539,11 @@ function viewRewardPurchases({
                             maximumFractionDigits: 2,
                           })
                         }}
-                        <span class="text-muted-foreground text-sm font-normal">estimated points</span>
+                        <span class="text-muted-foreground text-sm font-normal">{{
+                          summary.byCard.get(card.id)?.issuerStatementPointsValue
+                            ? $t('creditCardRewardTotals.points')
+                            : $t('creditCardRewardTotals.estimatedPoints')
+                        }}</span>
                       </p>
                     </div>
                     <dl class="grid grid-cols-2 gap-2 text-xs">
@@ -575,7 +587,9 @@ function viewRewardPurchases({
                       v-if="card.rewardsModeled && summary.byCard.get(card.id)?.categories.size"
                       class="text-muted-foreground text-sm"
                     >
-                      <summary class="w-fit cursor-pointer">Points by category</summary>
+                      <summary class="w-fit cursor-pointer">
+                        {{ $t('creditCardRewardTotals.pointsByCategory') }}
+                      </summary>
                       <table
                         v-if="card.rewardsModeled && summary.byCard.get(card.id)?.categories.size"
                         class="divide-border w-full divide-y text-xs"
@@ -911,13 +925,13 @@ function viewRewardPurchases({
                             v-if="row.modeledSpend || row.earned"
                             :title="$t(`creditCardSpending.${rewardEvidence(row)}`)"
                           >
-                            <span>{{ formatBaseCurrency(row.earned) }}</span>
+                            <span>{{ formatAmountByCurrencyCode(row.earned, 'USD') }}</span>
                             <span class="sr-only">{{ $t(`creditCardSpending.${rewardEvidence(row)}`) }}</span>
                           </span>
                           <span v-else>—</span>
                         </td>
                         <td class="text-muted-foreground pl-2 text-right text-xs tabular-nums">
-                          {{ percent(row.earned, row.modeledSpend) }}
+                          {{ percent(row.earned, row.rewardSpendUsd) }}
                         </td>
                       </tr>
                     </tbody>
@@ -925,11 +939,14 @@ function viewRewardPurchases({
                       <tr>
                         <th scope="row" class="py-2 text-left">{{ $t('creditCardSpending.purchaseTotal') }}</th>
                         <td class="text-right">{{ formatBaseCurrency(summary.spend) }}</td>
-                        <td class="text-right">{{ formatBaseCurrency(purchaseRewards) }}</td>
-                        <td class="text-right">{{ percent(purchaseRewards, summary.modeledSpend) }}</td>
+                        <td class="text-right">{{ formatAmountByCurrencyCode(purchaseRewards, 'USD') }}</td>
+                        <td class="text-right">{{ percent(purchaseRewards, summary.rewardSpendUsd) }}</td>
                       </tr>
                     </tfoot>
                   </table>
+                  <p v-if="summary.issuerStatementPointsValue" class="text-muted-foreground mt-2 text-xs">
+                    {{ $t('creditCardRewardTotals.statementComparison') }}
+                  </p>
                 </div>
               </CardContent>
             </Card>

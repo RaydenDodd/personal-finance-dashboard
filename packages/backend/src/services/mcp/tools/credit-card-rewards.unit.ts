@@ -118,7 +118,11 @@ describe('get_credit_card_rewards', () => {
           creditUsed: 125,
           product: { name: 'Discover it Cash Back' },
         },
-        { accountId: ATTUNE, creditLimit: 1000 },
+        {
+          accountId: ATTUNE,
+          creditLimit: 1000,
+          period: { estimatedPurchaseCashBack: 0, issuerReportedCashRewards: 0.11, merchantOfferCredits: 0 },
+        },
       ],
       coverage: expect.arrayContaining([
         expect.objectContaining({
@@ -128,7 +132,14 @@ describe('get_credit_card_rewards', () => {
           bestToday: expect.objectContaining({ rateToday: 1 }),
         }),
       ]),
-      totals: { netSpend: 12.5, estimatedPurchaseCashBack: 0.3, issuerReportedCashRewards: 0.11, totalRewards: 0.41 },
+      totals: {
+        netSpend: 12.5,
+        estimatedPurchaseCashBack: 0.3,
+        issuerReportedCashRewards: 0.11,
+        issuerStatementPointsValue: 0,
+        merchantOfferCredits: 0,
+        totalRewards: 0.41,
+      },
       latestScores: [{ source: 'amex', score: 750, date: '2026-05-01' }],
       transactionRewards: {
         total: 2,

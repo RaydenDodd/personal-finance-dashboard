@@ -16,6 +16,48 @@ import { describe, expect, it } from 'vitest';
 import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
+  it('requires corroboration for an Amex groceries label on a dining or bar purchase', () => {
+    const purchase = (id: string, merchantName: string, categoryId: string, extra: Partial<TransactionModel> = {}) =>
+      ({
+        id,
+        accountId: 'amex',
+        merchantName,
+        categoryId,
+        amount: 100,
+        refAmount: 100,
+        currencyCode: 'USD',
+        transactionType: TRANSACTION_TYPES.expense,
+        time: new Date(2026, 9, 2),
+        issuerReportedCashRewardCategory: 'groceries',
+        ...extra,
+      }) as TransactionModel;
+    const cafe = purchase('cafe', 'Spice Cafe', 'Restaurant, fast-food');
+    const pub = purchase('pub', 'Corner Pub', 'Bars, alcohol');
+    const market = purchase('market', 'Supermarket', 'Dining', { mcc: '5411' });
+    const foodAtStation = purchase('snack', 'Corner Station', 'Restaurant, fast-food');
+    const knownBonus = purchase('past', 'Corner Station', 'Groceries', {
+      time: new Date(2026, 8, 1),
+      issuerReportedCashReward: 3,
+      issuerReportedCashRewardRateBps: 300,
+    });
+    const verified = purchase('verified', 'Corner Pub', 'Bars, alcohol', {
+      time: new Date(2026, 9, 3),
+      issuerReportedCashReward: 3,
+      issuerReportedCashRewardRateBps: 300,
+    });
+    const report = summarizeRewards({
+      cards: [{ id: 'amex', product: cardProducts.blueCash, rewardMerchants: new Map([['corner pub', 'groceries']]) }],
+      transactions: [verified, foodAtStation, cafe, pub, market, knownBonus],
+      categoryName: (name) => name,
+      from: '2026-10-01',
+      to: '2026-10-04',
+      includeTransactionRewards: true,
+    });
+    for (const row of [cafe, pub]) expect(report.byTransaction.get(row.id)?.cashBack).toBe(1);
+    for (const row of [market, foodAtStation]) expect(report.byTransaction.get(row.id)?.cashBack).toBe(3);
+    expect(report.byTransaction.get(verified.id)).toMatchObject({ cashBack: 3, verified: true });
+  });
+
   it('rounds calculated display rates consistently and retains fractional card rates', () => {
     expect(displayedRewardRate({ rate: 2.666666, potentialRate: 4 })).toBe(2.7);
     expect(displayedRewardRate({ rate: 1.025, potentialRate: 1 })).toBe(1);
@@ -214,6 +256,137 @@ describe('credit card rewards', () => {
     expect(isOwnedCreditCard({ account, userId: 1 })).toBe(false);
     expect(isOwnedCreditCard({ account, userId: 2 })).toBe(true);
     expect(isOwnedCreditCard({ account })).toBe(false);
+  });
+
+  it('uses complete issuer points cycles once, retaining purchase estimates for partial and open cycles', () => {
+    const stmt = (from: string, through: string, earnedPoints: number) => ({
+      from,
+      through,
+      earnedPoints,
+      earnedYearToDate: earnedPoints,
+      rewardsBalance: 0,
+      rewardsBalanceAsOf: through,
+      breakdown: [],
+    });
+    const card = {
+      id: 'go',
+      product: cardProducts.altitudeGo,
+      pointRedemptionId: 'bank-deposit',
+      pointReport: {
+        accountId: 'go',
+        statements: [stmt('2025-12-17', '2026-01-16', 750), stmt('2026-01-17', '2026-02-16', 80)],
+      },
+    };
+    const purchase = (id: string, day: string) =>
+      ({
+        id,
+        accountId: 'go',
+        time: new Date(day + 'T12:00:00'),
+        currencyCode: 'USD',
+        categoryId: 'other',
+        amount: 50,
+        refAmount: 50,
+        transactionType: TRANSACTION_TYPES.expense,
+      }) as TransactionModel;
+    const input = {
+      cards: [card],
+      transactions: [
+        purchase('first', '2026-01-10'),
+        purchase('covered', '2026-02-10'),
+        purchase('open', '2026-02-17'),
+      ],
+      categoryName: () => 'Other',
+      from: '2026-01-01',
+      to: '2026-02-28',
+      includeTransactionRewards: true,
+    };
+    const result = summarizeRewards(input);
+    expect(result).toMatchObject({
+      earned: 1.8,
+      issuerCashCents: 0,
+      issuerStatementPointsValue: 0.8,
+      estimatedPurchaseCashBack: 1,
+    });
+    expect(result.byCard.get('go')).toMatchObject({ units: 180, issuerStatementPoints: 80, earned: 1.8 });
+    expect(result.byTransaction.get('covered' as RecordId)).toMatchObject({ cashBack: 0.5, verified: false });
+    const ambiguous = summarizeRewards({
+      ...input,
+      cards: [
+        {
+          ...card,
+          pointReport: {
+            ...card.pointReport,
+            statements: [...card.pointReport.statements, stmt('2026-01-28', '2026-02-17', 70)],
+          },
+        },
+      ],
+    });
+    expect(ambiguous).toMatchObject({ earned: 1.5, issuerStatementPointsValue: 0, estimatedPurchaseCashBack: 1.5 });
+    const mixedValuation = summarizeRewards({
+      ...input,
+      cards: [
+        {
+          ...card,
+          pointValuation: {
+            accountId: 'go',
+            effectiveFrom: '2026-02-11',
+            beforeMethod: 'bank-deposit',
+            afterMethod: 'statement-credit',
+          },
+        },
+      ],
+    });
+    expect(mixedValuation).toMatchObject({ earned: 1.375, issuerStatementPointsValue: 0 });
+    const mixedEvidence = summarizeRewards({
+      ...input,
+      transactions: [...input.transactions, { ...purchase('issuer', '2026-02-01'), issuerReportedCashReward: 1 }],
+    });
+    expect(mixedEvidence).toMatchObject({ earned: 2.5, issuerStatementPointsValue: 0, issuerCashCents: 100 });
+    const empty = summarizeRewards({ ...input, transactions: [] });
+    expect(empty.byCard.get('go')).toMatchObject({ units: 80, issuerStatementPoints: 80 });
+  });
+
+  it('reconciles USD rewards separately from redemptions, merchant offers and reporting currency', () => {
+    const transaction = (id: string, fields: Partial<TransactionModel>) =>
+      ({
+        id,
+        accountId: 'unknown',
+        categoryId: 'other',
+        currencyCode: 'USD',
+        amount: 10,
+        refAmount: 8,
+        time: new Date(2026, 5, 15, 12),
+        transactionType: TRANSACTION_TYPES.expense,
+        ...fields,
+      }) as TransactionModel;
+    const income = { transactionType: TRANSACTION_TYPES.income };
+    const result = summarizeRewards({
+      cards: [{ id: 'unknown' }, { id: 'navy', product: cardProducts.navyCash }],
+      transactions: [
+        transaction('exact', { issuerReportedCashReward: 1 }),
+        transaction('refund', { ...income, issuerReportedCashReward: -0.2 }),
+        transaction('estimate', { accountId: 'navy' as RecordId }),
+        transaction('redeemed', { ...income, issuerReportedRewardRedemption: true }),
+        transaction('merchant', { ...income, note: "Cash-back deal 'Example'" }),
+        transaction('promotion', { ...income, note: 'MASTERCARDTRANSITOFFER CREDIT NY' }),
+        transaction('unknown', {}),
+      ],
+      categoryName: () => 'Other',
+      from: '2026-06-01',
+      to: '2026-06-30',
+      includeSpendBreakdown: true,
+    });
+    expect(result).toMatchObject({
+      earned: 1,
+      estimatedPurchaseCashBack: 0.2,
+      issuerCashCents: 80,
+      posted: 10,
+      merchantOfferCredits: 20,
+      rewardSpendUsd: 20,
+      spend: 24,
+    });
+    expect(result.byCard.get('unknown')).toMatchObject({ earned: 0.8, estimatedPurchaseCashBack: 0 });
+    expect(result.rows.get('other')).toMatchObject({ spend: 24, rewardSpendUsd: 20, verifiedEarned: 1 });
   });
 
   it('keeps issuer-reported Navy Federal cash rewards scoped to the card and period', () => {
@@ -1042,7 +1215,14 @@ describe('credit card rewards', () => {
       from: '2026-11-01',
       to: '2026-11-30',
     });
-    expect(result).toMatchObject({ spend: 75, earned: 1.75, posted: 16, purchases: 1, captured: 1 });
+    expect(result).toMatchObject({
+      spend: 75,
+      earned: 1.75,
+      posted: 14,
+      merchantOfferCredits: 2,
+      purchases: 1,
+      captured: 1,
+    });
     expect(
       getRewardCapProgress({
         card: { id: 'blue' },

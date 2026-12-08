@@ -14,6 +14,7 @@ import {
   TRANSACTION_TYPES,
   type AccountModel,
   type CreditCardPointValuation,
+  type CreditCardPointReport,
   type CreditCardIssuerBonus,
   normalizeRewardMerchant,
   type DiscoverIssuerPurchaseCategory,
@@ -41,10 +42,12 @@ export interface CardPreferences {
 }
 
 export interface RewardCard {
+  rewardsModeled?: boolean;
   id: string;
   product?: CardProduct;
   pointRedemptionId?: string;
   pointValuation?: CreditCardPointValuation;
+  pointReport?: CreditCardPointReport;
   rewardMerchants?: ReadonlyMap<string, BonusCategory>;
   issuerBonuses?: readonly CreditCardIssuerBonus[];
   onlineRetailCapConfirmedOn?: Record<string, string>;
@@ -319,8 +322,9 @@ export function estimatePurchase({
   };
 }
 
-const REWARDS_CREDIT =
-  /\b(?:cash\s?back(?: bonus)? (?:redemption|reward(?:s)? credit|statement credit)|rewards? (?:redemption|statement credit)|redeem(?:ed)? (?:cash|rewards?))\b|^your cash reward\/refund is\b|^my deals cash back for\b/i;
+const STATEMENT_REDEMPTION =
+  /\b(?:cash\s?back(?: bonus)? (?:redemption|reward(?:s)? credit|statement credit)|rewards? (?:redemption|statement credit)|redeem(?:ed)? (?:cash|rewards?))\b|^your cash reward\/refund is\b/i;
+const MERCHANT_OFFER_CREDIT = /^(?:my deals cash back for\b|cash-back deal\s+|mastercard\s*transit\s*offer credit\b)/i;
 const NON_PURCHASE =
   /^(?:interest(?: charge| charged)?|fees?|annual (?:membership )?fee|late (?:payment )?fee|balance transfer|cash advance|credit card (?:payment|interest|fees?))$/i;
 
@@ -331,6 +335,7 @@ interface CategorySpending {
 
 interface CategoryTotals extends CategorySpending {
   modeledSpend: number;
+  rewardSpendUsd: number;
   earned: number;
   verifiedSpend: number;
   verifiedEarned: number;
@@ -343,6 +348,7 @@ function addSpend<Key>({
   key,
   spend,
   reward,
+  rewardSpendUsd,
   modeled,
   verified,
   transactionId,
@@ -351,6 +357,7 @@ function addSpend<Key>({
   key: Key;
   spend: number;
   reward: number;
+  rewardSpendUsd: number;
   modeled: boolean;
   verified: boolean;
   transactionId: RecordId;
@@ -358,6 +365,7 @@ function addSpend<Key>({
   const row = rows.get(key) ?? {
     spend: 0,
     modeledSpend: 0,
+    rewardSpendUsd: 0,
     earned: 0,
     verifiedSpend: 0,
     verifiedEarned: 0,
@@ -365,6 +373,7 @@ function addSpend<Key>({
   };
   row.spend += spend;
   row.earned += reward;
+  row.rewardSpendUsd += rewardSpendUsd;
   if (modeled) row.modeledSpend += spend;
   if (verified) {
     row.verifiedSpend += spend;
@@ -375,6 +384,10 @@ function addSpend<Key>({
 }
 
 interface CardTotals {
+  issuerStatementPoints: number;
+  issuerStatementPointsValue: number;
+  estimatedPurchaseCashBack: number;
+  merchantOfferCredits: number;
   earned: number;
   units: number;
   posted: number;
@@ -384,6 +397,24 @@ interface CardTotals {
   categories: Map<PurchaseCategory, CategorySpending & { units: number; earned: number; verifiedEarned: number }>;
   ruleSpending: Map<RewardRule, CategorySpending>;
   baseSpending: CategorySpending;
+}
+
+function createCardTotals(bonusCents = 0): CardTotals {
+  return {
+    earned: bonusCents / 100,
+    units: bonusCents,
+    posted: 0,
+    estimatedPurchaseCashBack: 0,
+    merchantOfferCredits: 0,
+    issuerCashCents: bonusCents,
+    issuerCashPurchases: 0,
+    issuerBonusCents: bonusCents,
+    issuerStatementPoints: 0,
+    issuerStatementPointsValue: 0,
+    categories: new Map(),
+    ruleSpending: new Map(),
+    baseSpending: { spend: 0, transactionIds: new Set() },
+  };
 }
 
 export interface TransactionReward {
@@ -423,6 +454,33 @@ export function getRewardCategorySpending({
   return spending;
 }
 
+// A statement confirms a cycle-wide award. Partial cycles and mixed point valuations
+// cannot be allocated reliably to individual purchases.
+function coveredPointStatements(card: RewardCard, from: string, to: string) {
+  if (card.rewardsModeled === false || card.pointReport?.accountId !== card.id) return [];
+  const statements = card.pointReport.statements;
+  return statements.flatMap((statement, index) => {
+    if (statement.from < from || statement.through > to || statement.from > statement.through) return [];
+    const startsAt = getPointRedemption({ card, date: statement.from });
+    const endsAt = getPointRedemption({ card, date: statement.through });
+    if (!startsAt || startsAt.centsPerPoint !== endsAt?.centsPerPoint) return [];
+    const overlaps = statements.some(
+      (other, i) => i !== index && other.from <= statement.through && other.through >= statement.from,
+    );
+    const hasCashBonus = card.issuerBonuses?.some(({ date }) => date >= statement.from && date <= statement.through);
+    if (overlaps || hasCashBonus) return [];
+    return [
+      {
+        statement,
+        value: pointValueInDollars({ points: statement.earnedPoints, centsPerPoint: startsAt.centsPerPoint }),
+        estimatedCash: 0,
+        estimatedUnits: 0,
+        hasIssuerCash: false,
+      },
+    ];
+  });
+}
+
 export function summarizeRewards({
   transactions,
   cards,
@@ -450,38 +508,22 @@ export function summarizeRewards({
   const rewardRates = new Map<RewardRateGroup, CategoryTotals>();
   const byCard = new Map<string, CardTotals>();
   const byTransaction = new Map<RecordId, TransactionReward>();
+  const verifiedAmexGroceryMerchants = new Set<string>();
   let spend = 0;
   let modeledSpend = 0;
-  let earned = 0;
-  let posted = 0;
-  let issuerCashCents = 0;
-  let issuerCashPurchases = 0;
-  let issuerBonusCents = 0;
+  let rewardSpendUsd = 0;
   let matched = 0;
   let purchases = 0;
   let opportunities = 0;
   let captured = 0;
 
+  const statementCycles = new Map(cards.map((card) => [card.id, coveredPointStatements(card, from, to)]));
   for (const card of cards) {
     const bonusCents =
       card.issuerBonuses
         ?.filter(({ date }) => date >= from && date <= to)
         .reduce((sum, bonus) => sum + bonus.rewardCents, 0) ?? 0;
-    if (!bonusCents || !card.product) continue;
-    earned += bonusCents / 100;
-    issuerCashCents += bonusCents;
-    issuerBonusCents += bonusCents;
-    byCard.set(card.id, {
-      earned: bonusCents / 100,
-      units: bonusCents,
-      posted: 0,
-      issuerCashCents: bonusCents,
-      issuerCashPurchases: 0,
-      issuerBonusCents: bonusCents,
-      categories: new Map(),
-      ruleSpending: new Map(),
-      baseSpending: { spend: 0, transactionIds: new Set() },
-    });
+    if (bonusCents || statementCycles.get(card.id)?.length) byCard.set(card.id, createCardTotals(bonusCents));
   }
 
   const ordered = [...transactions].sort((a, b) => +new Date(a.time) - +new Date(b.time));
@@ -491,55 +533,44 @@ export function summarizeRewards({
     const date = localDate(new Date(transaction.time));
     if (date > to) continue;
     const visible = date >= from;
-    const totals: CardTotals = byCard.get(card.id) ?? {
-      earned: 0,
-      units: 0,
-      posted: 0,
-      issuerCashCents: 0,
-      issuerCashPurchases: 0,
-      issuerBonusCents: 0,
-      categories: new Map(),
-      ruleSpending: new Map(),
-      baseSpending: { spend: 0, transactionIds: new Set() },
-    };
+    const totals = byCard.get(card.id) ?? createCardTotals();
     byCard.set(card.id, totals);
-    const issuerCash = transaction.currencyCode === 'USD' ? transaction.issuerReportedCashReward : undefined;
-    const hasExactCash = Boolean(card.product);
+    const cycle = statementCycles
+      .get(card.id)
+      ?.find(({ statement }) => date >= statement.from && date <= statement.through);
+    const isUsd = transaction.currencyCode === 'USD';
+    const issuerCash = isUsd ? transaction.issuerReportedCashReward : undefined;
+    if (cycle && issuerCash !== undefined) cycle.hasIssuerCash = true;
     if (transaction.transactionType === TRANSACTION_TYPES.income) {
-      if (
-        visible &&
-        (transaction.issuerReportedRewardRedemption || REWARDS_CREDIT.test(transaction.note?.trim() ?? ''))
-      ) {
-        totals.posted += Math.abs(transaction.refAmount);
-        posted += Math.abs(transaction.refAmount);
+      if (!visible || !isUsd) continue;
+      const note = transaction.note?.trim() ?? '';
+      const credit = Math.abs(transaction.amount);
+      if (transaction.issuerReportedRewardRedemption || STATEMENT_REDEMPTION.test(note)) {
+        totals.posted += credit;
+      } else if (MERCHANT_OFFER_CREDIT.test(note)) {
+        totals.merchantOfferCredits += credit;
       }
-      if (visible && issuerCash !== undefined && issuerCash < 0) {
+      if (issuerCash !== undefined && issuerCash < 0) {
         const cents = Math.round(issuerCash * 100);
         totals.issuerCashCents += cents;
-        issuerCashCents += cents;
-        if (hasExactCash) {
-          totals.earned += issuerCash;
-          totals.units += issuerCash * 100;
-          earned += issuerCash;
-        }
+        totals.units += cents;
       }
       continue;
     }
-    const category = categoryName(transaction.categoryId ?? '');
-    if (NON_PURCHASE.test(category ?? '') || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
-    if (visible && issuerCash !== undefined && issuerCash >= 0) {
+    const parts = (transaction.splits?.length ? transaction.splits : [transaction]).filter(
+      (part) => !NON_PURCHASE.test(categoryName(part.categoryId ?? '')?.trim() ?? ''),
+    );
+    const grossPurchaseAmount = parts.reduce((sum, part) => sum + Math.abs(part.amount), 0);
+    if (!grossPurchaseAmount || NON_PURCHASE.test(transaction.note?.trim() ?? '')) continue;
+    if (visible && issuerCash !== undefined) {
       const cents = Math.round(issuerCash * 100);
       totals.issuerCashCents += cents;
       totals.issuerCashPurchases++;
-      issuerCashCents += cents;
-      issuerCashPurchases++;
     }
-    const exactCash = hasExactCash ? issuerCash : undefined;
+    const exactCash = issuerCash;
     const issuerRateBps = transaction.issuerReportedCashRewardRateBps;
     const issuerBonus =
       issuerRateBps !== undefined && card.product ? issuerRateBps > card.product.baseRate * 100 : undefined;
-    const parts = transaction.splits?.length ? transaction.splits : [transaction];
-    const grossPurchaseAmount = parts.reduce((sum, part) => sum + Math.abs(part.amount), 0);
     let issuerRate: number | undefined;
     if (exactCash !== undefined && issuerRateBps !== undefined) {
       const grossCents = Math.round(grossPurchaseAmount * 100);
@@ -565,6 +596,14 @@ export function summarizeRewards({
     });
     const isBlueCash = card.product === cardProducts.blueCash;
     const reportedAmexCategory = isBlueCash ? transaction.issuerReportedCashRewardCategory : undefined;
+    const groceryMerchant =
+      reportedAmexCategory === 'groceries'
+        ? normalizeRewardMerchant(transaction.merchantName?.trim() || transaction.note || '')
+        : '';
+    const groceryMerchantKey = groceryMerchant ? `${card.id}:${groceryMerchant}` : undefined;
+    if (groceryMerchantKey && exactCash !== undefined && exactCash > 0 && issuerBonus) {
+      verifiedAmexGroceryMerchants.add(groceryMerchantKey);
+    }
     const confirmedOnlineRetail =
       isBlueCash && transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
     const note = transaction.note ?? '';
@@ -591,8 +630,7 @@ export function summarizeRewards({
     const merchantCategory = retailerFuel ? undefined : merchantMatch;
     const isDiscover = card.product?.rules.some(({ quarter }) => quarter);
     const identifiedTransport = merchantCategory === 'transit' || merchantCategory === 'rideshare';
-    const trackReward =
-      includeTransactionRewards && visible && Boolean(card.product) && transaction.currencyCode === 'USD';
+    const trackReward = includeTransactionRewards && visible && isUsd && Boolean(card.product);
     let purchaseSpend = 0;
     let purchaseCashBack = 0;
     let purchasePotential = 0;
@@ -603,11 +641,16 @@ export function summarizeRewards({
     let usedOpportunity = false;
     for (const part of parts) {
       const name = categoryName(part.categoryId ?? '')?.trim() ?? '';
-      if (NON_PURCHASE.test(name)) continue;
       const gross = Math.abs(part.amount);
       const amount = Math.max(0, gross - (part.refundedAmount ?? 0));
       if (!gross || (!amount && exactCash === undefined)) continue;
       const base = (Math.abs(part.refAmount) * amount) / gross;
+      // Amex's broad groceries activity label also covers specialty shops and bars.
+      const conflictingDiningLabel =
+        reportedAmexCategory === 'groceries' &&
+        !transaction.mcc &&
+        (purchaseCategories.dining.names.test(name) || /^bars?,\s*alcohol$/i.test(name)) &&
+        !(groceryMerchantKey && verifiedAmexGroceryMerchants.has(groceryMerchantKey));
       const classified =
         confirmedOnlineRetail || (isBlueCash && retailer && !retailerFuel && retailerOnline)
           ? 'onlineRetail'
@@ -621,7 +664,9 @@ export function summarizeRewards({
                   issuerReportedOnlineRetail:
                     transaction.issuerReportedOnlineRetail || learnedCategory === 'onlineRetail',
                   issuerReportedDiscoverCategory: transaction.issuerReportedDiscoverCategory,
-                  historicalMerchantCategory: reportedAmexCategory ?? learnedCategory ?? historicalMerchantCategory,
+                  historicalMerchantCategory: conflictingDiningLabel
+                    ? 'dining'
+                    : (reportedAmexCategory ?? learnedCategory ?? historicalMerchantCategory),
                 });
       const broadDining = BROAD_DINING_LABEL.test(name);
       const eligibleDiningFallback =
@@ -640,7 +685,6 @@ export function summarizeRewards({
           !transaction.issuerReportedDiscoverCategory &&
           /^(bars?|pubs?)$/i.test(name?.trim() ?? ''));
       const foreign = Boolean(transaction.originalCurrencyCode && transaction.originalCurrencyCode !== 'USD');
-      const isUsd = transaction.currencyCode === 'USD';
       const estimated = estimatePurchase({
         card,
         category: bucket,
@@ -653,12 +697,7 @@ export function summarizeRewards({
         standaloneBar,
         localDate,
       });
-      const reward =
-        exactCash !== undefined
-          ? (exactCash * gross) / grossPurchaseAmount
-          : isUsd && amount
-            ? (estimated.earned * base) / amount
-            : 0;
+      const reward = exactCash !== undefined ? (exactCash * gross) / grossPurchaseAmount : isUsd ? estimated.earned : 0;
       const overCap =
         estimated.key && (issuerBonus !== false || estimated.bonusSpend === 0)
           ? Math.max(0, Math.round((amount - estimated.bonusSpend) * 100) / 100)
@@ -671,9 +710,19 @@ export function summarizeRewards({
         purchaseOverCap += overCap;
       }
       if (visible) {
-        const modeled = Boolean(card.product && isUsd);
+        const modeled = isUsd && (Boolean(card.product) || exactCash !== undefined);
+        if (modeled) rewardSpendUsd += amount;
+        if (exactCash === undefined) {
+          if (cycle && isUsd) {
+            cycle.estimatedCash += reward;
+            cycle.estimatedUnits += estimated.units;
+          } else {
+            totals.estimatedPurchaseCashBack += reward;
+          }
+        }
         const entry = {
           spend: base,
+          rewardSpendUsd: modeled ? amount : 0,
           reward,
           modeled,
           verified: exactCash !== undefined,
@@ -711,8 +760,6 @@ export function summarizeRewards({
         }
         if (modeled) modeledSpend += base;
         spend += base;
-        earned += reward;
-        totals.earned += reward;
         const units = exactCash !== undefined ? reward * 100 : isUsd ? estimated.units : 0;
         totals.units += units;
         const cardCategory = totals.categories.get(bucket) ?? {
@@ -791,6 +838,33 @@ export function summarizeRewards({
     opportunities += Number(hasOpportunity);
     captured += Number(usedOpportunity);
   }
+  let estimatedPurchaseCashBack = 0;
+  let issuerStatementPointsValue = 0;
+  let merchantOfferCredits = 0;
+  let issuerCashCents = 0;
+  let issuerCashPurchases = 0;
+  let issuerBonusCents = 0;
+  let posted = 0;
+  for (const [id, totals] of byCard) {
+    for (const cycle of statementCycles.get(id) ?? []) {
+      if (cycle.hasIssuerCash) {
+        totals.estimatedPurchaseCashBack += cycle.estimatedCash;
+        continue;
+      }
+      totals.units += cycle.statement.earnedPoints - cycle.estimatedUnits;
+      totals.issuerStatementPoints += cycle.statement.earnedPoints;
+      totals.issuerStatementPointsValue += cycle.value;
+    }
+    totals.earned = totals.issuerCashCents / 100 + totals.issuerStatementPointsValue + totals.estimatedPurchaseCashBack;
+    issuerCashCents += totals.issuerCashCents;
+    issuerCashPurchases += totals.issuerCashPurchases;
+    issuerBonusCents += totals.issuerBonusCents;
+    issuerStatementPointsValue += totals.issuerStatementPointsValue;
+    estimatedPurchaseCashBack += totals.estimatedPurchaseCashBack;
+    merchantOfferCredits += totals.merchantOfferCredits;
+    posted += totals.posted;
+  }
+  const earned = issuerCashCents / 100 + issuerStatementPointsValue + estimatedPurchaseCashBack;
   return {
     rows,
     spendingCategories,
@@ -799,6 +873,10 @@ export function summarizeRewards({
     byTransaction,
     spend,
     modeledSpend,
+    rewardSpendUsd,
+    issuerStatementPointsValue,
+    estimatedPurchaseCashBack,
+    merchantOfferCredits,
     earned,
     posted,
     issuerCashCents,

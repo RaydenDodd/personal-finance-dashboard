@@ -42,10 +42,18 @@
   },
   "creditCardRewardTotals": {
     "breakdown": "Rewards breakdown",
-    "estimated": "Estimated rewards earned",
-    "estimatedDescription": "From synced purchases and card rules.",
-    "posted": "Posted rewards",
-    "postedDescription": "Rewards applied as statement credits."
+    "earned": "Total rewards earned",
+    "issuerCash": "Issuer-reported cash back",
+    "statementPoints": "Cash value of statement points",
+    "points": "points",
+    "estimatedPoints": "estimated points",
+    "pointsByCategory": "Estimated points by category",
+    "statementComparison": "This table estimates points by purchase. Total rewards earned uses issuer points for complete statement periods.",
+    "estimatedPurchases": "Estimated purchase rewards",
+    "estimatedPurchasesDescription": "When issuer cash or statement points are unavailable, this amount uses card rates and the selected cash value of points.",
+    "posted": "Rewards redeemed as card credits",
+    "postedDescription": "Credits posted to these cards can redeem rewards earned earlier. Bank deposits appear in the receiving account.",
+    "merchantOffers": "Merchant offer credits"
   },
   "navigation": {
     "dashboard": "Dashboard",

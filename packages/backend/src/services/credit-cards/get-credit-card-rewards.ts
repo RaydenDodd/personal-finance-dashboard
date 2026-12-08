@@ -316,6 +316,10 @@ export async function getCreditCardRewards({
         ? {
             netSpend: roundedCash([...totals.categories.values()].reduce((total, row) => total + row.spend, 0)),
             totalRewards: roundedCash(totals.earned),
+            issuerStatementPoints: totals.issuerStatementPoints,
+            issuerStatementPointsValue: roundedCash(totals.issuerStatementPointsValue),
+            estimatedPurchaseCashBack: roundedCash(totals.estimatedPurchaseCashBack),
+            merchantOfferCredits: roundedCash(totals.merchantOfferCredits),
             postedRedemptions: roundedCash(totals.posted),
             issuerReportedCashRewards: totals.issuerCashCents / 100,
             issuerReportedBonusCash: totals.issuerBonusCents / 100,
@@ -388,6 +392,8 @@ export async function getCreditCardRewards({
     asOf: now.toISOString(),
     period: { from: start, through: end, timeZone },
     rewardsCurrency: 'USD',
+    rewardsBasis:
+      'Total rewards combine issuer cash, the cash value of points from complete issuer statement cycles, and purchase estimates for the remainder. Purchase breakdowns show transaction-level evidence. Posted redemptions are credits on card accounts. Merchant offers are separate.',
     coveragePurchaseAmount: purchaseAmount,
     coverageAssumptions:
       'Eligible US purchase, configured point values, modeled card terms and activation assumptions. Best before caps is the ideal rate. Best today includes known cap usage.',
@@ -399,9 +405,9 @@ export async function getCreditCardRewards({
       netSpend: roundedCash(report.spend),
       modeledSpend: roundedCash(report.modeledSpend),
       totalRewards: roundedCash(report.earned),
-      estimatedPurchaseCashBack: roundedCash(
-        [...report.rows.values()].reduce((total, row) => total + row.earned - row.verifiedEarned, 0),
-      ),
+      issuerStatementPointsValue: roundedCash(report.issuerStatementPointsValue),
+      estimatedPurchaseCashBack: roundedCash(report.estimatedPurchaseCashBack),
+      merchantOfferCredits: roundedCash(report.merchantOfferCredits),
       issuerReportedCashRewards: report.issuerCashCents / 100,
       postedRedemptions: roundedCash(report.posted),
     },
