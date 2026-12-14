@@ -98,16 +98,24 @@ docker compose --env-file .env.pi.local -f docker-compose.pi.yml logs --tail 100
 docker compose --env-file .env.pi.local -f docker-compose.pi.yml run --rm --no-deps backup once
 ```
 
-The backup service runs `pg_dump --format=custom` at startup and every 24 hours,
-validates its table of contents, then atomically finalizes the file. It retains
-30 days of completed dumps under ignored `private/backups/` with restricted
-permissions. Failure preserves previous backups and is visible in logs and
-the backup health check. Times in backup filenames are UTC. These dumps are
+The backup service checks PostgreSQL readiness at startup, runs
+`pg_dump --format=custom`, validates its table of contents and atomically
+publishes the file. It waits 24 hours after success. On failure the scheduled
+job retries after 15 seconds, doubling the delay up to 15 minutes. The
+deployment command `backup once` still fails immediately on an unsuccessful
+attempt. Docker checks for a completed dump less than 25 hours old every
+five minutes. The service retains 30 days of completed dumps under ignored
+`private/backups/` with restricted permissions. Failure preserves previous
+backups and is visible in logs. Times in backup filenames are UTC. These dumps are
 sensitive; copy them securely off the Pi for protection against drive failure.
 They are not encrypted at rest. Protect the Pi and the backup destination.
 Keep a separate secure copy of `.env.pi.local`; token decryption depends on
 the existing encryption secrets. Attachment files live in the `attachments`
 volume and require their own volume backup when attachments are used.
+
+Run `sh deploy/test-backup-loop.sh` on a Docker host with the existing
+`postgres:16-alpine` image to simulate startup, dump and validation failures.
+The test uses temporary storage and has no network or production data access.
 
 ## Quick prebuilt deployments (Windows → Pi)
 
