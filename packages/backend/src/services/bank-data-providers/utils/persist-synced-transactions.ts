@@ -3,6 +3,8 @@ import { Money } from '@common/types/money';
 import type Accounts from '@models/accounts.model';
 import { findOneTransaction, findTransactions } from '@models/transactions-query';
 import { getUserDefaultCategory } from '@models/users.model';
+import { calculateRefAmount } from '@services/calculate-ref-amount.service';
+import { normalizePayeeName } from '@services/payees/normalize-name';
 import { createTransaction } from '@services/transactions';
 import { accountHasPlannedRows } from '@services/transactions/planned-matching';
 import { Op, Sequelize } from 'sequelize';
@@ -18,9 +20,31 @@ import {
   wherePreBookingSettlementStatus,
 } from './transaction-settlement';
 
-async function findPendingSettlementCandidate({ account, row }: { account: Accounts; row: SyncedTransactionRow }) {
+// Compare bank text, never a user's edited note or assigned payee. Missing evidence
+// is a reason to leave two IDs separate for review, not to merge on price alone.
+function bankMerchant(data: Record<string, unknown> | null | undefined) {
+  const raw = [data?.payee, data?.syncNote].find((s): s is string => typeof s === 'string' && !!s.trim());
+  return raw
+    ? normalizePayeeName({ raw })
+        .replace(/^pending\b|\bpending$/g, '')
+        .trim()
+    : '';
+}
+
+async function findPendingSettlementCandidate({
+  account,
+  row,
+  batchIds,
+}: {
+  account: Accounts;
+  row: SyncedTransactionRow;
+  batchIds: ReadonlySet<string>;
+}) {
+  const merchant = bankMerchant(row.externalData);
+  if (!merchant) return null;
   const signedAmount = Money.fromDecimal(row.amount);
-  const amount = signedAmount.abs().toNumber();
+  // Sequelize WHERE values bypass the MoneyField setter. Transactions.amount stores cents.
+  const amount = signedAmount.abs().toCents();
   const transactionType = signedAmount.toNumber() < 0 ? TRANSACTION_TYPES.expense : TRANSACTION_TYPES.income;
   const candidates = await findTransactions({
     planned: 'exclude',
@@ -44,8 +68,21 @@ async function findPendingSettlementCandidate({ account, row }: { account: Accou
     },
   });
 
+  // Reserve IDs still present anywhere in this batch for their own rows. A
+  // posted fare must not consume another fare still pending at the same price.
+  const eligible = candidates.filter((tx) => {
+    if (!tx.originalId || batchIds.has(tx.originalId) || bankMerchant(tx.externalData) !== merchant) return false;
+    // Two purchases with explicit, different purchase days are not evidence of settlement.
+    // Only use the wider posting window when the bank omits one of those dates.
+    const heldAt = tx.externalData?.transactedAt;
+    const boughtAt = row.externalData.transactedAt;
+    if (typeof heldAt === 'number' && heldAt > 0 && typeof boughtAt === 'number' && boughtAt > 0) {
+      return Math.floor((heldAt * 1000) / MS_PER_DAY) === Math.floor((boughtAt * 1000) / MS_PER_DAY);
+    }
+    return true;
+  });
   return (
-    [...candidates].sort((left, right) => {
+    eligible.toSorted((left, right) => {
       const distance =
         Math.abs(left.time.getTime() - row.time.getTime()) - Math.abs(right.time.getTime() - row.time.getTime());
       return distance || left.id.localeCompare(right.id);
@@ -95,6 +132,19 @@ async function upgradePendingTransaction({
     updates.note = row.note;
   }
 
+  // A stable provider ID can settle for a different amount, e.g. a tipped purchase.
+  if (existingTx.currencyCode === existingTx.refCurrencyCode) {
+    updates.refAmount = signedAmount.abs();
+  } else if (existingTx.amount.toCents() !== signedAmount.abs().toCents() || +existingTx.time !== +row.time) {
+    updates.refAmount = await calculateRefAmount({
+      amount: signedAmount.abs(),
+      baseCode: existingTx.currencyCode,
+      quoteCode: existingTx.refCurrencyCode,
+      userId: existingTx.userId,
+      date: row.time,
+    });
+  }
+
   // Updating the existing row keeps its category, tags, splits and transaction identity/history intact.
   await existingTx.update(updates);
   return true;
@@ -127,6 +177,7 @@ export const persistSyncedTransactions = async ({
   let mergedIntoPlannedCount = 0;
   let skippedPreLinkCount = 0;
   const canMatchPlanned = matchPlanned && (await accountHasPlannedRows({ accountId: account.id }));
+  const batchIds = new Set(rows.map((row) => row.originalId));
 
   // Lookups stay per row: a provider may repeat an originalId within one batch,
   // and the repeat is dropped only because it sees the row just created.
@@ -191,7 +242,7 @@ export const persistSyncedTransactions = async ({
 
     const incomingStatus = getSettlementStatus({ externalData: row.externalData });
     if (incomingStatus === 'BOOK' || incomingStatus === 'OTHR') {
-      const pendingCandidate = await findPendingSettlementCandidate({ account, row });
+      const pendingCandidate = await findPendingSettlementCandidate({ account, row, batchIds });
       if (pendingCandidate && (await upgradePendingTransaction({ existingTx: pendingCandidate, row }))) continue;
     }
 

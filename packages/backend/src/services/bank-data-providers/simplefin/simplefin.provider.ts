@@ -27,6 +27,7 @@ import { linkAndEmitSyncedTransactions } from '../utils/link-and-emit-synced-tra
 import { persistSyncedTransactions } from '../utils/persist-synced-transactions';
 import { writeBankBalanceWithHistory } from '../utils/write-bank-balance-with-history';
 import { SimplefinApiClient } from './api-client';
+import { collectSimplefinTransactions, isSimplefinPending } from './collect-transactions';
 import { normalizeMerchantCategoryCode } from './merchant-category-code';
 import { simplefinAccountWarnings } from './response-errors';
 import { simplefinSyncStart } from './sync-window';
@@ -618,10 +619,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
       if (warnings.length) throw new ServiceUnavailableError({ message: warnings.join('; ') });
       balance = account.balance ?? balance;
 
-      for (const tx of account.transactions ?? []) {
-        if (!includePending && (tx.pending || !tx.posted)) continue;
-        byId.set(tx.id, tx);
-      }
+      collectSimplefinTransactions(byId, account.transactions ?? [], includePending);
     }
 
     return { transactions: [...byId.values()], balance };
@@ -668,10 +666,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
         for (const message of this.accountWarnings(accountSet, account)) warnings.get(account.id)!.add(message);
         if (!byAccount.has(account.id)) byAccount.set(account.id, new Map());
         const txById = byAccount.get(account.id)!;
-        for (const tx of account.transactions ?? []) {
-          if (!includePending && (tx.pending || !tx.posted)) continue;
-          txById.set(tx.id, tx);
-        }
+        collectSimplefinTransactions(txById, account.transactions ?? [], includePending);
         balances.set(account.id, account.balance ?? balances.get(account.id) ?? null);
       }
     }
@@ -760,7 +755,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
       rows: transactions
         .toSorted((a, b) => a.posted - b.posted)
         .map((tx) => {
-          const isPending = Boolean(tx.pending || tx.posted <= 0);
+          const isPending = isSimplefinPending(tx);
           const note = tx.description || tx.payee || tx.memo || '';
           const displayTime = tx.transacted_at || (tx.posted > 0 ? tx.posted : Math.floor(Date.now() / 1000));
           return {
@@ -816,7 +811,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
         const previous = (connection.metadata as any)?.simplefinFetch;
         const accounts = { ...previous?.accounts };
         for (const account of accountSet.accounts) {
-          const posted = (account.transactions ?? []).filter((tx) => !tx.pending && tx.posted > 0);
+          const posted = (account.transactions ?? []).filter((tx) => !isSimplefinPending(tx));
           accounts[account.id] = {
             balanceDate: account['balance-date'] ? new Date(account['balance-date'] * 1000).toISOString() : null,
             latestPostedAt: posted.length

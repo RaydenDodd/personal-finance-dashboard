@@ -117,6 +117,7 @@ export function slimTransactionsForMcp({
       accountId: tx.accountId,
       categoryId: tx.categoryId,
       isPlanned: tx.isPlanned,
+      isPending: tx.isPending,
       excludeFromStats: tx.excludeFromStats,
       payeeId: tx.payeeId,
       payee: tx.payeeId && payeeName !== undefined ? { id: tx.payeeId, name: payeeName } : null,

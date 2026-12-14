@@ -165,6 +165,7 @@ describe('MCP serializers', () => {
           'currencyCode',
           'excludeFromStats',
           'id',
+          'isPending',
           'isPlanned',
           'note',
           'payee',
@@ -179,6 +180,17 @@ describe('MCP serializers', () => {
           'transferNature',
         ].toSorted(),
       );
+    });
+
+    it('distinguishes bank holds from posted purchases and future plans', () => {
+      const rows = slimTransactionsForMcp({
+        transactions: [{ ...fullTransaction, isPending: true }, fullTransaction],
+        payeeNames: noPayees,
+      });
+      expect(rows.map(({ isPending, isPlanned }) => [isPending, isPlanned])).toEqual([
+        [true, false],
+        [false, false],
+      ]);
     });
 
     it('drops fee, internal, audit and bank-blob fields', () => {

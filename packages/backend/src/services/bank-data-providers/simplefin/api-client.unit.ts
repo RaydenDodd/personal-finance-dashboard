@@ -36,6 +36,19 @@ describe('SimpleFIN GET transport retry', () => {
     jest.mocked(axios.create).mockReturnValue({ get } as unknown as AxiosInstance);
   });
 
+  it('requests pending purchases in a single all-account v2 window without logging credentials', async () => {
+    get.mockResolvedValueOnce({ data: accountSet });
+    const client = new SimplefinApiClient('https://test-user:private-password@example.invalid/access');
+    const startDate = new Date('2026-12-03T05:00Z');
+    const endDate = new Date('2026-12-14T18:00Z');
+    await client.getAccounts({ pending: true, startDate, endDate });
+    expect(get).toHaveBeenCalledWith('/accounts', {
+      params: { version: 2, pending: 1, 'start-date': +startDate / 1000, 'end-date': +endDate / 1000 },
+    });
+    expect(reserveSimplefinRequest).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(jest.mocked(logger.info).mock.calls)).not.toContain('private-password');
+  });
+
   it.each(['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET'])(
     'retries one %s GET with identical query parameters',
     async (code) => {

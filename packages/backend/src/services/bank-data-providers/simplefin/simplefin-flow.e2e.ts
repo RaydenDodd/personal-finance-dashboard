@@ -342,6 +342,67 @@ describe('SimpleFIN Data Provider E2E', () => {
       expect(transactions.length).toBe(MOCK_AMOUNT - 1);
     });
 
+    it('preserves eight identical fares on partial settlement, retry and late pending echoes', async () => {
+      await helpers.patchUserSettings({ patch: { importPendingBankTransactions: true }, raw: true });
+      const time = toEpochSeconds({ date: subDays(new Date(), 1) });
+      const holds = Array.from({ length: 8 }, (_, index) => ({
+        id: `metro-hold-${index}`,
+        posted: time,
+        transacted_at: time,
+        amount: '-3.00',
+        payee: 'Metro',
+        pending: true,
+      }));
+      const { connectionId, accountId } = await connectAndImport(holds);
+      // The helper is typed as model rows, while HTTP returns serialized decimals and flags.
+      const read = () =>
+        helpers.getTransactions({ accountIds: [accountId], raw: true }) as unknown as Promise<
+          { id: string; amount: number; isPending: boolean }[]
+        >;
+      const before = await read();
+      expect(before).toHaveLength(8);
+      const booked = holds.map((tx, i) => ({ ...tx, id: `metro-book-${i}`, pending: false }));
+      const resync = async (account1Transactions: SimplefinTransaction[]) => {
+        global.mswMockServer.use(
+          getSimplefinAccountsMock({ response: getMockedSimplefinAccountSet({ account1Transactions }) }),
+        );
+        await helpers.bankDataProviders.syncTransactionsForAccount({ connectionId, accountId, raw: true });
+      };
+      await resync([...booked.slice(4), ...holds.slice(0, 4)]);
+      const partial = await read();
+      expect(partial).toHaveLength(8);
+      expect(partial.filter((tx) => tx.isPending)).toHaveLength(4);
+      await resync(booked);
+      await resync([...booked, ...holds]);
+      const final = await read();
+      expect(final).toHaveLength(8);
+      expect(new Set(final.map((tx) => tx.id))).toEqual(new Set(before.map((tx) => tx.id)));
+      expect(final.every((tx) => !tx.isPending && tx.amount === 3)).toBe(true);
+    });
+
+    it('surfaces old holds for review and checks beyond the normal window without guessing tip adjustments', async () => {
+      await helpers.patchUserSettings({ patch: { importPendingBankTransactions: true }, raw: true });
+      const time = toEpochSeconds({ date: subDays(new Date(), 10) });
+      const hold = { id: 'hold', posted: time, transacted_at: time, amount: '-8.50', pending: true, payee: 'Cafe' };
+      const { accountId } = await connectAndImport([hold]);
+      const [item] = await helpers.getStuckPending({ raw: true });
+      expect(item?.canCheckWithBank).toBe(true);
+      const recorder = createSimplefinAccountsRecorder({
+        windowed: true,
+        account1Transactions: [{ ...hold, id: 'different', pending: false, amount: '-10.50' }],
+      });
+      global.mswMockServer.use(recorder.handler);
+      await helpers.checkStuckPending({ accountId: accountId as RecordId, raw: true });
+      expect(recorder.requests).toHaveLength(1);
+      expect(recorder.requests[0]!.searchParams.get('pending')).toBe('1');
+      expect(Number(recorder.requests[0]!.searchParams.get('start-date'))).toBeLessThanOrEqual(time);
+      const [review] = await helpers.getStuckPending({ raw: true });
+      expect(review?.transaction.id).toBe(item!.transaction.id);
+      expect(review?.candidate?.amount).toBe(10.5);
+      await helpers.keepAsBooked({ transactionIds: [item!.transaction.id as RecordId], raw: true });
+      expect(await helpers.getStuckPending({ raw: true })).toEqual([]);
+    });
+
     it('imports pending transactions when enabled and upgrades them in place on settlement', async () => {
       await helpers.patchUserSettings({ patch: { importPendingBankTransactions: true }, raw: true });
       const transactedAt = toEpochSeconds({ date: subDays(new Date(), 1) });

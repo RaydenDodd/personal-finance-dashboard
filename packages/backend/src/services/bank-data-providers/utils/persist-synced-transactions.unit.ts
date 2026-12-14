@@ -1,14 +1,18 @@
 import { ACCOUNT_TYPES } from '@bt/shared/types';
+import { Money } from '@common/types/money';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type Accounts from '@models/accounts.model';
 import { findOneTransaction, findTransactions } from '@models/transactions-query';
+import { calculateRefAmount } from '@services/calculate-ref-amount.service';
 import { createTransaction } from '@services/transactions';
+import { Op } from 'sequelize';
 
 import type { SyncedTransactionRow } from '../types';
 
 jest.mock('@models/transactions-query', () => ({ findOneTransaction: jest.fn(), findTransactions: jest.fn() }));
 jest.mock('@models/users.model', () => ({ getUserDefaultCategory: jest.fn(async () => 'default') }));
 jest.mock('@services/transactions', () => ({ createTransaction: jest.fn() }));
+jest.mock('@services/calculate-ref-amount.service', () => ({ calculateRefAmount: jest.fn() }));
 jest.mock('@services/transactions/planned-matching', () => ({ accountHasPlannedRows: jest.fn(async () => false) }));
 jest.mock('./notify-planned-confirmations', () => ({ notifyPlannedConfirmations: jest.fn() }));
 
@@ -85,6 +89,101 @@ describe('late-posting SimpleFIN transactions', () => {
 });
 
 describe('SimpleFIN pending settlement', () => {
+  it('preserves eight equal fares through partial settlement, ID changes, replay and stale echoes', async () => {
+    const fares = Array.from({ length: 8 }, (_, i) => ({
+      ...row,
+      originalId: `hold-${i}`,
+      amount: '-3.00',
+      note: 'Transit * Metro',
+      externalData: { settlementStatus: 'PDNG', syncNote: 'Transit * Metro' },
+    }));
+    const booked = fares.map((fare, i) => ({
+      ...fare,
+      originalId: i === 7 ? fare.originalId : `posted-${i}`,
+      externalData: { settlementStatus: 'BOOK', syncNote: 'TRANSIT METRO' },
+    }));
+    // Simulate the cents column and all three provider-ID lookups, including pendingHash.
+    const ledger: any[] = [];
+    jest.mocked(findOneTransaction).mockImplementation(async ({ where }: any) => {
+      if (where.originalId) return ledger.find((tx) => tx.originalId === where.originalId) ?? null;
+      const expr = where[Op.and][1];
+      return (
+        ledger.find((tx) => expr.attribute.val.includes('pendingHash') && tx.externalData.pendingHash === expr.logic) ??
+        null
+      );
+    });
+    jest
+      .mocked(findTransactions)
+      .mockImplementation(async ({ where }: any) =>
+        ledger.filter((tx) => tx.amount.toCents() === where.amount && tx.externalData.settlementStatus === 'PDNG'),
+      );
+    jest.mocked(createTransaction).mockImplementation(async (values) => {
+      const tx = { ...values, id: String(ledger.length), update: async (patch: object) => Object.assign(tx, patch) };
+      ledger.push(tx);
+      return [tx] as any;
+    });
+
+    expect((await sync(fares)).createdTransactionIds).toHaveLength(8);
+    expect((await sync(fares)).createdTransactionIds).toEqual([]);
+    // Still pending IDs occur later in the response and must be reserved.
+    const partial = [...booked.slice(4), ...fares.slice(0, 4)];
+    expect((await sync(partial)).createdTransactionIds).toEqual([]);
+    expect(ledger.slice(0, 4).map((tx) => tx.originalId)).toEqual(fares.slice(0, 4).map((tx) => tx.originalId));
+    expect(ledger[7].originalId).toBe('hold-7');
+    for (const batch of [booked, booked, fares]) expect((await sync(batch)).createdTransactionIds).toEqual([]);
+    expect(ledger).toHaveLength(8);
+    expect(new Set(ledger.map((tx) => tx.originalId))).toEqual(new Set(booked.map((tx) => tx.originalId)));
+    expect(ledger.every((tx) => tx.externalData.settlementStatus === 'BOOK')).toBe(true);
+    expect(Money.sum(ledger.map((tx) => tx.amount)).toCents()).toBe(2400);
+  });
+
+  it('keeps same-price purchases apart with conflicting merchants, absent text or different purchase days', async () => {
+    const update = jest.fn();
+    jest.mocked(findTransactions).mockResolvedValue([
+      {
+        id: 'other-hold',
+        originalId: 'old',
+        time: row.time,
+        update,
+        externalData: { settlementStatus: 'PDNG', syncNote: 'Coffee shop', transactedAt: 1770000000 },
+      },
+    ] as any);
+    jest.mocked(createTransaction).mockResolvedValue([{ id: 'new' }] as any);
+    for (const syncNote of ['Metro', '', 'Coffee shop']) {
+      const transactedAt = syncNote === 'Coffee shop' ? 1770086400 : 1770000000;
+      await sync([{ ...row, externalData: { settlementStatus: 'BOOK', syncNote, transactedAt } }]);
+    }
+    expect(update).not.toHaveBeenCalled();
+    expect(createTransaction).toHaveBeenCalledTimes(3);
+    expect(jest.mocked(findTransactions).mock.calls[0]![0].where).toMatchObject({ amount: 1234 });
+  });
+
+  it('recalculates a changed settlement amount in the base currency without replacing an edited note', async () => {
+    const update = jest.fn();
+    jest.mocked(findOneTransaction).mockResolvedValueOnce({
+      originalId: row.originalId,
+      amount: Money.fromDecimal(10),
+      time: row.time,
+      userId: 1,
+      currencyCode: 'EUR',
+      refCurrencyCode: 'USD',
+      note: 'My note',
+      update,
+      externalData: { settlementStatus: 'PDNG', syncNote: 'Bank note' },
+    } as any);
+    jest.mocked(calculateRefAmount).mockResolvedValueOnce(Money.fromDecimal(14));
+    await sync([{ ...row, externalData: { settlementStatus: 'BOOK' } }]);
+    expect(calculateRefAmount).toHaveBeenCalledWith({
+      amount: Money.fromDecimal(12.34),
+      userId: 1,
+      baseCode: 'EUR',
+      quoteCode: 'USD',
+      date: row.time,
+    });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ refAmount: Money.fromDecimal(14) }));
+    expect(update.mock.calls[0]![0]).not.toHaveProperty('note');
+  });
+
   it('upgrades a same-id pending row in place without replacing user fields', async () => {
     const update = jest.fn(async (_values: Record<string, unknown>) => {});
     jest.mocked(findOneTransaction).mockResolvedValueOnce({

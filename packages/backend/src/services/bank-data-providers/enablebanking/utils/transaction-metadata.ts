@@ -133,7 +133,10 @@ export function wherePreBookingStatus() {
 }
 
 export function setRawTransactionStatus({ status }: { status: TransactionStatus }) {
-  return Sequelize.literal(`jsonb_set("externalData", '{rawTransaction,status}', '"${status}"')`);
+  // Update the same field that getSettlementStatus reads, preserving all other metadata.
+  return Sequelize.literal(`CASE WHEN "externalData"->>'settlementStatus' IS NOT NULL
+    THEN jsonb_set("externalData", '{settlementStatus}', '"${status}"')
+    ELSE jsonb_set("externalData", '{rawTransaction,status}', '"${status}"') END`);
 }
 
 export function isPreBookingRow({ tx }: { tx: StoredRow }): boolean {

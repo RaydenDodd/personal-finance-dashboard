@@ -37,7 +37,10 @@ const toMatchRow = ({ tx }: { tx: Transactions }): StuckPendingMatchRow => ({
   time: tx.time,
   amountCents: tx.amount.toCents(),
   payeeId: tx.payeeId,
-  merchantName: typeof tx.externalData?.merchantName === 'string' ? tx.externalData.merchantName : null,
+  merchantName:
+    [tx.externalData?.merchantName, tx.externalData?.payee, tx.externalData?.syncNote].find(
+      (value): value is string => typeof value === 'string' && !!value.trim(),
+    ) ?? null,
 });
 
 // Transfer- and refund-linked rows are left out: merge and remove reject them.
@@ -48,7 +51,7 @@ export const findStuckPending = ({
 }: Pick<FindTransactionsOptions, 'access' | 'attributes' | 'where'>) =>
   findTransactions({
     where: {
-      accountType: ACCOUNT_TYPES.enableBanking,
+      accountType: { [Op.in]: [ACCOUNT_TYPES.enableBanking, ACCOUNT_TYPES.simplefin] },
       time: { [Op.lt]: subDays(new Date(), STUCK_AFTER_DAYS) },
       transferId: null,
       transferNature: { [Op.notIn]: [...LINKED_TRANSFER_NATURES] },
@@ -117,7 +120,8 @@ export const checkStuckPendingWithBank = async ({
     message: t({ key: 'accounts.accountNotFound' }),
   });
 
-  if (account.type !== ACCOUNT_TYPES.enableBanking || !account.bankDataProviderConnectionId) {
+  const simplefin = account.type === ACCOUNT_TYPES.simplefin;
+  if ((!simplefin && account.type !== ACCOUNT_TYPES.enableBanking) || !account.bankDataProviderConnectionId) {
     throw new ValidationError({ message: t({ key: 'transactions.reconciliation.bankCheckUnsupported' }) });
   }
 
@@ -134,13 +138,17 @@ export const checkStuckPendingWithBank = async ({
   const stored = account.externalData?.oldestPendingDate;
   const storedTime = typeof stored === 'string' ? Date.parse(stored) : NaN;
   const needsWidening = oldest && (Number.isNaN(storedTime) || storedTime > oldest.time.getTime());
-  if (needsWidening) {
+  if (!simplefin && needsWidening) {
     await mergeAccountExternalData({ accountId: account.id, patch: { oldestPendingDate: oldest.time.toISOString() } });
   }
 
-  await syncTransactionsForAccount({ connectionId: account.bankDataProviderConnectionId, userId, accountId });
-
-  if (!checkable.length) return { bookedCount: 0, pendingCount: 0 };
+  if (!oldest) return { bookedCount: 0, pendingCount: 0 };
+  await syncTransactionsForAccount({
+    connectionId: account.bankDataProviderConnectionId,
+    userId,
+    accountId,
+    ...(simplefin && { pendingSince: oldest.time }),
+  });
 
   // ponytail: a hold the bank dropped also counts as booked; split it out if the copy needs to tell them apart
   const pendingCount = (await findCheckable({ ids: checkable.map((tx) => tx.id) })).length;

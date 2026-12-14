@@ -152,7 +152,7 @@
       "groupConflict": "The selected transactions belong to different transaction groups. Align their groups before merging.",
       "subscriptionConflict": "The selected transactions are linked to different subscriptions. Align their subscriptions before merging.",
       "accountDisconnected": "Can't restore: the account is no longer connected to the bank.",
-      "bankCheckUnsupported": "Checking with the bank is only available for Enable Banking accounts.",
+      "bankCheckUnsupported": "Checking with the bank requires a connected SimpleFIN or Enable Banking account.",
       "notPending": "Only pending transactions can be kept as booked.",
       "stuckPendingNotification": {
         "title": "Some card payments haven't cleared",
