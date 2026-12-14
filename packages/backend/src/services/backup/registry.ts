@@ -604,6 +604,20 @@ interface BackupExcludedDef {
  * a new model added without one fails that test.
  */
 export const BACKUP_EXCLUDED: readonly BackupExcludedDef[] = [
+  {
+    model: models.BrokerPortfolioData,
+    reason:
+      'Broker evidence embeds source security IDs. Recover it from the database backup until portable restore can remap those IDs.',
+  },
+  {
+    model: models.InvestmentFundSnapshots,
+    reason:
+      'Composition snapshots and import records use instance-specific fund IDs and owner-derived keys. Recover them from the database backup.',
+  },
+  {
+    model: models.PublicPortfolioConnection,
+    reason: 'Contains instance-encrypted broker credentials. Reconnect Public on the target instance.',
+  },
   { model: models.Currencies, reason: 'Global ISO seed, referenced by natural code — stable across instances.' },
   {
     model: models.ExchangeRates,

@@ -36,6 +36,7 @@ export const transactionFilterInput = {
     .describe('Exact set of transfer natures to include. Replaces transferFilter and excludeTransfer when set'),
   accountType: z.enum(ACCOUNT_TYPES).optional().describe('Only rows on accounts of this type'),
   accountIds: z.array(recordId()).optional().describe('Only rows on these account IDs'),
+  transactionIds: z.array(recordId()).optional().describe('Only these transaction IDs. An empty list matches no rows'),
   excludeAccountIds: z.array(recordId()).optional().describe('Leave out rows on these account IDs'),
   trackerIds: z.array(recordId()).optional().describe('Only rows linked to these tracker IDs'),
   excludedTrackerIds: z.array(recordId()).optional().describe('Leave out rows linked to these tracker IDs'),
@@ -104,7 +105,7 @@ export function parseTransactionFilters({ filters }: { filters: unknown }) {
  * Whether a filter set narrows the selection at all, judged on the filters the REST schema
  * parsed (what `parseBulkTarget` returns), not on the arguments as sent: a value counts only
  * when it restricts the WHERE clause the service builds. So an empty or all-separator
- * `noteSearch` (the schema turns it into no terms), a blank `search`, an empty list, an exclude flag that is off,
+ * `noteSearch` (the schema turns it into no terms), a blank `search`, an empty account list, an exclude flag that is off,
  * the `all` operation (including one that overrides a legacy `excludeTransfer`/`excludeRefunds`
  * flag), a lone `keepRefundsForTxId` and the refund pivot bounds (they only decide which
  * refund-linked rows stay linkable) all select everything. REST lets a bulk action run with such
@@ -134,6 +135,8 @@ export function hasNarrowingFilter({ filters }: { filters: ReturnType<typeof par
   ].some(hasItems);
 
   const hasValue = [
+    // The ledger always applies this filter when provided, so [] selects no rows.
+    filters.transactionIds,
     filters.startDate,
     filters.endDate,
     filters.amountGte,

@@ -18,6 +18,25 @@ process.env.APPLICATION_DB_USERNAME ??= 'postgres';
 process.env.APPLICATION_DB_PASSWORD ??= 'postgres';
 process.env.APPLICATION_DB_DATABASE ??= 'unit_tests';
 
+// Exercise the full MCP toolset with mocked services. Read-only guard tests
+// explicitly select the disabled and unconfigured server modes.
+if (/[\\/]services[\\/]mcp[\\/]/.test(expect.getState().testPath ?? '')) {
+  process.env.MCP_READ_ONLY = 'false';
+}
+
+// Queue modules register listeners at import time. Real BullMQ constructors
+// open their own Redis sockets independently of the application's Redis client.
+// Tests that enqueue or process jobs supply their own queue implementations.
+jest.mock('bullmq', () => {
+  const { EventEmitter } = jest.requireActual<typeof import('node:events')>('node:events');
+  class QueueEventsStub extends EventEmitter {
+    constructor(readonly name: string) {
+      super();
+    }
+  }
+  return { ...jest.requireActual('bullmq'), Queue: QueueEventsStub, Worker: QueueEventsStub };
+});
+
 // Mock the redis-client module to prevent actual Redis connections in unit tests
 jest.mock('@root/redis-client', () => ({
   redisClient: {

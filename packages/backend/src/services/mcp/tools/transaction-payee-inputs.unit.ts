@@ -1,13 +1,5 @@
 import { Money } from '@common/types/money';
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
-
-jest.mock('@js/utils/posthog', () => ({ trackMcpToolUsed: jest.fn() }));
-jest.mock('@services/transactions/create-transaction', () => ({ createTransaction: jest.fn() }));
-jest.mock('@services/transactions/update-transaction', () => ({ updateTransaction: jest.fn() }));
-jest.mock('@services/transactions/bulk-update', () => ({ bulkUpdate: jest.fn() }));
-
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { bulkUpdate } from '@services/transactions/bulk-update';
 import { createTransaction } from '@services/transactions/create-transaction';
 import { updateTransaction } from '@services/transactions/update-transaction';
@@ -15,14 +7,11 @@ import { captureTools, makeExtra } from '@tests/helpers/mcp-tools';
 
 // Blocks the real services, whose import chains build queues at module scope and
 // would open Redis connections in a unit test.
+jest.mock('@js/utils/posthog', () => ({ trackMcpToolUsed: jest.fn() }));
 jest.mock('@services/transactions/create-transaction', () => ({ createTransaction: jest.fn() }));
 jest.mock('@services/transactions/update-transaction', () => ({ updateTransaction: jest.fn() }));
 jest.mock('@services/transactions/bulk-update', () => ({ bulkUpdate: jest.fn() }));
 jest.mock('@services/currencies/base-currency-lock', () => ({ isBaseCurrencyChangeLocked: jest.fn() }));
-jest.mock('@root/serializers', () => ({
-  ...(jest.requireActual('@root/serializers') as object),
-  serializeTransactionTuple: jest.fn(() => []),
-}));
 jest.mock('@root/serializers/transactions.serializer', () => ({
   ...(jest.requireActual('@root/serializers/transactions.serializer') as object),
   serializeTransactionTuple: jest.fn(() => []),
@@ -51,17 +40,13 @@ const createArgs = {
   categoryId: ID,
 };
 
-describe('MCP transaction tools forward payeeId', () => {
-  let previousReadOnly: string | undefined;
-  beforeEach(() => {
-    previousReadOnly = process.env.MCP_READ_ONLY;
-    process.env.MCP_READ_ONLY = 'false';
-    jest.mocked(createTransaction).mockRejectedValue(new Error('stop'));
-    jest.mocked(updateTransaction).mockRejectedValue(new Error('stop'));
-    jest.mocked(bulkUpdate).mockRejectedValue(new Error('stop'));
-  });
-  afterEach(() => { if (previousReadOnly === undefined) delete process.env.MCP_READ_ONLY; else process.env.MCP_READ_ONLY = previousReadOnly; });
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(isBaseCurrencyChangeLocked).mockResolvedValue(false);
+  jest.mocked(bulkUpdate).mockResolvedValue({ updatedCount: 1, updatedIds: [ID] });
+});
 
+describe('MCP transaction tools forward payeeId', () => {
   it('passes payeeId to the service', async () => {
     await create.handler({ ...createArgs, payeeId: PAYEE_ID }, WRITE);
 
@@ -134,14 +119,6 @@ describe('bulk_update_transactions payee input', () => {
 });
 
 describe('MCP transaction tools forward paymentLegs', () => {
-  let previousReadOnly: string | undefined;
-  beforeEach(() => { previousReadOnly = process.env.MCP_READ_ONLY; process.env.MCP_READ_ONLY = 'false'; });
-  afterEach(() => { if (previousReadOnly === undefined) delete process.env.MCP_READ_ONLY; else process.env.MCP_READ_ONLY = previousReadOnly; });
-  beforeEach(() => {
-    jest.mocked(createTransaction).mockRejectedValue(new Error('stop'));
-    jest.mocked(updateTransaction).mockRejectedValue(new Error('stop'));
-  });
-
   it.each([
     ['omitted', undefined, undefined],
     ['null', null, null],

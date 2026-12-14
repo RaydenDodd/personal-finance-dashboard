@@ -336,6 +336,7 @@ describe('get_transactions_summary', () => {
       args: {
         from: '2026-10-01T00:00:00.000Z',
         to: '2026-10-31T23:59:59.000Z',
+        transactionIds: [ID_1],
         accountIds: [ACCOUNT_ID],
         payeeIds: [PAYEE_ID],
         isPlanned: true,
@@ -350,6 +351,7 @@ describe('get_transactions_summary', () => {
       userId: 42,
       startDate: '2026-10-01T00:00:00.000Z',
       endDate: '2026-10-31T23:59:59.000Z',
+      transactionIds: [ID_1],
       accountIds: [ACCOUNT_ID],
       payeeIds: [PAYEE_ID],
       isPlanned: true,
@@ -528,6 +530,16 @@ describe('bulk_delete_transactions', () => {
     expect(data).toEqual({ deletedCount: 1, deletedIds: [ID_1], skippedIds: [] });
   });
 
+  it('keeps an explicitly empty transaction-ID filter when resolving the selection', async () => {
+    resolveTargets.mockResolvedValue([]);
+    bulkDeleteService.mockResolvedValue({ deletedCount: 0, deletedIds: [], skippedIds: [] });
+
+    await call({ tool, args: { filters: { transactionIds: [] } }, extra: DELETE });
+
+    expect(resolveTargets.mock.calls[0]![0].selection?.filters.transactionIds).toEqual([]);
+    expect(bulkDeleteService).toHaveBeenCalledWith({ userId: 42, transactionIds: [] });
+  });
+
   it('deletes what the filters match, less the excluded ids, with the filters mapped for the service', async () => {
     await call({
       tool,
@@ -600,6 +612,7 @@ describe('bulk_delete_transactions', () => {
   it.each([
     { label: 'a date bound', filters: { from: '2026-10-01T00:00:00.000Z' } },
     { label: 'an account', filters: { accountIds: [ACCOUNT_ID] } },
+    { label: 'a transaction ID', filters: { transactionIds: [ID_1] } },
     { label: 'a note search', filters: { noteSearch: 'coffee' } },
     { label: 'a search', filters: { search: 'coffee' } },
     { label: 'a transaction type', filters: { transactionType: TRANSACTION_TYPES.expense } },
