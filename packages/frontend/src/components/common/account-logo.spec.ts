@@ -1,7 +1,7 @@
 import { getCardArtwork, getDisplayAccountCategory } from '@/components/common/account-artwork';
 import AccountLogo from '@/components/common/account-logo.vue';
 import BrandLogo from '@/components/common/brand-logo.vue';
-import { ACCOUNT_CATEGORIES, ACCOUNT_TYPES, type AccountModel } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, ACCOUNT_TYPES, type AccountModel, type RecordId } from '@bt/shared/types';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
@@ -111,7 +111,7 @@ describe('AccountLogo', () => {
   it('uses the assigned product for generic cards and preserves custom logos', () => {
     const account = {
       ...buildAccount({ name: 'Credit Card', accountCategory: ACCOUNT_CATEGORIES.creditCard }),
-      id: 'sample',
+      id: 'sample' as RecordId,
     };
     expect(getCardArtwork(account, { creditCardPreferences: { sample: { product: 'altitudeGo' } } })).toBe(
       'altitude-go.png',
