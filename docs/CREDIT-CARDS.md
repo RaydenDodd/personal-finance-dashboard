@@ -62,7 +62,9 @@ The Transactions table has separate **Cash back** and **Cash back %** columns. C
 
 In the wallet, open a capped category and click the amount labeled **over cap** to see only the charges that used the base rate on some or all of their spend. Short over-cap selections can be reopened by pasting their URL.
 
-## FICO score history
+## Credit score history
+
+**Lender scores** sits below the FICO chart. Use **Add lender score** for a credit decision notice. Enter the lender and score, then add the model, bureau and score date only if the notice identifies them. **Recorded** shows when you logged the notice. **Edit** keeps that date and the notice identity even when you add the actual score date. Multiple notices can share a recording date. These entries stay separate from the FICO sources, ratings and change calculations. The card rewards MCP tool returns the last 20 recorded notices in `lenderScores` only when `includeCreditScores` is enabled. Their `date` is the recording date and `scoreDate` is the optional date on the notice.
 
 **FICO score** appears below the wallet. The gauge shows the latest score, its [FICO rating](https://www.myfico.com/credit-education/what-is-a-fico-score), and the change from the previous observation for the same issuer. Move the pointer across the history chart, drag horizontally on touch, or focus it and use the arrow keys to inspect the nearest recorded score. Use **Add scores** to pick a provider, open its score page, upload an Amex MyCredit Guide history CSV, or paste one or more `YYYY-MM-DD,score` rows. Amex exports with FICO Score 8 and Experian metadata automatically use the Amex source. Money Matters keeps each issuer's history separate, replaces a saved value when you submit the same source and date again, and draws a line after the second observation. Scores belong to your signed-in Money Matters account. [SimpleFIN's API](https://www.simplefin.org/protocol.html) does not supply a credit-score feed.
 

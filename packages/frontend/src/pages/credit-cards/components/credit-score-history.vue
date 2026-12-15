@@ -5,19 +5,20 @@ import SelectField from '@/components/fields/select-field.vue';
 import TextareaField from '@/components/fields/textarea-field.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
-import { type CreditScoreObservation } from '@bt/shared/types';
-import { ArrowUpRightIcon, GaugeIcon, PlusIcon, Trash2Icon } from '@lucide/vue';
+import { type CreditScoreEntry, type LenderScore } from '@bt/shared/types';
+import { ArrowUpRightIcon, FileTextIcon, GaugeIcon, PlusIcon, Trash2Icon } from '@lucide/vue';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { format, parseISO } from 'date-fns';
 import { computed, ref } from 'vue';
 
 import { creditScoreSources, useCreditScoreHistory } from '../use-credit-score-history';
 import { parseCreditScores } from '../credit-score-import';
+import LenderScoreDialog from './lender-score-dialog.vue';
 import CreditScoreGauge from './credit-score-gauge.vue';
 import CreditScoreChart from './credit-score-chart.vue';
 
 const props = defineProps<{ userId: number }>();
-const { queryKey, isPending, isError, refetch, selected, activeSource, history, latest, change } =
+const { queryKey, isPending, isError, refetch, selected, activeSource, history, lenderScores, latest, change } =
   useCreditScoreHistory({ userId: () => props.userId });
 const client = useQueryClient();
 const recent = computed(() => history.value.slice(-12).reverse());
@@ -32,14 +33,25 @@ const importSource = computed({
 const importOpen = ref(false);
 const entry = ref('');
 const entryError = ref('');
-const target = ref<CreditScoreObservation>();
+const target = ref<CreditScoreEntry>();
+const noticeOpen = ref(false);
+const notice = ref<LenderScore>();
+function editNotice(item?: LenderScore) {
+  notice.value = item;
+  entryError.value = '';
+  noticeOpen.value = true;
+}
 const add = useMutation({
   mutationFn: addCreditScores,
   onSuccess: async (updated) => {
     await client.cancelQueries({ queryKey: queryKey.value });
     client.setQueryData(queryKey.value, updated);
-    importOpen.value = false;
-    entry.value = '';
+    if (noticeOpen.value) {
+      noticeOpen.value = false;
+    } else {
+      importOpen.value = false;
+      entry.value = '';
+    }
   },
   onError: () => {
     entryError.value = 'Could not save your scores. Try again.';
@@ -153,6 +165,64 @@ function save() {
     </CardContent>
   </Card>
 
+  <Card v-if="!isPending && !isError" id="lender-scores" class="@container/lender scroll-mt-4">
+    <CardHeader class="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+      <CardTitle class="flex items-center gap-2">
+        <FileTextIcon class="text-primary-text size-5" aria-hidden="true" />
+        Lender scores
+      </CardTitle>
+      <Button variant="outline" @click="editNotice()">
+        <PlusIcon class="size-4" aria-hidden="true" /> Add lender score
+      </Button>
+    </CardHeader>
+    <CardContent>
+      <p v-if="!lenderScores.length" class="text-muted-foreground text-sm">
+        Save a score from a credit decision, even if you don’t know the model yet.
+      </p>
+      <ul v-else class="divide-border divide-y">
+        <li
+          v-for="item in lenderScores"
+          :key="item.source"
+          class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0 @md/lender:grid-cols-[auto_1fr_auto]"
+        >
+          <span class="text-3xl font-semibold tabular-nums">{{ item.score }}</span>
+          <div class="col-span-2 min-w-0 space-y-0.5 text-sm wrap-anywhere @md/lender:col-span-1">
+            <p class="text-base font-medium">{{ item.issuer }}</p>
+            <p>{{ item.model || 'Model unknown' }} · {{ item.bureau || 'Bureau unknown' }}</p>
+            <p class="text-muted-foreground">
+              {{ item.scoreDate ? 'As of ' + dateLabel(item.scoreDate) : 'Score date unknown' }} · Recorded
+              {{ dateLabel(item.date) }}
+            </p>
+          </div>
+          <div class="col-start-2 row-start-1 flex items-center @md/lender:col-start-3">
+            <Button variant="ghost" size="sm" :aria-label="`Edit score from ${item.issuer}`" @click="editNotice(item)"
+              >Edit</Button
+            >
+            <Button
+              variant="ghost"
+              size="icon"
+              :aria-label="`Remove score from ${item.issuer}`"
+              @click="
+                remove.reset();
+                target = item;
+              "
+            >
+              <Trash2Icon class="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </li>
+      </ul>
+    </CardContent>
+  </Card>
+  <LenderScoreDialog
+    v-if="noticeOpen"
+    :entry="notice"
+    :saving="isSaving"
+    :error="entryError"
+    @close="noticeOpen = false"
+    @save="add.mutate([$event])"
+  />
+
   <ResponsiveDialog v-model:open="importOpen">
     <template #title>Add FICO scores</template>
     <template #description>{{ activeSource.label }} · {{ activeSource.model }} · {{ activeSource.bureau }}</template>
@@ -203,7 +273,9 @@ function save() {
 
   <ResponsiveDialog :open="Boolean(target)" @update:open="if (!$event) target = undefined;">
     <template #title>Remove saved score?</template>
-    <template #description v-if="target">{{ dateLabel(target.date) }} · {{ target.score }}</template>
+    <template #description v-if="target"
+      >{{ 'issuer' in target ? target.issuer + ' / ' : '' }}{{ dateLabel(target.date) }} · {{ target.score }}</template
+    >
     <div class="space-y-3">
       <p v-if="removalError" role="alert" class="text-destructive-text text-sm">
         Could not remove the score. Try again.

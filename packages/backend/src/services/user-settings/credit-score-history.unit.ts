@@ -1,4 +1,5 @@
-import { type CreditScoreObservation } from '@bt/shared/types';
+import { type CreditScoreObservation, type LenderScore } from '@bt/shared/types';
+import { creditScoreKeySchema, creditScoreObservationSchema } from '@common/lib/zod/credit-scores';
 import { describe, expect, it, jest } from '@jest/globals';
 import UserSettings, { type SettingsSchema } from '@models/user-settings.model';
 
@@ -15,7 +16,45 @@ const older: CreditScoreObservation = { source: 'creditwise', date: '2026-10-15'
 const newer: CreditScoreObservation = { source: 'creditwise', date: '2026-12-05', score: 749 };
 const amex: CreditScoreObservation = { source: 'amex', date: newer.date, score: 736 };
 
-describe('private FICO score history', () => {
+describe('private credit score history', () => {
+  const notice: LenderScore = {
+    source: 'lender-ef540c75-f648-4390-aeae-20016c78c8d1',
+    issuer: 'Example Bank',
+    date: newer.date,
+    score: 870,
+  };
+  it('accepts a standalone disclosure without inferring model, bureau, date or FICO bounds', () => {
+    expect(creditScoreObservationSchema.parse(notice)).toEqual(notice);
+    expect(creditScoreKeySchema.parse(notice)).toEqual({ source: notice.source, date: notice.date });
+    for (const invalid of [
+      { ...newer, score: notice.score },
+      { ...notice, issuer: '  ' },
+      { ...notice, source: 'lender-wrong' },
+      { ...notice, scoreDate: '2027-01-01' },
+      { ...notice, score: 1.5 },
+    ]) {
+      expect(creditScoreObservationSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it('edits and removes one disclosure without affecting another same-day score', async () => {
+    const other = { ...notice, source: 'lender-ff540c75-f648-4390-aeae-20016c78c8d1' } as const;
+    const row = { settings: { creditScoreHistory: [amex, notice, other] }, update: jest.fn() };
+    const updated = creditScoreObservationSchema.parse({
+      ...notice,
+      model: 'Example model',
+      bureau: 'Example bureau',
+      scoreDate: older.date,
+    });
+    jest.mocked(getOrCreateUserSettings).mockResolvedValueOnce([row as unknown as UserSettings, false]);
+    expect(await saveCreditScoreHistory({ userId: 3, observations: [updated] })).toEqual([amex, updated, other]);
+    jest.mocked(UserSettings.findOne).mockResolvedValueOnce(row as unknown as UserSettings);
+    expect(await removeCreditScoreObservation({ userId: 3, entry: creditScoreKeySchema.parse(notice) })).toEqual([
+      amex,
+      other,
+    ]);
+  });
+
   it('upserts by source and date while preserving separate sources and unrelated settings', async () => {
     const row = { settings: { includeCreditLimitInStats: true, creditScoreHistory: [newer] }, update: jest.fn() };
     jest.mocked(getOrCreateUserSettings).mockResolvedValueOnce([row as unknown as UserSettings, false]);

@@ -31,16 +31,18 @@ export function useCreditScoreHistory({ userId }: { userId: () => number | undef
   const queryKey = computed(() => ['credit-score-history', userId()] as const);
   const query = useQuery({ queryKey, queryFn: loadCreditScores, enabled: () => userId() !== undefined });
   const selected = ref<CreditScoreSource>();
+  const providers = computed(() => (query.data.value ?? []).filter((item) => !('issuer' in item)));
+  const lenderScores = computed(() => (query.data.value ?? []).filter((item) => 'issuer' in item).reverse());
   const activeSource = computed(
     () =>
-      creditScoreSources.find(({ value }) => value === (selected.value ?? query.data.value?.at(-1)?.source)) ??
+      creditScoreSources.find(({ value }) => value === (selected.value ?? providers.value.at(-1)?.source)) ??
       creditScoreSources[0]!,
   );
-  const history = computed(() => (query.data.value ?? []).filter(({ source }) => source === activeSource.value.value));
+  const history = computed(() => providers.value.filter(({ source }) => source === activeSource.value.value));
   const latest = computed(() => history.value.at(-1));
   const change = computed(() => {
     const previous = history.value.at(-2);
     return previous && latest.value ? latest.value.score - previous.score : undefined;
   });
-  return { ...query, queryKey, selected, activeSource, history, latest, change };
+  return { ...query, queryKey, selected, activeSource, history, lenderScores, latest, change };
 }

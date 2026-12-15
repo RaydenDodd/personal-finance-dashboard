@@ -15,7 +15,7 @@ import { resolveRewardCard } from '@bt/shared/credit-cards/wallet';
 import {
   ACCOUNT_STATUSES,
   CREDIT_SCORE_SOURCES,
-  type CreditScoreObservation,
+  type CreditScoreEntry,
   type RecordId,
   SORT_DIRECTIONS,
   TRANSACTION_TYPES,
@@ -363,7 +363,7 @@ export async function getCreditCardRewards({
     : [];
   const latestScores = scores
     ? CREDIT_SCORE_SOURCES.flatMap((source) => {
-        const latest = scores.reduce<CreditScoreObservation | undefined>(
+        const latest = scores.reduce<CreditScoreEntry | undefined>(
           (mostRecent, score) =>
             score.source === source && (!mostRecent || score.date > mostRecent.date) ? score : mostRecent,
           undefined,
@@ -400,6 +400,10 @@ export async function getCreditCardRewards({
     creditCards,
     creditTotalsByCurrency: [...totalsByCurrency.values()],
     latestScores,
+    lenderScores: scores
+      ?.filter((entry) => 'issuer' in entry)
+      .slice(-20)
+      .reverse(),
     coverage,
     totals: {
       netSpend: roundedCash(report.spend),

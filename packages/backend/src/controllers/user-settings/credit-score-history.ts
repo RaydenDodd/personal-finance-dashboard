@@ -1,5 +1,5 @@
 import { CREDIT_SCORE_IMPORT_LIMIT } from '@bt/shared/types';
-import { creditScoreObservationSchema } from '@common/lib/zod/credit-scores';
+import { creditScoreKeySchema, creditScoreObservationSchema } from '@common/lib/zod/credit-scores';
 import { createController } from '@controllers/helpers/controller-factory';
 import {
   getCreditScoreHistory,
@@ -7,8 +7,6 @@ import {
   saveCreditScoreHistory,
 } from '@services/user-settings/credit-score-history';
 import { z } from 'zod';
-
-const observationKey = creditScoreObservationSchema.pick({ source: true, date: true });
 
 export const listCreditScores = createController(z.object({}), async ({ user, res }) => {
   res.set('Cache-Control', 'no-store');
@@ -24,6 +22,9 @@ export const addCreditScores = createController(
   }),
 );
 
-export const deleteCreditScore = createController(z.object({ params: observationKey }), async ({ user, params }) => ({
-  data: await removeCreditScoreObservation({ userId: user.id, entry: params }),
-}));
+export const deleteCreditScore = createController(
+  z.object({ params: creditScoreKeySchema }),
+  async ({ user, params }) => ({
+    data: await removeCreditScoreObservation({ userId: user.id, entry: params }),
+  }),
+);

@@ -35,7 +35,12 @@ export const getCreditCardRewardsTool = defineTool({
       .optional()
       .describe('Offset within newest-first purchase rewards.'),
     transactionAccountId: recordId().optional().describe('Optional filter for the purchase rewards page.'),
-    includeCreditScores: z.boolean().optional().describe('Include the latest saved credit score and date per source.'),
+    includeCreditScores: z
+      .boolean()
+      .optional()
+      .describe(
+        'Include the latest FICO score per provider and up to 20 recent lender disclosures. For lender scores date means recorded on, scoreDate is optional.',
+      ),
   },
   run: ({ userId, args }) => getCreditCardRewards({ userId, ...args }),
 });

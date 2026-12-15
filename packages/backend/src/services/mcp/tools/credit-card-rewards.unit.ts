@@ -74,6 +74,7 @@ describe('get_credit_card_rewards', () => {
       creditCardPreferences: { [DISCOVER]: { product: 'discover' } },
     } as never);
     jest.mocked(getCreditScoreHistory).mockResolvedValue([
+      { source: 'lender-ff540c75-f648-4390-aeae-20016c78c8d1', issuer: 'Sample Bank', score: 741, date: '2026-05-02' },
       { source: 'amex', score: 740, date: '2026-04-01' },
       { source: 'amex', score: 750, date: '2026-05-01' },
     ]);
@@ -141,6 +142,14 @@ describe('get_credit_card_rewards', () => {
         merchantOfferCredits: 0,
         totalRewards: 0.41,
       },
+      lenderScores: [
+        {
+          source: 'lender-ff540c75-f648-4390-aeae-20016c78c8d1',
+          issuer: 'Sample Bank',
+          score: 741,
+          date: '2026-05-02',
+        },
+      ],
       latestScores: [{ source: 'amex', score: 750, date: '2026-05-01' }],
       transactionRewards: {
         total: 2,

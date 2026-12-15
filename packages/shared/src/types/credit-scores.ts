@@ -11,3 +11,16 @@ export interface CreditScoreObservation {
   date: string;
   score: number;
 }
+
+/** A one-off lender disclosure. The date is when it was recorded, not necessarily when it was scored. */
+export interface LenderScore {
+  source: `lender-${string}`;
+  date: string;
+  score: number;
+  issuer: string;
+  model?: string;
+  bureau?: string;
+  scoreDate?: string;
+}
+
+export type CreditScoreEntry = CreditScoreObservation | LenderScore;
