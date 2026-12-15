@@ -26,27 +26,32 @@
       <div v-else class="size-4" />
     </label>
 
-    <div class="flex items-center gap-2 overflow-x-clip">
+    <div class="@container/tx-details flex min-w-0 items-center gap-2 overflow-x-clip">
       <template v-if="!isTransferTransaction && !linkTarget && category">
-        <div class="relative shrink-0">
-          <BrandLogo v-if="payeeLogo" v-bind="payeeLogo" class="size-6 rounded-full" />
+        <div class="flex shrink-0 items-center gap-1 @[12rem]/tx-details:gap-1.5">
+          <BrandLogo v-if="payeeLogo" v-bind="payeeLogo" class="size-6 shrink-0 rounded-full" />
           <CategoryCircle v-else :category="category" />
           <ResponsiveTooltip v-if="showAccount && accountFrom" :content="accountFrom.name" :delay-duration="100">
-            <!-- Backing tracks the row's hover fill so the badge's cut-out never shows as a halo. -->
+            <!-- Leave room for the account type badge without covering the category or the label. -->
             <span
-              class="absolute -right-1 -bottom-0.5 cursor-help rounded-sm bg-(--badge-backing) ring-2 ring-(--badge-backing) [--badge-backing:var(--card)] group-hover/row:[--badge-backing:color-mix(in_srgb,var(--muted)_50%,var(--card))]"
+              class="flex shrink-0 cursor-help items-center pr-1"
               role="img"
               :aria-label="accountFrom.name"
               data-testid="transaction-account-badge"
               @click="isTouch && $event.stopPropagation()"
             >
-              <AccountLogo :account="accountFrom" solid class="size-3.5 rounded-sm ring-0" />
+              <AccountLogo
+                :account="accountFrom"
+                solid
+                inline-badge
+                class="size-5 rounded-md @[12rem]/tx-details:size-7"
+              />
             </span>
           </ResponsiveTooltip>
         </div>
       </template>
 
-      <div :class="isCompactInline ? 'flex w-full min-w-0 items-center gap-2 text-left' : 'w-full text-left'">
+      <div :class="isCompactInline ? 'flex w-full min-w-0 items-center gap-2 text-left' : 'w-full min-w-0 text-left'">
         <template v-if="isLoadingGroupedTransfer">
           <!-- Loading skeleton: known leg renders on its side (source left, dest
                right); the still-loading opposite leg is a placeholder. -->
@@ -152,8 +157,8 @@
           </div>
         </template>
         <template v-else>
-          <div :class="['flex items-center gap-2', compact && 'shrink-0']">
-            <span class="text-sm tracking-wider whitespace-nowrap">
+          <div :class="['flex min-w-0 items-center gap-2', compact && 'max-w-full shrink-0']">
+            <span class="truncate text-sm tracking-wider">
               {{ category ? category.name : t('common.ui.other') }}
             </span>
             <ResponsiveTooltip v-if="aiMatchReason" content-class-name="max-w-64" :delay-duration="100">

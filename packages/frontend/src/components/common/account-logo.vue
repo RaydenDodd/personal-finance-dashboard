@@ -19,6 +19,8 @@ const props = defineProps<{
   account: LogoAccount & EntityLogoFields;
   category?: ACCOUNT_CATEGORIES;
   solid?: boolean;
+  /** Tuck the badge into the reserved gutter in dense transaction lists. */
+  inlineBadge?: boolean;
 }>();
 
 const attrs = useAttrs();
@@ -56,6 +58,7 @@ const artwork = computed(() => {
         cn(
           'ring-background absolute -right-0.5 bottom-0 grid size-[44%] max-h-5 min-h-3 max-w-5 min-w-3 place-items-center rounded-full ring-1',
           !artwork && '-bottom-0.5',
+          inlineBadge && '-right-1 -bottom-0.5 min-h-2.5 min-w-2.5',
           solidClass,
         )
       "

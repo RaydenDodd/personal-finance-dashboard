@@ -108,6 +108,18 @@ describe('AccountLogo', () => {
     expect(wrapper.get('svg').classes()).toContain('lucide-credit-card');
   });
 
+  it('uses the reserved gutter for the type badge in transaction rows', () => {
+    const account = buildAccount({ name: 'AAA Travel Advantage Visa', accountCategory: ACCOUNT_CATEGORIES.creditCard });
+    const wrapper = mount(AccountLogo, {
+      props: { account, inlineBadge: true },
+      global: { mocks: { $t: (key: string) => key } },
+    });
+    expect(wrapper.get('img').attributes('src')).toBe('/card-art/aaa-travel.webp');
+    expect(wrapper.get('[role="img"]').classes()).toEqual(
+      expect.arrayContaining(['-right-1', '-bottom-0.5', 'min-w-2.5', 'bg-account-credit']),
+    );
+  });
+
   it('uses the assigned product for generic cards and preserves custom logos', () => {
     const account = {
       ...buildAccount({ name: 'Credit Card', accountCategory: ACCOUNT_CATEGORIES.creditCard }),
