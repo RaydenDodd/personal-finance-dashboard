@@ -62,7 +62,7 @@ export const saveBrokerData = withTransaction(
           where: { securityId: security.id, date: { [Op.in]: prices.map((p) => new Date(p.date)) } },
         });
         const known = new Map(prior.map((p) => [p.date.toISOString().slice(0, 10), p.priceClose.toDecimalString(10)]));
-        const additions = [];
+        const additions: Pick<SecurityPricing, 'securityId' | 'date' | 'priceClose' | 'source'>[] = [];
         for (const { date, nav } of prices) {
           const priceClose = Money.fromDecimal(nav);
           if (date > easternDate() || (known.has(date) && known.get(date) !== priceClose.toDecimalString(10)))
