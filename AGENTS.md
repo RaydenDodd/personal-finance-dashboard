@@ -4,11 +4,11 @@ Read this file first. It supplies fork-specific operating context for Codex, Cha
 
 ## Workflow and authority
 
-- For implementation tasks, continue through investigation, implementation, testing, and any explicitly requested deployment. Do not end a turn with only a progress summary or implementation plan unless a genuine blocker requires user intervention or cannot be resolved while work continues.
+- For requested MoneyMatter changes, continue through investigation, implementation, testing, deployment and live verification by default. Do not end a turn with only a progress summary or implementation plan unless a genuine blocker requires user intervention or cannot be resolved while work continues.
 - Repository: RaydenDodd/personal-finance-dashboard. Default working/release branch is dev; use it unless the owner requests another branch or protection requires one. Preserve unrelated work and avoid unnecessary branches/worktrees.
-- Do not commit or push automatically. A direct owner request to deploy authorizes the narrowly scoped commit/push required for that deployment; it does not authorize unrelated changes. Never force-push, reset dirty work, rewrite history or push unrelated files.
+- The owner authorizes the scoped commit and push needed to release each requested change. Deploy to the Pi as soon as the required checks pass without asking again. Honor requests to keep work local, defer deployment or provide advice only. Never force-push, reset dirty work, rewrite history or push unrelated files.
 - Read current code and relevant documentation before making changes. Do not assume repository state equals deployed state. Verify exact commits, test output and live status separately.
-- Use the documented Pi deployment workflow when the owner requests a deployment. Changes to production data, credentials, networking or migrations still require explicit authorization. If only asked for code, stop at code and tests. Clearly report anything untested or inaccessible.
+- Use the documented Pi deployment workflow and verify affected services. Changes to production data, credentials, networking or migrations still require explicit authorization. Clearly report anything untested or inaccessible.
 - Preserve upstream AGPL licensing, notices and core behavior. Do not wholesale replace existing features to implement a fork extension.
 
 ## Development and deployment map

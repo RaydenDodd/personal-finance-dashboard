@@ -159,6 +159,56 @@ describe('get_credit_card_rewards', () => {
     });
   });
 
+  it('reports the saved AAA product, shared fuel cap and estimated purchase rates for a generic Visa', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-02T16:00:00Z'));
+    const visa = '55555555-5555-4555-8555-555555555555';
+    jest.mocked(getAccounts).mockResolvedValue([account(visa, 'Visa Signature')] as never);
+    jest.mocked(getCategories).mockResolvedValue([{ id: 'food', name: 'Groceries' }] as never);
+    jest
+      .mocked(getUserSettings)
+      .mockResolvedValue({ creditCardPreferences: { [visa]: { product: 'aaaTravel' } } } as never);
+    jest.mocked(getTransactions).mockResolvedValue([
+      { ...purchase('market', visa, '2026-06-01T16:00:00Z', 50, 'food'), mcc: '5411' },
+      { ...purchase('store', visa, '2026-06-02T14:00:00Z', 20, 'food'), note: 'WM SUPERCENTER #1234' },
+    ] as never);
+    const [tool] = captureTools({ register: getCreditCardRewardsTool });
+    const result = parseToolResult({
+      result: await tool!.handler(
+        { from: '2026-06-01', through: '2026-06-02', timeZone: 'America/New_York', transactionLimit: 5 },
+        reader,
+      ),
+    });
+    expect(result).toMatchObject({
+      creditCards: [
+        {
+          accountId: visa,
+          availableCredit: 875,
+          product: {
+            name: 'AAA Travel Advantage Visa Signature',
+            baseEarnRate: 1,
+            rewardCategories: expect.arrayContaining([
+              expect.objectContaining({ categories: ['gas', 'charging'], rate: 5, cap: 7000 }),
+              expect.objectContaining({ categories: ['aaa'], rate: 3 }),
+            ]),
+          },
+          period: { estimatedPurchaseCashBack: 1.7, issuerReportedCashRewards: 0 },
+        },
+      ],
+      coverage: expect.arrayContaining([
+        expect.objectContaining({
+          category: 'travel',
+          bestBeforeCaps: expect.objectContaining({ accountId: visa, rateBeforeCaps: 3 }),
+        }),
+      ]),
+      transactionRewards: {
+        purchases: [
+          { transactionId: 'store', displayedRate: 1, verified: false },
+          { transactionId: 'market', displayedRate: 3, verified: false },
+        ],
+      },
+    });
+  });
+
   it('rejects invalid dates and offsets before reading finance data', async () => {
     const [tool] = captureTools({ register: getCreditCardRewardsTool });
     await expect(tool!.handler({ from: '2026-02-30', transactionOffset: -1 }, reader)).rejects.toThrow();

@@ -10,12 +10,122 @@ import {
   pointValueInDollars,
   summarizeRewards,
 } from '@bt/shared/credit-cards/rewards';
+import { resolveRewardCard } from '@bt/shared/credit-cards/wallet';
 import { ACCOUNT_CATEGORIES, TRANSACTION_TYPES, type RecordId, type TransactionModel } from '@bt/shared/types';
 import { describe, expect, it } from 'vitest';
 
 import { matchingRewardRows, sortRewardTransactions } from './transaction-reward-display';
 
 describe('credit card rewards', () => {
+  it('recognizes AAA Travel Advantage and honors the saved product for a generic Visa', () => {
+    expect(identifyProduct({ name: 'AAA Travel Advantage Visa Signature®' })).toBe('aaaTravel');
+    expect(identifyProduct({ name: 'AAA Daily Advantage Visa Signature®' })).toBeUndefined();
+    const account = {
+      id: 'generic',
+      name: 'Visa Signature® credit card',
+      currencyCode: 'USD',
+      excludeFromStats: false,
+    };
+    expect(resolveRewardCard({ account }).product).toBeUndefined();
+    const settings = { creditCardPreferences: { generic: { product: 'aaaTravel' } } };
+    expect(resolveRewardCard({ account, settings })).toMatchObject({
+      productId: 'aaaTravel',
+      product: { baseRate: 1, foreignFee: 0 },
+      rewardsModeled: true,
+    });
+  });
+
+  it('shares the AAA fuel and EV cap across purchases and resets it each January', () => {
+    const card = { id: 'aaa', product: cardProducts.aaaTravel };
+    const usage = new Map<string, number>();
+    const purchase = { card, usage, date: '2026-12-31', foreign: false };
+    const fuel = estimatePurchase({ ...purchase, category: 'gas', amount: 6990 });
+    expect(fuel.earned).toBeCloseTo(349.5);
+    if (!fuel.key) throw new Error('Expected a shared annual cap');
+    usage.set(fuel.key, fuel.bonusSpend);
+    const charging = estimatePurchase({ ...purchase, category: 'charging', amount: 20 });
+    expect(charging).toMatchObject({ key: fuel.key, earned: 0.6, bonusSpend: 10 });
+    expect(estimatePurchase({ ...purchase, category: 'gas', amount: 20, date: '2027-01-01' }).earned).toBe(1);
+  });
+
+  it.each([
+    ['UBER   *TRIP     HELP.UBER.COM', 'Taxi', 'rideshare'],
+    ['UBER *EATS', 'Restaurant, fast-food', 'dining'],
+    ['UNITED      0161234567890UNITED.COM', 'Holiday, trips, hotels', 'airlines'],
+    ['City Hotel', 'Holiday, trips, hotels', 'travel'],
+    ['Local club', 'Bars, alcohol', 'dining'],
+    ['Coffee kiosk', 'Cafe', 'dining'],
+    ['WM SUPERCENTER #1234', 'Groceries', 'walmart'],
+    ['WALGREENS #1234', 'Drug-store, chemist', 'pharmacy'],
+  ] as const)('estimates AAA purchases without bank codes using %s and %s', (note, category, expected) => {
+    const transaction = {
+      id: 'test',
+      accountId: 'aaa',
+      note,
+      categoryId: 'test',
+      amount: 100,
+      refAmount: 100,
+      currencyCode: 'USD',
+      transactionType: TRANSACTION_TYPES.expense,
+      time: new Date(2026, 11, 2),
+    } as TransactionModel;
+    const report = summarizeRewards({
+      cards: [{ id: 'aaa', product: cardProducts.aaaTravel }],
+      transactions: [transaction],
+      categoryName: () => category,
+      from: '2026-12-01',
+      to: '2026-12-31',
+      includeTransactionRewards: true,
+    });
+    const rate = expected === 'walmart' || expected === 'pharmacy' ? 1 : 3;
+    expect(report.byCard.get('aaa')?.categories.get(expected)?.earned).toBe(rate);
+    expect(report.byTransaction.get(transaction.id)).toMatchObject({ rate, verified: false });
+  });
+
+  it('uses merchant codes and exclusions for AAA while keeping issuer cash and spending categories intact', () => {
+    const purchase = (id: string, extra: Partial<TransactionModel> = {}) =>
+      ({
+        id,
+        accountId: 'aaa',
+        merchantName: id,
+        categoryId: 'Groceries',
+        amount: 100,
+        refAmount: 100,
+        currencyCode: 'USD',
+        transactionType: TRANSACTION_TYPES.expense,
+        time: new Date(2026, 11, 2),
+        ...extra,
+      }) as TransactionModel;
+    const rows = [
+      purchase('Walmart', { mcc: '5411' }),
+      purchase('Walgreens'),
+      purchase('Wallet', { note: 'PAYPAL *CAFE', mcc: '5812' }),
+      purchase('Pharmacy', { mcc: '5912' }),
+      purchase('Market', { mcc: '5411' }),
+      purchase('Cafe', { mcc: '5812' }),
+      purchase('Airline', { mcc: '3058' }),
+      purchase('Hotel', { mcc: '3501' }),
+      purchase('Rental', { mcc: '7512' }),
+      purchase('AAA Membership'),
+      purchase('Fuel', { mcc: '5542' }),
+      purchase('Verified', { mcc: '5411', issuerReportedCashReward: 1.5 }),
+    ];
+    const report = summarizeRewards({
+      cards: [{ id: 'aaa', product: cardProducts.aaaTravel }],
+      transactions: rows,
+      categoryName: (name) => name,
+      from: '2026-12-01',
+      to: '2026-12-31',
+      includeTransactionRewards: true,
+      includeSpendBreakdown: true,
+    });
+    expect(rows.map(({ id }) => report.byTransaction.get(id)?.cashBack)).toEqual([
+      1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 5, 1.5,
+    ]);
+    expect(report.spendingCategories.get('Groceries')?.spend).toBe(1200);
+    expect(report.byCard.get('aaa')?.baseSpending.spend).toBe(400);
+  });
+
   it('uses merchant evidence for rewards independently of the household spending category', () => {
     const purchase = (id: string, accountId: string, merchantName: string, extra: Partial<TransactionModel> = {}) =>
       ({

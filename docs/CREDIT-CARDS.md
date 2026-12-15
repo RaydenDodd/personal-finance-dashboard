@@ -30,6 +30,12 @@ Discover estimates assume activation on the first day of each quarter. The walle
 
 Discover calendar changes, card product assignments and point redemption selections are saved to your account. Open **Credit cards** in a browser with older wallet preferences to import them. For a generic feed, assign the card's issuer product once in the wallet. A saved Altitude Go points report or valuation can also identify a generic account. The pricing calculator uses today's modeled rewards, recorded caps and foreign fees and flags transactions above known available credit.
 
+## AAA Travel Advantage Visa Signature
+
+Choose **AAA Travel Advantage Visa Signature** for a generic Visa feed after confirming the product with the issuer. The wallet recognizes names containing AAA Travel Advantage automatically. Daily Advantage is a different product.
+
+Gas and EV charging share a $7,000 annual spending cap at 5% ($350 maximum cash back), then earn 1%. Eligible grocery stores, restaurants, travel and AAA purchases earn 3%. Other eligible purchases earn 1%. The wallet estimates rideshare trips as travel. A supercenter or drugstore purchase can remain in the Groceries budget without receiving the grocery bonus. Issuer cash takes priority when available. [AAA benefits](https://cluballiance.aaa.com/money/credit-cards) and [issuer terms](https://d.comenity.net/advantage/common/Legal/RewardsTermsAndConditionsDisclosure.xhtml).
+
 ## Credit cards in MCP
 
 `get_credit_card_rewards` is included in the core MoneyMatter tools with `finance:read`. It returns active cards you own, account-currency limits and available credit, issuer terms, cap progress, and USD rewards under the same rules as the wallet. Period totals distinguish issuer cash and purchase estimates, with spending grouped by budget category, rewards category, and rate. Ask for a page of purchases to see issuer cash, estimates, effective rates and cap splits. The latest saved credit score per source is available on request.

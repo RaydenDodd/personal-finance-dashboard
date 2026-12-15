@@ -110,7 +110,7 @@ Other instructions:
 8. For Chrome extenstion use Brave browser, not Chrome
 9. **Frontend env vars (`VITE_*`) must also be added to CI** – they are inlined at build time. Add as input + envkey in `.github/actions/frontend-docker-build/action.yml`, then pass the secret in `.github/workflows/image-to-docker-hub.yml`.
 10. **Git Commits and Pushes Require Explicit Owner Authorization**
-    - Do not create commits or push by default. The owner may explicitly authorize an agent to commit/push the requested changes to this fork; see AGENTS.md.
+    - Follow AGENTS.md for automatic scoped commits, pushes and Pi deployment of requested MoneyMatter changes after validation.
     - Never force-push, rewrite history or include unrelated changes.
 11. **CRITICAL: Migrations – Modify Existing Before Creating New**
     - **NEVER** create a new migration file if you can modify an existing one that was created during the current development process and has **not been merged to `dev`** yet.

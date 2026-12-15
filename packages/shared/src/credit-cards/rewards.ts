@@ -120,12 +120,16 @@ const ENTERTAINMENT_MERCHANT =
 const FUEL_MERCHANT =
   /^(?:exxon(?:\s*mobil)?|mobil|shell(?:\s+oil)?|chevron|sunoco|texaco|bp)(?:[\s#*-]+(?:\d.*|(?:gas|fuel|station)\b.*))?$/i;
 const TOLL_MERCHANT = /^e[- ]?zpass(?:va)?(?:[\s#*-]|$)/i;
+const THIRD_PARTY_PAYMENT = /^(?:paypal|venmo)(?:[\s*]|$)/i;
 
 function historicalRewardMerchant({
   merchantName,
   note,
 }: Pick<RewardTransaction, 'merchantName' | 'note'>): PurchaseCategory | undefined {
   const names = [merchantName?.trim() ?? '', note?.trim() ?? ''];
+  if (names.some((name) => /^walgreens(?:[\s.#*-]|$)/i.test(name))) return 'pharmacy';
+  if (names.some((name) => /^united(?: airlines?\b|\s+016\d{10})/i.test(name))) return 'airlines';
+  if (names.some((name) => /^aaa(?:\.com|\s+(?:membership|dues|tickets|club alliance))\b/i.test(name))) return 'aaa';
   if (names.some((name) => FUEL_MERCHANT.test(name))) return 'gas';
   if (names.some((name) => TOLL_MERCHANT.test(name))) return 'other';
   if (names.some((name) => AMTRAK_CONCESSION.test(name))) return 'dining';
@@ -157,6 +161,11 @@ export function classifyPurchase({
   const categoryName = name?.trim() ?? '';
   const namedOnlineRetail = purchaseCategories.onlineRetail.names.test(categoryName);
   if (mcc && /^3[012]\d{2}$/.test(mcc)) return 'airlines';
+  // Visa assigns individual codes to rental companies and hotel chains.
+  if (mcc && /^\d{4}$/.test(mcc)) {
+    const code = Number(mcc);
+    if ((code >= 3351 && code <= 3441) || (code >= 3501 && code <= 3838)) return 'travel';
+  }
   const match = categories.find(([, item]) => (item.mcc as readonly string[]).includes(mcc ?? ''));
   if ((issuerReportedOnlineRetail || namedOnlineRetail) && match?.[0] === 'departmentStores') return 'onlineRetail';
   if (match) return match[0];
@@ -273,6 +282,7 @@ export function estimatePurchase({
   foreign,
   usage,
   merchantCategory,
+  thirdPartyPayment = false,
   standaloneBar = false,
   prospective = false,
   localDate = calendarDate,
@@ -285,6 +295,7 @@ export function estimatePurchase({
   foreign: boolean;
   usage: Map<string, number>;
   merchantCategory?: BonusCategory;
+  thirdPartyPayment?: boolean;
   standaloneBar?: boolean;
   prospective?: boolean;
   localDate?: (time: Date) => string;
@@ -292,6 +303,7 @@ export function estimatePurchase({
   const { product } = card;
   if (!product) return { earned: 0, units: 0, bonusSpend: 0, potentialRate: 0, key: undefined, rule: undefined };
   const rule = product.rules.find((candidate) => {
+    if (thirdPartyPayment && product === cardProducts.aaaTravel) return false;
     if (foreign && candidate.domesticOnly) return false;
     const categoryMatches =
       category !== 'other' &&
@@ -615,6 +627,9 @@ export function summarizeRewards({
     const confirmedOnlineRetail =
       isBlueCash && transaction.tags?.some(({ name }) => name.trim().toLowerCase() === AMEX_ONLINE_RETAIL_TAG);
     const note = transaction.note ?? '';
+    const thirdPartyPayment = [note, transaction.merchantName ?? ''].some((value) =>
+      THIRD_PARTY_PAYMENT.test(value.trim()),
+    );
     const merchantDescription = `${note} ${transaction.merchantName ?? ''}`;
     const retailer =
       merchantMatch === 'walmart' || merchantMatch === 'target' || merchantMatch === 'wholesale'
@@ -690,7 +705,7 @@ export function summarizeRewards({
                 });
       const broadDining = BROAD_DINING_LABEL.test(name);
       const eligibleDiningFallback =
-        card.product === cardProducts.altitudeGo &&
+        (card.product === cardProducts.altitudeGo || card.product === cardProducts.aaaTravel) &&
         !transaction.mcc &&
         !merchantEvidence &&
         classified === 'other' &&
@@ -713,6 +728,7 @@ export function summarizeRewards({
         foreign,
         usage,
         merchantCategory: quarterMerchant,
+        thirdPartyPayment,
         standaloneBar,
         localDate,
       });
@@ -820,6 +836,7 @@ export function summarizeRewards({
                 foreign,
                 usage,
                 merchantCategory: quarterMerchant,
+                thirdPartyPayment,
                 standaloneBar,
                 localDate,
               }).bonusSpend > 0,

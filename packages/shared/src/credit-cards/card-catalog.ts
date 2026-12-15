@@ -16,6 +16,12 @@ export const purchaseCategories = {
   },
   rideshare: { label: 'Taxis & rideshare', mcc: ['4121'], names: /^(rideshare|taxi|taxis)$/i },
   airlines: { label: 'Airlines', mcc: ['4511'], names: /^(airlines?|airfare|flights?|air travel)$/i },
+  travel: {
+    label: 'Hotels, car rentals & other travel',
+    mcc: ['4411', '4722', '7011', '7512'],
+    names: /^(?:travel|holiday, trips, hotels|hotels?|lodging|car rentals?|rental cars?|cruises?|travel agencies)$/i,
+  },
+  aaa: { label: 'AAA purchases', mcc: [], names: /^aaa(?: purchases?| membership)?$/i },
   departmentStores: { label: 'Department stores', mcc: ['5311'], names: /^department stores?$/i },
   amazon: { label: 'Amazon.com', mcc: [], names: /^amazon(?:\.com)?$/i },
   target: { label: 'Target', mcc: [], names: /^target(?:\.com)?$/i },
@@ -98,6 +104,57 @@ const amexRule = (label: string, category: BonusCategory, detail: string): Rewar
 });
 
 export const cardProducts = {
+  aaaTravel: {
+    name: 'AAA Travel Advantage Visa Signature',
+    match: /\baaa[\s®-]+travel[\s®-]+advantage\b/i,
+    art: 'aaa-travel.webp',
+    baseRate: 1,
+    foreignFee: 0,
+    source: 'https://d.comenity.net/advantage/common/Legal/RewardsTermsAndConditionsDisclosure.xhtml',
+    benefits:
+      'No annual or foreign transaction fees. Cash back expires five years after posting. Purchases through third-party payment accounts such as PayPal and Venmo earn the base rate.',
+    redemptions: [
+      { method: 'Statement credit or U.S. direct deposit', value: '$1 per $1 in cash back, starting at $5' },
+      { method: 'Participating AAA clubs and call centers', value: '$1.05 per $1 on eligible purchases' },
+      { method: 'Gift cards and merchandise', value: 'Check the quoted value in the rewards catalog' },
+    ],
+    rules: [
+      {
+        label: 'Gas & EV charging',
+        categories: ['gas', 'charging'],
+        rate: 5,
+        cap: 7000,
+        detail:
+          'Gas stations and EV charging share a $350 cash back maximum each calendar year at 5%. Additional purchases earn 1%.',
+      },
+      {
+        label: 'Grocery stores',
+        categories: ['groceries'],
+        rate: 3,
+        detail: 'Qualifying grocery stores. Estimates exclude superstores, wholesale clubs and drugstores.',
+      },
+      {
+        label: 'Restaurants',
+        categories: ['dining'],
+        rate: 3,
+        detail: 'Qualifying restaurants, cafés and fast food. The merchant code determines eligibility.',
+      },
+      {
+        label: 'Travel',
+        categories: ['airlines', 'travel', 'rideshare'],
+        rate: 3,
+        detail:
+          'Includes eligible airfare, lodging and car rentals. Rideshare is estimated as travel. Merchant codes can vary.',
+      },
+      {
+        label: 'AAA purchases',
+        categories: ['aaa'],
+        rate: 3,
+        detail:
+          'Eligible purchases directly from participating AAA clubs or AAA.com. Restrictions apply to insurance, extended warranties and third-party services.',
+      },
+    ],
+  },
   attune: {
     name: 'Wells Fargo Attune',
     match: /\battune\b/i,

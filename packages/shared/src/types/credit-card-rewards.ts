@@ -17,6 +17,8 @@ export const CREDIT_CARD_REWARD_CATEGORIES = [
   'transit',
   'rideshare',
   'airlines',
+  'travel',
+  'aaa',
   'departmentStores',
   'amazon',
   'target',
