@@ -20,6 +20,10 @@ Chart-range changes filter the cached dates; other widgets share both the fronte
 
 The chart defaults to one combined dollar-value line. Account lines are an explicit option. Supported partial values are account/holdings values, not deposit-adjusted investment returns. The coverage dialog lists first imported purchases, missing price ranges and quantity discrepancies against real observations.
 
+### Sparse retirement plan valuations
+
+For Alight plans with verified funding and dated whole-account observations, daily replay keeps partial fund prices out of the account total. On incomplete pricing days, the partial series carries the last whole-account mark plus verified net external flows since that mark for up to 35 days. The estimate expires after that window or an uncovered transfer. Unknown quantities and unsupported currencies do not receive estimates. A fresh complete mark resets the calculation. Missing NAVs remain missing in coverage and no prices or daily observations are created. When importing plan activity, supply dated plan balances and identify any calculated whole-account marks by their source. Reconcile reinvestments and fee sales within the plan, separately from external funding.
+
 ## Current focused-history read optimizations
 
 The focused history endpoint is used by Portfolio Performance, Value vs. Invested Capital and Portfolio Comparison; Benchmark Comparison combines it with its broad benchmark projection. The worker updates persisted daily account values independently of the broad read model. Short ranges can also use intraday account history. Optional capital, period opening (`gainFrom`) and events control return/event work; a chart-mode change on Portfolio Performance does not change the request, because its gain and return summary always needs capital and the selected opening date.

@@ -26,17 +26,28 @@ import Big from 'big.js';
 
 import { sum } from './math';
 import { nativeExternalFlow } from './native-transfer';
+import { planHistoryEstimates } from './plan-history';
 import { positionEvidence } from './position-evidence';
 import { sourceQuantityEvidence } from './source-quantity-evidence';
 
-export function prepareHistoryPriceIndex(prices: SecurityPriceRow[], priceDate: typeof investmentPriceDate, sharedUnitFactor?: ReturnType<typeof createShareUnitFactor>) {
+export function prepareHistoryPriceIndex(
+  prices: SecurityPriceRow[],
+  priceDate: typeof investmentPriceDate,
+  sharedUnitFactor?: ReturnType<typeof createShareUnitFactor>,
+) {
   const shareUnitFactor = sharedUnitFactor ?? createShareUnitFactor(prices, priceDate);
   const findPrice = createFindPriceForDate(buildPriceLookup(prices, priceDate, true, shareUnitFactor));
-  const observed = new Set(prices.map((p) => {
-    const canonicalDaily = new Date(p.date).toISOString().endsWith('T00:00:00.000Z');
-    return `${p.securityId}:${canonicalDaily ? priceDate(p.date) : priceDate(p.priceAsOf ?? p.date, false)}`;
-  }));
-  return { shareUnitFactor, findPrice, hasObserved: (securityId: string, date: string) => observed.has(`${securityId}:${date}`) };
+  const observed = new Set(
+    prices.map((p) => {
+      const canonicalDaily = new Date(p.date).toISOString().endsWith('T00:00:00.000Z');
+      return `${p.securityId}:${canonicalDaily ? priceDate(p.date) : priceDate(p.priceAsOf ?? p.date, false)}`;
+    }),
+  );
+  return {
+    shareUnitFactor,
+    findPrice,
+    hasObserved: (securityId: string, date: string) => observed.has(`${securityId}:${date}`),
+  };
 }
 
 /** Prepared indexes are independent by security: preserve all input observations,
@@ -46,13 +57,16 @@ export class HistoryPriceIndexCache {
 
   prepare(groups: ReadonlyMap<string, SecurityPriceRow[]>, dateKey: typeof investmentPriceDate, retain: boolean) {
     const active = new Map<string, { rows: SecurityPriceRow[]; index: ReturnType<typeof prepareHistoryPriceIndex> }>();
-    let reused = 0, totalRows = 0;
+    let reused = 0,
+      totalRows = 0;
     for (const [id, rows] of groups) {
       totalRows += rows.length;
       const old = retain ? this.entries.get(id) : undefined;
       const same = old && old.rows.length === rows.length && rows.every((row, i) => row === old.rows[i]);
-      if (same) { active.set(id, old); reused++; }
-      else active.set(id, { rows, index: prepareHistoryPriceIndex(rows, dateKey) });
+      if (same) {
+        active.set(id, old);
+        reused++;
+      } else active.set(id, { rows, index: prepareHistoryPriceIndex(rows, dateKey) });
     }
     this.entries = retain && totalRows <= 200000 ? active : new Map();
     return {
@@ -134,13 +148,7 @@ export function buildHistory({
   transactions = [
     ...transactions,
     ...brokers.flatMap(
-      (b) =>
-        sourceQuantityEvidence(
-          b.portfolioId,
-          b.data,
-          securities,
-          nativeByPortfolio.get(b.portfolioId) ?? [],
-        ).rows,
+      (b) => sourceQuantityEvidence(b.portfolioId, b.data, securities, nativeByPortfolio.get(b.portfolioId) ?? []).rows,
     ),
   ].sort((a, b) => +new Date(a.date) - +new Date(b.date));
   const liveDay = easternDate();
@@ -167,7 +175,8 @@ export function buildHistory({
   )
     dates.push(d.toISOString().slice(0, 10));
   if (sampleTimes) dates.splice(0, dates.length, ...sampleTimes);
-  if (positionDates) dates.splice(0, dates.length, ...[...new Set(positionDates)].filter((d) => d >= starts[0]! && d <= today).sort());
+  if (positionDates)
+    dates.splice(0, dates.length, ...[...new Set(positionDates)].filter((d) => d >= starts[0]! && d <= today).sort());
   const dateSet = new Set(dates);
   const transactionsByPortfolio = Map.groupBy(transactions, (t) => String(t.portfolioId));
   const transfersByDay = Map.groupBy(transfers, (t) => t.date);
@@ -190,7 +199,8 @@ export function buildHistory({
   const byBroker = new Map(brokers.map((b) => [b.portfolioId, b]));
   const byPortfolio = new Map<string, Map<string, string | null>>();
   const knownByPortfolio = new Map<string, Map<string, string | null>>();
-  const { shareUnitFactor, findPrice, hasObserved } = preparedPriceIndex ?? prepareHistoryPriceIndex(prices, priceDate, sharedUnitFactor);
+  const { shareUnitFactor, findPrice, hasObserved } =
+    preparedPriceIndex ?? prepareHistoryPriceIndex(prices, priceDate, sharedUnitFactor);
   const securityById = new Map<string, Securities>(securities.map((s) => [s.id, s]));
   const sessionPriceDates = new Map<string, string>();
   const stockPriceDay = (date: string) => {
@@ -212,7 +222,10 @@ export function buildHistory({
       .sort((a, b) => a.asOf.localeCompare(b.asOf));
     const snapshotsByDay = Map.groupBy(snapshots, (s) => investmentPriceDate(s.asOf));
     const anchors = positionEvidence(snapshots, txs, shareUnitFactor);
-    const firstCompleteAnchor = anchors.filter((a) => a.complete).map((a) => investmentPriceDate(a.asOf)).sort()[0];
+    const firstCompleteAnchor = anchors
+      .filter((a) => a.complete)
+      .map((a) => investmentPriceDate(a.asOf))
+      .sort()[0];
     const missing = new Map<string, Set<string>>(),
       unknown = new Map<string, Set<string>>(),
       badFx = new Set<string>();
@@ -271,9 +284,9 @@ export function buildHistory({
             ? findPrice(securityId, prior)
             : null;
         if (price !== null) return price;
-        const snapshot = snapshotsByDay.get(date)?.findLast(
-          (s) => s.positions?.some((p) => p.securityId === securityId && p.marketValue !== null),
-        );
+        const snapshot = snapshotsByDay
+          .get(date)
+          ?.findLast((s) => s.positions?.some((p) => p.securityId === securityId && p.marketValue !== null));
         const p = snapshot?.positions.find((p) => p.securityId === securityId);
         const qty = p ? Number(p.quantity) * shareUnitFactor(securityId, date) : 0;
         return p?.marketValue != null && qty > 0 ? Number(p.marketValue) / qty : null;
@@ -296,7 +309,10 @@ export function buildHistory({
       positionAnchorsByPortfolio: new Map([[id, anchors]]),
       onHoldingValue: (row) => {
         if (!Number.isFinite(row.value)) return;
-        if (positionDates) { onHoldingValue?.(row); return; }
+        if (positionDates) {
+          onHoldingValue?.(row);
+          return;
+        }
         const old = priced.get(row.date) ?? { value: new Big(0), count: 0 };
         old.value = old.value.plus(row.value);
         old.count++;
@@ -325,6 +341,22 @@ export function buildHistory({
       });
       for (const [date, value] of cash) cashByDate.set(date, String(value));
     }
+    const plan = !sampleTimes && currencyCode === 'USD' && broker?.data.broker === 'alight';
+    const selectedPlan = new Set([id]);
+    const estimates = plan
+      ? planHistoryEstimates(
+          broker.data,
+          transfers
+            .filter((t) => !t.isAdjustment && (t.fromPortfolioId === id || t.toPortfolioId === id))
+            .map((t) => ({
+              date: t.date,
+              amount: nativeExternalFlow(t, selectedPlan),
+              description: t.description ?? '',
+            })),
+          supportedDates,
+          liveDay,
+        )
+      : undefined;
     for (const d of supportedDates) {
       const p = priced.get(d),
         missingPrices = [...(missing.get(d) ?? [])],
@@ -333,7 +365,10 @@ export function buildHistory({
       const holdings = p ? p.value.toString() : hasUnknown ? null : String(replay.get(d) ?? 0);
       const cash = cashByDate.get(d);
       const subtotal = holdings !== null ? new Big(holdings).plus(cash ?? 0).toString() : (cash ?? null);
-      known.set(d, subtotal);
+      known.set(
+        d,
+        plan && hasUnknown ? (unknownQuantities.length || badFx.has(d) ? null : (estimates?.get(d) ?? null)) : subtotal,
+      );
       const universeKnown = !broker || (firstCompleteAnchor !== undefined && firstCompleteAnchor <= d);
       values.set(d, universeKnown && cash !== undefined && !hasUnknown ? subtotal : null);
       onCoverage?.({

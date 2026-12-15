@@ -243,7 +243,12 @@ export async function refreshNextAccountHistory(userId?: number) {
             `Records begin ${first}; no position is evidenced in 2019. If this account was open earlier, supply earlier purchases or a dated holdings statement.`,
           ]
         : []),
-      ...(!snapshots.some((s) => s.cash !== null) && broker
+      ...(broker?.data.broker === 'alight'
+        ? [
+            'Between plan balances, partial values carry the last balance plus verified net contributions for up to 35 days. Import balance history for exact daily values.',
+          ]
+        : []),
+      ...(!snapshots.some((s) => s.cash !== null) && broker && !broker.data.accountObservations?.length
         ? ['Cash is not recorded on historical dates; the line shows supported holdings values.']
         : []),
     ],
