@@ -18,6 +18,7 @@ import { Big } from 'big.js';
 import { Op } from 'sequelize';
 
 import { lockBrokerImportRow } from '../broker-import-provenance';
+import { isPlanFund } from '../plan-fund';
 import { calculateCashDelta } from './cash-balance-utils';
 import { resolveSettlement } from './settlement-utils';
 
@@ -170,6 +171,7 @@ const createInvestmentTransactionImpl = async (params: CreateTxParams) => {
     price,
     fees,
     holdingCurrencyCode: holding.currencyCode,
+    planNav: !!params.sourceRowId && isPlanFund(holding.security),
     settlementCurrencyCode: params.settlementCurrencyCode,
     settlementAmount: params.settlementAmount,
     settlementFees: params.settlementFees,

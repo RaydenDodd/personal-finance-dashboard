@@ -16,6 +16,7 @@ import { refreshCompanyClassifications } from '../company-classifications';
 import { dataProviderFactory } from '../data-providers';
 import { BulkPriceData, toProviderSymbol } from '../data-providers/base-provider';
 import { fetchCoinbaseQuotes } from '../data-providers/coinbase-quotes';
+import { isPlanFund } from '../plan-fund';
 import { bucketByUtcDay, startOfDayUtc } from './pricing-anchor';
 
 /**
@@ -142,6 +143,7 @@ const securitiesPricesSyncImpl = async (options: SyncOptions): Promise<Securitie
     securitiesFromDb = [...new Map([...securitiesFromDb, ...benchmarks].map((s) => [s.id, s])).values()];
   }
 
+  securitiesFromDb = securitiesFromDb.filter((security) => !isPlanFund(security));
   if (securitiesFromDb.length === 0) {
     logger.info(`[${label}] No securities with holdings found for sync`);
     return {

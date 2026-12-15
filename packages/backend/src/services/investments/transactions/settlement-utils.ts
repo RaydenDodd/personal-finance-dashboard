@@ -31,6 +31,7 @@ interface ResolvedSettlement {
 }
 
 interface ResolveSettlementParams {
+  planNav?: boolean;
   category: INVESTMENT_TRANSACTION_CATEGORY;
   quantity: string;
   price: string;
@@ -98,6 +99,26 @@ export function resolveSettlement(params: ResolveSettlementParams): ResolvedSett
           message:
             'For settlement in the security currency omit settlementFees — the fee is derived as the difference between settlementAmount and quantity × price.',
         });
+      }
+      // Plan exports round units and NAV independently. Validate the reported cents
+      // before accepting them, without manufacturing a fee from sub-cent precision.
+      if (
+        params.planNav &&
+        holdingCurrencyCode === 'USD' &&
+        new Big(fees || '0').eq(0) &&
+        (category === INVESTMENT_TRANSACTION_CATEGORY.buy || category === INVESTMENT_TRANSACTION_CATEGORY.sell)
+      ) {
+        if (!new Big(settlementAmount).eq(notional.toFixed(2)))
+          throw new ValidationError({ message: 'Plan settlement does not match units times NAV to the cent.' });
+        const amount = new Big(settlementAmount).toFixed(DECIMAL_SCALE);
+        return {
+          fees: '0',
+          amount,
+          settlementCurrencyCode,
+          settlementAmount: amount,
+          settlementFees: '0',
+          settlementRate: '1',
+        };
       }
       resolvedFees = isCashIn ? notional.minus(new Big(settlementAmount)) : new Big(settlementAmount).minus(notional);
       if (resolvedFees.lt(0)) {

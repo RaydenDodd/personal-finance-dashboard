@@ -6,6 +6,7 @@ import { withTransaction } from '@services/common/with-transaction';
 
 import { dataProviderFactory } from '../data-providers';
 import { toProviderSymbol } from '../data-providers/base-provider';
+import { isPlanFund } from '../plan-fund';
 import { upsertSecuritiesFromSearch } from '../securities-manage';
 
 interface AddSecurityFromSearchParams {
@@ -40,7 +41,7 @@ const addSecurityFromSearchImpl = async ({
   // every user shares.
   const priceQuerySymbol = security.priceQuerySymbol;
 
-  if (!skipPriceFetch) {
+  if (!skipPriceFetch && !isPlanFund(security)) {
     try {
       const provider = dataProviderFactory.getProvider(security.providerName);
       // TODO: consider using composite provider here

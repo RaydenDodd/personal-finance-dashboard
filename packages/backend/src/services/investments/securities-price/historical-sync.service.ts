@@ -12,6 +12,7 @@ import { fetchCoinbaseHistory } from '@services/investments/data-providers/coinb
 import { subYears, subDays } from 'date-fns';
 import { Op } from 'sequelize';
 
+import { isPlanFund } from '../plan-fund';
 import { bucketByUtcDay, startOfDayUtc, uniquePriceObservations } from './pricing-anchor';
 
 // CoinGecko Demo tier only serves up to 1 year of history. Stocks (Yahoo etc.)
@@ -31,6 +32,8 @@ const syncHistoricalPricesImpl = async (
   if (!security) {
     throw new NotFoundError({ message: `Security with ID ${securityId} not found` });
   }
+
+  if (isPlanFund(security)) return { count: 0 };
 
   const endDate = new Date();
   const yearsBack = security.assetClass === ASSET_CLASS.crypto ? CRYPTO_BACKFILL_YEARS : STOCK_BACKFILL_YEARS;

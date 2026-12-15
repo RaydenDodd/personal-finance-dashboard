@@ -92,7 +92,7 @@ export const brokerDataSchema = z.object({
     )
     .max(500)
     .optional(),
-  broker: z.enum(['m1', 'robinhood', 'fidelity', 'public', 'vanguard']),
+  broker: z.enum(['m1', 'robinhood', 'fidelity', 'public', 'vanguard', 'alight']),
   accountKey: z.string().min(1).max(100),
   snapshots: z.array(brokerSnapshotSchema).max(500).default([]),
   documents: z

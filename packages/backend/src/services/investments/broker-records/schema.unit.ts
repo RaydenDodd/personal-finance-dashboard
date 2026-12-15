@@ -20,6 +20,10 @@ const snapshot = {
   lots: [],
 };
 describe('Broker evidence', () => {
+  it('keeps Alight plan events under their own broker identity', () => {
+    const data = { broker: 'alight', accountKey: 'plan', sourceEvents: [{ fund: 'Equity', units: '0.123456' }] };
+    expect(brokerDataSchema.parse(data)).toMatchObject(data);
+  });
   it('keeps a date-only aggregate report separate from position anchors and rejects inconsistent totals', () => {
     const report = {
       id: 'aggregate',
