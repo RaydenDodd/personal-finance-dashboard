@@ -97,6 +97,40 @@ export function sameReferencedPrincipalMovement(record: PrincipalImportRecord, f
   );
 }
 
+// A posted plan allocation can verify an earlier estimate only on an exact
+// movement match. A nearby payday alone is not evidence of the allocation.
+export function matchesPlanAllocation(record: PrincipalImportRecord, existing: FinanceCashFlow) {
+  const e = record.evidence;
+  if (
+    record.source !== 'csv' ||
+    !record.verified ||
+    existing.verified === false ||
+    record.type !== 'contribution' ||
+    record.date !== existing.date ||
+    !sameReferencedPrincipalMovement(record, existing) ||
+    e?.verifiedComponents !== true ||
+    typeof e.documentSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(e.documentSha256)
+  )
+    return false;
+  const parts = [e.employeeAmount, e.employerAmount, e.employerMatchAmount, e.employerOtherAmount];
+  if (
+    !parts.every(
+      (n) =>
+        typeof n === 'number' &&
+        Number.isFinite(n) &&
+        n >= 0 &&
+        n < 1e12 &&
+        Math.abs(n * 100 - Math.round(n * 100)) < 0.0001,
+    )
+  )
+    return false;
+  return (
+    cents(Number(e.employeeAmount)) + cents(Number(e.employerAmount)) === cents(record.amount) &&
+    cents(Number(e.employerMatchAmount)) + cents(Number(e.employerOtherAmount)) === cents(Number(e.employerAmount))
+  );
+}
+
 export function cashFlowIdFromNote(note: string | undefined): string | null {
   return (
     /MoneyMatter cash-flow:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(

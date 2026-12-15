@@ -5,6 +5,7 @@ import {
   isRecordedDate,
   isReturnOrAwardDescription,
   matchPrincipalEvidence,
+  matchesPlanAllocation,
   selectPrincipalTransferRule,
 } from './principal-matching';
 import type { PrincipalImportRecord } from './principal-types';
@@ -35,6 +36,28 @@ const flow = (extra: Partial<FinanceCashFlow> = {}): FinanceCashFlow => ({
   ...extra,
 });
 describe('principal evidence reconciliation', () => {
+  it('requires exact, documented plan source components before verifying a prior estimate', () => {
+    const evidence = {
+      verifiedComponents: true,
+      employeeAmount: 150,
+      employerAmount: 50,
+      employerMatchAmount: 30,
+      employerOtherAmount: 20,
+      documentSha256: 'a'.repeat(64),
+    };
+    const r = record({ source: 'csv', evidence });
+    const matched = flow({ date: r.date });
+    expect(matchesPlanAllocation(r, matched)).toBe(true);
+    expect(matchesPlanAllocation(r, flow())).toBe(false);
+    for (const change of [
+      { documentSha256: '' },
+      { employeeAmount: 149 },
+      { employerMatchAmount: 29 },
+      { employerAmount: -2 },
+      { employeeAmount: 150.001 },
+    ])
+      expect(matchesPlanAllocation({ ...r, evidence: { ...evidence, ...change } }, matched)).toBe(false);
+  });
   it('uses the same funding destination across description case variants and refuses conflicting confirmations', () => {
     const rule = {
       id: 'a',

@@ -14,6 +14,7 @@ import {
   isRecordedDate,
   isReturnOrAwardDescription,
   matchPrincipalEvidence,
+  matchesPlanAllocation,
   normalizePrincipalDescription,
   PRINCIPAL_AUTOMATION_START,
   principalRecordFingerprintInput,
@@ -258,13 +259,14 @@ async function writeRecord(
 }
 
 /** Attach verified payroll splits to a matched movement without adding its amount again. */
-async function mergePayrollComponents(
+async function mergeContributionComponents(
   userId: number,
   existing: FinanceCashFlow,
   record: PrincipalImportRecord,
   transaction: Transaction,
 ) {
-  if (record.source !== 'payroll' || record.evidence?.verifiedComponents !== true) return;
+  const plan = matchesPlanAllocation(record, existing);
+  if ((!plan && record.source !== 'payroll') || record.evidence?.verifiedComponents !== true) return;
   const employee = Number(record.evidence.employeeAmount),
     employer = Number(record.evidence.employerAmount);
   if (
@@ -288,11 +290,20 @@ async function mergePayrollComponents(
     employerAmount: employer,
     employerMatchAmount: record.evidence.employerMatchAmount,
     employerOtherAmount: record.evidence.employerOtherAmount,
-    payrollStatementIds: record.evidence.payrollStatementIds,
-    payrollSourceHashes: record.evidence.payrollSourceHashes,
-    payrollEmploymentId: record.evidence.payrollEmploymentId,
-    payrollSourceId: record.sourceId,
-    payrollSourceKey: record.sourceKey,
+    ...(plan
+      ? {
+          planSourceId: record.sourceId,
+          planSourceKey: record.sourceKey,
+          planDocumentSha256: record.evidence.documentSha256,
+          estimated: false,
+        }
+      : {
+          payrollStatementIds: record.evidence.payrollStatementIds,
+          payrollSourceHashes: record.evidence.payrollSourceHashes,
+          payrollEmploymentId: record.evidence.payrollEmploymentId,
+          payrollSourceId: record.sourceId,
+          payrollSourceKey: record.sourceKey,
+        }),
   };
   if (stableJson(evidence) === stableJson(existing.evidence)) return;
   await execute(
@@ -302,7 +313,7 @@ async function mergePayrollComponents(
   );
   await audit(
     userId,
-    'principal.payroll-components-linked',
+    plan ? 'principal.plan-components-linked' : 'principal.payroll-components-linked',
     existing.id,
     { before: existing.evidence, after: evidence, amountUnchanged: true },
     transaction,
@@ -431,7 +442,7 @@ export async function importPrincipalRecords(
           const matched = sameReferencedPrincipalMovement(record, flowRow(previous));
           if (matched) {
             await references(userId, previous.id, record, transaction);
-            await mergePayrollComponents(userId, flowRow(previous), record, transaction);
+            await mergeContributionComponents(userId, flowRow(previous), record, transaction);
             result.linked++;
             continue;
           }
@@ -477,7 +488,7 @@ export async function importPrincipalRecords(
           continue;
         }
         await references(userId, existing.id, record, transaction);
-        await mergePayrollComponents(userId, existing, record, transaction);
+        await mergeContributionComponents(userId, existing, record, transaction);
         result.linked++;
         continue;
       }
@@ -498,7 +509,7 @@ export async function importPrincipalRecords(
       }
       if (matched.match) {
         await references(userId, matched.match.id, record, transaction);
-        await mergePayrollComponents(userId, matched.match, record, transaction);
+        await mergeContributionComponents(userId, matched.match, record, transaction);
         result.linked++;
         continue;
       }
