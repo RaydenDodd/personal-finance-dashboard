@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { creditUsage, summarizeCreditUsage } from '@/common/utils/credit-utilization';
+import CardArtwork from '@/components/common/card-artwork.vue';
 import PageWrapper from '@/components/common/page-wrapper.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
@@ -406,21 +407,7 @@ function viewRewardPurchases({
                     :aria-controls="expanded === card.id ? `wallet-${card.id}` : undefined"
                     @click="expanded = expanded === card.id ? undefined : card.id"
                   >
-                    <!-- The Attune photo includes a white edge outside the card artwork. -->
-                    <img
-                      v-if="card.product?.art"
-                      :src="`/card-art/${card.product.art}`"
-                      alt=""
-                      :class="
-                        cn(
-                          'pointer-events-none absolute object-cover',
-                          card.product.art === 'aaa-travel.webp'
-                            ? 'top-[62.95cqi] left-0 h-[100cqi] w-[62.95cqi] origin-top-left -rotate-90'
-                            : 'inset-x-0 top-0 aspect-[1.586] w-full',
-                          card.product.art === 'attune.jpg' && 'scale-105',
-                        )
-                      "
-                    />
+                    <CardArtwork v-if="card.product?.art" :art="card.product.art" />
                     <span
                       v-else
                       class="from-primary/30 to-accent text-primary-text absolute inset-x-0 top-0 grid aspect-[1.586] w-full place-items-center bg-linear-to-br"

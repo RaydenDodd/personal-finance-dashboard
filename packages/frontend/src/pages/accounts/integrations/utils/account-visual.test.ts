@@ -62,10 +62,10 @@ describe('resolveAccountVisual', () => {
       providerType: BANK_PROVIDER_TYPE.SIMPLEFIN,
       type: 'bank',
       currency: 'USD',
-      metadata: { institutionDomain: 'vanguard.com' },
+      metadata: { institutionDomain: 'example.com' },
     });
     expect(visual).toMatchObject({ kind: 'favicon', code: 'USD' });
-    expect((visual as { src: string }).src).toContain('https://img.logo.dev/vanguard.com');
+    expect((visual as { src: string }).src).toContain('https://img.logo.dev/example.com');
   });
 
   it('falls back to the currency chip when no logo.dev token is configured', () => {
@@ -75,7 +75,7 @@ describe('resolveAccountVisual', () => {
         providerType: BANK_PROVIDER_TYPE.SIMPLEFIN,
         type: 'bank',
         currency: 'USD',
-        metadata: { institutionDomain: 'vanguard.com' },
+        metadata: { institutionDomain: 'example.com' },
       }),
     ).toEqual({ kind: 'currency', code: 'USD' });
     vi.stubEnv('VITE_LOGO_DEV_TOKEN', 'test-token');

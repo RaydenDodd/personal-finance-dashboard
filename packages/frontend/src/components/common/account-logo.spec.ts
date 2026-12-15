@@ -1,6 +1,7 @@
+import { getCardArtwork, getDisplayAccountCategory } from '@/components/common/account-artwork';
 import AccountLogo from '@/components/common/account-logo.vue';
 import BrandLogo from '@/components/common/brand-logo.vue';
-import { ACCOUNT_CATEGORIES, type AccountModel } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, ACCOUNT_TYPES, type AccountModel } from '@bt/shared/types';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
@@ -30,7 +31,8 @@ const mountLogo = ({
   category?: ACCOUNT_CATEGORIES;
   solid?: boolean;
   attrs?: Record<string, unknown>;
-}) => mount(AccountLogo, { props: { account, category, solid }, attrs });
+}) =>
+  mount(AccountLogo, { props: { account, category, solid }, attrs, global: { mocks: { $t: (key: string) => key } } });
 
 describe('AccountLogo', () => {
   describe('1. Brand branch', () => {
@@ -41,7 +43,8 @@ describe('AccountLogo', () => {
       expect(brandLogo.exists()).toBe(true);
       expect(brandLogo.props('domain')).toBe('monobank.ua');
       expect(brandLogo.props('name')).toBe('Everyday');
-      expect(wrapper.find('svg').exists()).toBe(false);
+      expect(wrapper.get('[role="img"]').classes()).toContain('bg-account-checking');
+      expect(wrapper.get('svg').classes()).toContain('lucide-wallet');
     });
 
     it('renders the brand logo when the account has custom initials', () => {
@@ -53,13 +56,14 @@ describe('AccountLogo', () => {
       expect(brandLogo.props('color')).toBe('#7355be');
     });
 
-    it('passes the consumer class through to the brand logo', () => {
+    it('sizes the branded account and badge together', () => {
       const wrapper = mountLogo({
         account: buildAccount({ logoDomain: 'monobank.ua' }),
         attrs: { class: 'size-12' },
       });
 
-      expect(wrapper.findComponent(BrandLogo).classes()).toContain('size-12');
+      expect(wrapper.classes()).toContain('size-12');
+      expect(wrapper.findComponent(BrandLogo).classes()).toContain('size-full');
     });
   });
 
@@ -93,6 +97,42 @@ describe('AccountLogo', () => {
     });
   });
 
+  it('renders the wallet artwork and falls back to the category icon on image errors', async () => {
+    const account = buildAccount({ name: 'AAA Travel Advantage Visa', accountCategory: ACCOUNT_CATEGORIES.creditCard });
+    const wrapper = mountLogo({ account });
+    expect(wrapper.get('img').attributes('src')).toBe('/card-art/aaa-travel.webp');
+    expect(wrapper.get('img').classes()).toContain('-rotate-90');
+    expect(wrapper.get('[role="img"]').classes()).toContain('bg-account-credit');
+    await wrapper.get('img').trigger('error');
+    expect(wrapper.find('img').exists()).toBe(false);
+    expect(wrapper.get('svg').classes()).toContain('lucide-credit-card');
+  });
+
+  it('uses the assigned product for generic cards and preserves custom logos', () => {
+    const account = {
+      ...buildAccount({ name: 'Credit Card', accountCategory: ACCOUNT_CATEGORIES.creditCard }),
+      id: 'sample',
+    };
+    expect(getCardArtwork(account, { creditCardPreferences: { sample: { product: 'altitudeGo' } } })).toBe(
+      'altitude-go.png',
+    );
+    const wrapper = mountLogo({ account: { ...account, name: 'Attune', logoInitials: 'A' } });
+    expect(wrapper.findComponent(BrandLogo).props('initials')).toBe('A');
+    expect(wrapper.get('[role="img"]').classes()).toContain('bg-account-credit');
+  });
+
+  it('identifies checking, savings and brokerage products without recategorizing cash', () => {
+    const cash = { ...buildAccount({ accountCategory: ACCOUNT_CATEGORIES.cash }), type: ACCOUNT_TYPES.simplefin };
+    expect(getDisplayAccountCategory({ ...cash, name: 'Everyday Checking' })).toBe(ACCOUNT_CATEGORIES.currentAccount);
+    expect(getDisplayAccountCategory({ ...cash, name: 'Performance Savings' })).toBe(ACCOUNT_CATEGORIES.saving);
+    expect(getDisplayAccountCategory({ ...cash, name: 'Checking', type: ACCOUNT_TYPES.system })).toBe(
+      ACCOUNT_CATEGORIES.cash,
+    );
+    expect(
+      getDisplayAccountCategory({ ...cash, accountCategory: ACCOUNT_CATEGORIES.general, logoDomain: 'public.com' }),
+    ).toBe(ACCOUNT_CATEGORIES.investment);
+  });
+
   describe('3. Category prop', () => {
     it('overrides account.accountCategory for the chip', () => {
       const wrapper = mountLogo({
@@ -112,14 +152,15 @@ describe('AccountLogo', () => {
       expect(wrapper.find('svg').classes()).toContain('lucide-banknote');
     });
 
-    it('does not affect the brand branch', () => {
+    it('overrides the badge without replacing the brand', () => {
       const wrapper = mountLogo({
         account: buildAccount({ logoDomain: 'monobank.ua' }),
         category: ACCOUNT_CATEGORIES.saving,
       });
 
       expect(wrapper.findComponent(BrandLogo).exists()).toBe(true);
-      expect(wrapper.find('svg').exists()).toBe(false);
+      expect(wrapper.get('[role="img"]').classes()).toContain('bg-account-saving');
+      expect(wrapper.get('svg').classes()).toContain('lucide-piggy-bank');
     });
   });
 });

@@ -20,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+import { accountArtworkSettings } from '@/components/common/account-artwork';
 import BaseCurrencyChangeOverlay from '@/components/common/base-currency-change-overlay.vue';
 import ConnectionStatusOverlay from '@/components/common/connection-status-overlay.vue';
 import ImportBatchDeleteOverlay from '@/components/common/import-batch-delete-overlay.vue';
@@ -37,7 +38,7 @@ import { currencyDisplayPreference } from '@/js/helpers';
 import { ROUTES_NAMES } from '@/routes';
 import { useAuthStore, useCurrenciesStore, useRootStore } from '@/stores';
 import { storeToRefs } from 'pinia';
-import { watch } from 'vue';
+import { provide, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 const router = useRouter();
@@ -53,6 +54,7 @@ const { isBaseCurrencyExists } = storeToRefs(userCurrenciesStore);
 useExchangeRates({ enabled: isLoggedIn });
 
 const { data: userSettings } = useUserSettings({ enabled: isLoggedIn });
+provide(accountArtworkSettings, userSettings);
 watch(
   () => userSettings.value?.currencyDisplay,
   (value) => {

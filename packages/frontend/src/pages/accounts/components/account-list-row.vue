@@ -71,6 +71,7 @@
 
 <script setup lang="ts">
 import { ACCOUNT_CATEGORIES_TRANSLATION_KEYS } from '@/common/const/account-categories-verbose';
+import { getDisplayAccountCategory } from '@/components/common/account-artwork';
 import AccountLogo from '@/components/common/account-logo.vue';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
 import { useFormatCurrency } from '@/composable';
@@ -104,7 +105,7 @@ const { displayBalance, displayRefBalance } = useAccountDisplayBalance({ account
 const { isSharedWithCaller, isHouseholdGranted, ownerHandle } = useAccountAccess(toRef(() => props.account));
 const { isAccountNeedingReauth } = useSyncStatus();
 
-const category = computed(() => props.categoryOverride ?? props.account.accountCategory);
+const category = computed(() => props.categoryOverride ?? getDisplayAccountCategory(props.account));
 
 const categoryLabel = computed(() => t(ACCOUNT_CATEGORIES_TRANSLATION_KEYS[category.value]));
 
