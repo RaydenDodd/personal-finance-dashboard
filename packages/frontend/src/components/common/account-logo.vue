@@ -19,19 +19,27 @@ const props = defineProps<{
   account: LogoAccount & EntityLogoFields;
   category?: ACCOUNT_CATEGORIES;
   solid?: boolean;
-  /** Tuck the badge into the reserved gutter in dense transaction lists. */
-  inlineBadge?: boolean;
+  /** One small mark over the transaction category, with no nested badge. */
+  asBadge?: boolean;
 }>();
 
 const attrs = useAttrs();
 const settings = inject(accountArtworkSettings, null);
-const selection = computed(() => toLogoSelection(props.account));
 const category = computed(() => props.category ?? getDisplayAccountCategory(props.account));
+const selection = computed(() => {
+  if (
+    props.asBadge &&
+    category.value !== ACCOUNT_CATEGORIES.investment &&
+    category.value !== ACCOUNT_CATEGORIES.creditCard
+  )
+    return null;
+  return toLogoSelection(props.account);
+});
 const chipIcon = computed(() => getAccountTypeIcon({ category: category.value }));
 const solidClass = computed(() => getAccountTypeSolidChipClass({ category: category.value }));
 const failedArt = ref<string>();
 const artwork = computed(() => {
-  if (category.value !== ACCOUNT_CATEGORIES.creditCard || selection.value) return undefined;
+  if (category.value !== ACCOUNT_CATEGORIES.creditCard || (!props.asBadge && selection.value)) return undefined;
   const art = getCardArtwork(props.account, settings?.value);
   return art !== failedArt.value ? art : undefined;
 });
@@ -40,7 +48,13 @@ const artwork = computed(() => {
 <template>
   <div
     v-if="artwork || selection"
-    :class="cn('relative flex shrink-0 items-center rounded-lg', attrs.class as string | undefined)"
+    :class="
+      cn(
+        'relative flex shrink-0 items-center rounded-lg',
+        asBadge && (artwork ? 'w-4.5' : 'size-3.5'),
+        attrs.class as string | undefined,
+      )
+    "
     :title="$t(ACCOUNT_CATEGORIES_TRANSLATION_KEYS[category])"
     :data-account-badge="category"
   >
@@ -54,11 +68,11 @@ const artwork = computed(() => {
       class="size-full rounded-[inherit]"
     />
     <span
+      v-if="!asBadge"
       :class="
         cn(
           'ring-background absolute -right-0.5 bottom-0 grid size-[44%] max-h-5 min-h-3 max-w-5 min-w-3 place-items-center rounded-full ring-1',
           !artwork && '-bottom-0.5',
-          inlineBadge && '-right-1 -bottom-0.5 min-h-2.5 min-w-2.5',
           solidClass,
         )
       "
@@ -73,12 +87,13 @@ const artwork = computed(() => {
     :class="
       cn(
         'flex shrink-0 items-center justify-center rounded-lg',
+        asBadge && 'size-3.5',
         solid ? solidClass : getAccountTypeTintedChipClass({ category }),
         attrs.class as string | undefined,
       )
     "
     aria-hidden="true"
   >
-    <component :is="chipIcon" class="size-1/2" stroke-width="2" />
+    <component :is="chipIcon" :class="asBadge ? 'size-[72%]' : 'size-1/2'" stroke-width="2" />
   </div>
 </template>

@@ -108,16 +108,39 @@ describe('AccountLogo', () => {
     expect(wrapper.get('svg').classes()).toContain('lucide-credit-card');
   });
 
-  it('uses the reserved gutter for the type badge in transaction rows', () => {
-    const account = buildAccount({ name: 'AAA Travel Advantage Visa', accountCategory: ACCOUNT_CATEGORIES.creditCard });
-    const wrapper = mount(AccountLogo, {
-      props: { account, inlineBadge: true },
-      global: { mocks: { $t: (key: string) => key } },
+  describe('transaction corner marks', () => {
+    const mark = (account: LogoAccount) =>
+      mount(AccountLogo, {
+        props: { account, asBadge: true, solid: true },
+        global: { mocks: { $t: (key: string) => key } },
+      });
+
+    it.each([
+      [ACCOUNT_CATEGORIES.currentAccount, 'lucide-landmark'],
+      [ACCOUNT_CATEGORIES.saving, 'lucide-piggy-bank'],
+    ] as const)('uses a single symbol for %s even with a bank logo', (accountCategory, icon) => {
+      const wrapper = mark(buildAccount({ accountCategory, logoDomain: 'example.com' }));
+      expect(wrapper.findComponent(BrandLogo).exists()).toBe(false);
+      expect(wrapper.get('svg').classes()).toContain(icon);
     });
-    expect(wrapper.get('img').attributes('src')).toBe('/card-art/aaa-travel.webp');
-    expect(wrapper.get('[role="img"]').classes()).toEqual(
-      expect.arrayContaining(['-right-1', '-bottom-0.5', 'min-w-2.5', 'bg-account-credit']),
-    );
+
+    it('shows the uncropped card without another badge and falls back to its symbol on error', async () => {
+      const wrapper = mark(
+        buildAccount({ name: 'AAA Travel Advantage Visa', accountCategory: ACCOUNT_CATEGORIES.creditCard }),
+      );
+      expect(wrapper.get('img').attributes('src')).toBe('/card-art/aaa-travel.webp');
+      expect(wrapper.find('svg').exists()).toBe(false);
+      expect(wrapper.classes()).toContain('w-4.5');
+      await wrapper.get('img').trigger('error');
+      expect(wrapper.get('svg').classes()).toContain('lucide-credit-card');
+    });
+
+    it('keeps the brokerage logo without an overlay', () => {
+      const wrapper = mark(buildAccount({ accountCategory: ACCOUNT_CATEGORIES.investment, logoDomain: 'public.com' }));
+      expect(wrapper.getComponent(BrandLogo).props('domain')).toBe('public.com');
+      expect(wrapper.find('[role="img"]').exists()).toBe(false);
+      expect(wrapper.classes()).not.toContain('rounded-full');
+    });
   });
 
   it('uses the assigned product for generic cards and preserves custom logos', () => {
