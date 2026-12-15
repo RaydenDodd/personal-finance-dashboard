@@ -1,11 +1,7 @@
-import {
-  ASSET_CLASS,
-  SECURITY_PROVIDER,
-  INVESTMENT_TRANSACTION_CATEGORY as Category,
-} from '@bt/shared/types/investments';
+import { INVESTMENT_TRANSACTION_CATEGORY as Category } from '@bt/shared/types/investments';
 import { describe, expect, it } from '@jest/globals';
 
-import { isPlanFund, planFundIdentity } from './plan-fund';
+import { isPlanFund, planFundIdentity, planNavSchema } from './plan-fund';
 import { resolveSettlement } from './transactions/settlement-utils';
 
 describe('Plan NAV imports', () => {
@@ -14,18 +10,20 @@ describe('Plan NAV imports', () => {
     expect(isPlanFund({ providerSymbol: 'PLAN' })).toBe(false);
     expect(isPlanFund()).toBe(false);
   });
-  it('requires a separate symbol namespace and ignores unrelated metadata', () => {
-    const fund = {
-      symbol: 'PLAN:TEST',
-      providerSymbol: 'PLAN:TEST',
-      name: 'Test',
-      currencyCode: 'USD',
-      providerName: SECURITY_PROVIDER.composite,
-      assetClass: ASSET_CLASS.other,
-    };
-    expect(planFundIdentity({ ...fund, logoUrl: 'ignored' })).toEqual(fund);
-    expect(() => planFundIdentity({ ...fund, symbol: 'SPY' })).toThrow();
-    expect(() => planFundIdentity({ ...fund, symbol: 'SPY', providerSymbol: 'SPY' })).toThrow();
+  it('isolates prices by portfolio and rejects unintended symbols, prices and duplicates', () => {
+    const a = planFundIdentity('a', 'RTX-ESOP');
+    expect(a.symbol).not.toEqual(planFundIdentity('b', 'RTX-ESOP').symbol);
+    expect(isPlanFund(a)).toBe(true);
+    const row = { date: '2025-01-02', nav: '12.123456' };
+    const input = { code: 'RTX-ESOP', prices: [row] };
+    expect(planNavSchema.parse(input)).toEqual(input);
+    for (const bad of [
+      { code: 'RTX' },
+      { securityId: 'other' },
+      { prices: [row, row] },
+      { prices: [{ ...row, nav: '-1' }] },
+    ])
+      expect(planNavSchema.safeParse({ ...input, ...bad }).success).toBe(false);
   });
   const trade = {
     category: Category.buy,

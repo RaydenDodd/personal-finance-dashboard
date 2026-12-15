@@ -1,13 +1,11 @@
 import type { SecuritySearchResult } from '@bt/shared/types';
 import { ValidationError } from '@js/errors';
 import ExchangeRates from '@models/exchange-rates.model';
-import Securities from '@models/investments/securities.model';
 import SecurityPricing from '@models/investments/security-pricing.model';
 import { exchangeRateProviderRegistry } from '@services/exchange-rates/providers';
 import { format, startOfDay } from 'date-fns';
 import { Op } from 'sequelize';
 
-import { isPlanFund, planFundIdentity } from '../plan-fund';
 import { addSecurityFromSearch } from '../securities/add-from-search.service';
 
 interface bulkUploadSecurityPrices {
@@ -32,24 +30,7 @@ export const bulkUploadSecurityPrices = async (params: bulkUploadSecurityPrices)
   const { searchResult, prices, autoFilter = false, override = false } = params;
 
   // Get or create the security from search result (skip price fetch - we're uploading them manually)
-  let security: Securities;
-  if (isPlanFund(searchResult)) {
-    const identity = planFundIdentity(searchResult);
-    [security] = await Securities.findOrCreate({
-      where: { symbol: identity.symbol, currencyCode: identity.currencyCode },
-      defaults: identity,
-    });
-    if (
-      security.providerSymbol !== identity.providerSymbol ||
-      security.assetClass !== identity.assetClass ||
-      security.name !== identity.name ||
-      security.providerName !== identity.providerName
-    ) {
-      throw new ValidationError({ message: 'Plan fund conflicts with an existing security.' });
-    }
-  } else {
-    ({ security } = await addSecurityFromSearch({ searchResult, skipPriceFetch: true }));
-  }
+  const { security } = await addSecurityFromSearch({ searchResult, skipPriceFetch: true });
   const securityId = security.id;
 
   // Validate all prices match security's currency

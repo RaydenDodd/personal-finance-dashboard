@@ -1,6 +1,8 @@
 import { Big } from 'big.js';
 import { z } from 'zod';
 
+import { planNavSchema } from '../plan-fund';
+
 const decimal = z
   .string()
   .regex(/^-?\d+(\.\d+)?$/)
@@ -44,6 +46,7 @@ export const brokerSnapshotSchema = z
     }
   });
 export const brokerDataSchema = z.object({
+  planNavs: z.array(planNavSchema).min(1).max(5).optional(),
   fundingCoverage: z
     .object({
       from: z.iso.date(),

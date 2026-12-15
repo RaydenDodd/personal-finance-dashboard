@@ -1,22 +1,48 @@
-import { ASSET_CLASS, SECURITY_PROVIDER, type SecuritySearchResult } from '@bt/shared/types/investments';
-import { ValidationError } from '@js/errors';
+import { ASSET_CLASS, SECURITY_PROVIDER } from '@bt/shared/types/investments';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
 
-/** Reserved identifiers for unitized funds with NAVs supplied only by the plan. */
 export const isPlanFund = (security?: { providerSymbol?: string } | null) =>
   security?.providerSymbol?.startsWith('PLAN:') === true;
 
-/** Admin price uploads only. Never reuse exchange tickers or untrusted provider metadata. */
-export function planFundIdentity(input: SecuritySearchResult) {
-  const { symbol, providerSymbol, name, currencyCode, assetClass, providerName } = input;
-  if (
-    !/^PLAN:[A-Z0-9-]{2,32}$/.test(providerSymbol) ||
-    symbol !== providerSymbol ||
-    currencyCode !== 'USD' ||
-    assetClass !== ASSET_CLASS.other ||
-    providerName !== SECURITY_PROVIDER.composite ||
-    !name.trim() ||
-    name.length > 150
-  )
-    throw new ValidationError({ message: 'Invalid plan fund identity.' });
-  return { symbol, providerSymbol, name, currencyCode, assetClass, providerName };
+const names = {
+  'RTX-SP500': 'Equity Fund (S&P 500)',
+  'RTX-SMALL': 'Small Company Stock Fund',
+  'RTX-INTL': 'International Equity Fund',
+  'RTX-ESOP': 'RTX ESOP Fund',
+  'RTX-STOCK': 'RTX Stock Fund',
+} as const;
+
+export const planNavSchema = z
+  .object({
+    code: z.enum(Object.keys(names) as Array<keyof typeof names>),
+    prices: z
+      .array(
+        z.object({
+          date: z.iso.date(),
+          nav: z
+            .string()
+            .regex(/^\d{1,8}(\.\d{1,10})?$/)
+            .refine((n) => Number(n) > 0),
+        }),
+      )
+      .min(1)
+      .max(1000)
+      .refine((rows) => new Set(rows.map((r) => r.date)).size === rows.length),
+  })
+  .strict();
+
+// Plan units have no market ticker. Scope pricing to the owned mirror and
+// never accept a caller-supplied security ID, provider, or account metadata.
+export function planFundIdentity(portfolioId: string, code: keyof typeof names) {
+  const scope = createHash('sha256').update(portfolioId).digest('hex').slice(0, 16);
+  const symbol = 'PLAN:' + code + '-' + scope;
+  return {
+    symbol,
+    providerSymbol: symbol,
+    name: 'RTX Savings Plan - ' + names[code],
+    currencyCode: 'USD',
+    assetClass: ASSET_CLASS.other,
+    providerName: SECURITY_PROVIDER.composite,
+  };
 }

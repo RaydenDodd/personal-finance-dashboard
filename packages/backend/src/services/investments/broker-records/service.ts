@@ -8,13 +8,16 @@ import Holdings from '@models/investments/holdings.model';
 import PortfolioTransfers from '@models/investments/portfolio-transfers.model';
 import Portfolios from '@models/investments/portfolios.model';
 import Securities from '@models/investments/securities.model';
+import SecurityPricing from '@models/investments/security-pricing.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
 import { withTransaction } from '@services/common/with-transaction';
 import { recalculateHolding } from '@services/investments/holdings/recalculation.service';
 import { isDeepStrictEqual } from 'node:util';
+import { Op } from 'sequelize';
 
 import { nativeExternalFlow } from '../analytics/native-transfer';
 import { verifiedFunding } from '../analytics/verified-funding';
+import { planFundIdentity } from '../plan-fund';
 import { BrokerData, brokerDataSchema, latestSnapshot } from './schema';
 
 export const getBrokerData = async ({ userId, portfolioId }: { userId: number; portfolioId: string }) => {
@@ -44,6 +47,43 @@ export const saveBrokerData = withTransaction(
     const previous = await BrokerPortfolioData.findByPk(portfolioId, { lock: true });
     if (previous && (previous.data.broker !== data.broker || previous.data.accountKey !== data.accountKey))
       throw new ValidationError({ message: 'Broker account mapping cannot be changed by an import.' });
+    if (data.planNavs) {
+      if (data.broker !== 'alight' || portfolio.portfolioType !== 'retirement' || !data.documents.length)
+        throw new ValidationError({ message: 'Plan NAVs require a documented Alight retirement mirror.' });
+      for (const { code, prices } of data.planNavs) {
+        const identity = planFundIdentity(portfolioId, code);
+        const [security] = await Securities.findOrCreate({
+          where: { symbol: identity.symbol, currencyCode: 'USD' },
+          defaults: identity,
+        });
+        if (security.providerSymbol !== identity.providerSymbol || security.assetClass !== identity.assetClass)
+          throw new ValidationError({ message: 'Plan identity conflict.' });
+        const prior = await SecurityPricing.findAll({
+          where: { securityId: security.id, date: { [Op.in]: prices.map((p) => new Date(p.date)) } },
+        });
+        const known = new Map(prior.map((p) => [p.date.toISOString().slice(0, 10), p.priceClose.toDecimalString(10)]));
+        const additions = [];
+        for (const { date, nav } of prices) {
+          const priceClose = Money.fromDecimal(nav);
+          if (date > easternDate() || (known.has(date) && known.get(date) !== priceClose.toDecimalString(10)))
+            throw new ValidationError({ message: 'Future or conflicting plan NAV.' });
+          if (!known.has(date))
+            additions.push({ securityId: security.id, date: new Date(date), priceClose, source: 'plan-nav' });
+        }
+        if (additions.length) await SecurityPricing.bulkCreate(additions);
+        await Holdings.findOrCreate({
+          where: { portfolioId, securityId: security.id },
+          defaults: {
+            currencyCode: 'USD',
+            quantity: Money.zero(),
+            costBasis: Money.zero(),
+            refCostBasis: Money.zero(),
+            excluded: false,
+          },
+        });
+      }
+      delete data.planNavs;
+    }
     for (const s of data.snapshots) {
       const old = previous?.data.snapshots.find((p) => p.id === s.id);
       if (old && !isDeepStrictEqual(old, s))
