@@ -1,5 +1,5 @@
 import { loadCreditScores } from '@/api/credit-scores';
-import type { CreditScoreSource } from '@bt/shared/types';
+import type { CreditScoreObservation, CreditScoreSource } from '@bt/shared/types';
 import { useQuery } from '@tanstack/vue-query';
 import { computed, ref } from 'vue';
 
@@ -31,7 +31,9 @@ export function useCreditScoreHistory({ userId }: { userId: () => number | undef
   const queryKey = computed(() => ['credit-score-history', userId()] as const);
   const query = useQuery({ queryKey, queryFn: loadCreditScores, enabled: () => userId() !== undefined });
   const selected = ref<CreditScoreSource>();
-  const providers = computed(() => (query.data.value ?? []).filter((item) => !('issuer' in item)));
+  const providers = computed(() =>
+    (query.data.value ?? []).filter((item): item is CreditScoreObservation => !('issuer' in item)),
+  );
   const lenderScores = computed(() => (query.data.value ?? []).filter((item) => 'issuer' in item).reverse());
   const activeSource = computed(
     () =>
