@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { creditUsage, summarizeCreditUsage } from '@/common/utils/credit-utilization';
 import PageWrapper from '@/components/common/page-wrapper.vue';
 import { Button } from '@/components/lib/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/lib/ui/card';
@@ -36,6 +37,7 @@ import {
   type PurchaseCategory,
   cardProducts,
 } from '@bt/shared/credit-cards/card-catalog';
+import WalletCreditUsage from './components/wallet-credit-usage.vue';
 import CreditCardCoverage from './components/credit-card-coverage.vue';
 import CreditCardPurchasePicker from './components/credit-card-purchase-picker.vue';
 import CreditScoreHistory from './components/credit-score-history.vue';
@@ -143,19 +145,17 @@ const rows = computed(() => {
 const purchaseRewards = computed(() => [...summary.value.rows.values()].reduce((total, row) => total + row.earned, 0));
 const rewardEvidence = (row: { modeledSpend: number; verifiedSpend: number }) =>
   row.verifiedSpend === row.modeledSpend ? 'verified' : row.verifiedSpend ? 'mixed' : 'estimated';
-const totalDebt = computed(() => cards.value.reduce((sum, card) => sum + card.refDebt, 0));
-const totalLimit = computed(() => cards.value.reduce((sum, { account }) => sum + account.refCreditLimit, 0));
-const unusedLimit = computed(() =>
-  cards.value.reduce(
-    (sum, { account, refDebt }) =>
-      account.refCreditLimit > 0 ? sum + Math.max(0, account.refCreditLimit - refDebt) : sum,
-    0,
+const creditTotals = computed(() =>
+  summarizeCreditUsage(
+    cards.value.map(({ account, refDebt }) => ({ refUsed: refDebt, refLimit: account.refCreditLimit })),
   ),
 );
-const knownLimitDebt = computed(() =>
-  cards.value.reduce((sum, { account, refDebt }) => (account.refCreditLimit > 0 ? sum + refDebt : sum), 0),
+const walletCards = computed(() =>
+  cards.value.map((card) => ({
+    ...card,
+    usage: creditUsage({ used: card.debt, limit: card.account.creditLimit }),
+  })),
 );
-const unknownLimits = computed(() => cards.value.filter(({ account }) => account.creditLimit <= 0).length);
 const dataReady = computed(() => !isPending.value && !isError.value && categoriesFetched.value);
 function hasRewardData(card: (typeof cards.value)[number]) {
   const totals = summary.value.byCard.get(card.id);
@@ -207,21 +207,21 @@ const earnRate = (product: CardProduct, rate: number) =>
 const stats = computed(() => [
   {
     label: 'Current debt',
-    value: formatBaseCurrency(totalDebt.value),
+    value: formatBaseCurrency(creditTotals.value.debt),
     icon: ArrowDownRightIcon,
     tone: 'bg-destructive/10 text-destructive-text',
   },
   {
     label: 'Credit limit',
-    value: totalLimit.value > 0 ? formatBaseCurrency(totalLimit.value) : '—',
-    detail: unknownLimits.value ? `${unknownLimits.value} missing` : undefined,
+    value: creditTotals.value.usage ? formatBaseCurrency(creditTotals.value.limit) : '—',
+    detail: creditTotals.value.missing ? `${creditTotals.value.missing} missing` : undefined,
     icon: CreditCardIcon,
     tone: 'bg-primary/10 text-primary-text',
   },
   {
     label: 'Available credit',
-    value: totalLimit.value > 0 ? formatBaseCurrency(unusedLimit.value) : '—',
-    detail: totalLimit.value > 0 ? `${percent(knownLimitDebt.value, totalLimit.value)} used` : undefined,
+    value: creditTotals.value.usage ? formatBaseCurrency(creditTotals.value.available) : '—',
+    detail: creditTotals.value.usage ? `${creditTotals.value.usage.label} used` : undefined,
     icon: WalletIcon,
     tone: 'bg-primary/10 text-primary-text',
   },
@@ -387,7 +387,7 @@ function viewRewardPurchases({
             </h2>
             <div class="isolate">
               <article
-                v-for="(card, index) in cards"
+                v-for="(card, index) in walletCards"
                 :key="card.id"
                 :class="index > 0 && (expanded === cards[index - 1]?.id ? 'mt-3' : '-mt-1.5')"
                 class="relative focus-within:z-10"
@@ -432,6 +432,7 @@ function viewRewardPurchases({
                     >
                       {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode)
                       }}<span class="sr-only"> owed</span>
+                      <span v-if="card.usage"> &middot; {{ card.usage.label }} used</span>
                     </span>
                   </button>
                 </div>
@@ -843,6 +844,7 @@ function viewRewardPurchases({
                 </div>
               </article>
             </div>
+            <WalletCreditUsage :cards="walletCards" :totals="creditTotals" />
           </section>
 
           <div class="min-w-0 space-y-4">

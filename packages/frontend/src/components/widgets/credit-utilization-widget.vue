@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computeCreditUsed, getCreditBalanceMode } from '@/common/utils/account-balance';
+import { getUtilizationColors, summarizeCreditUsage } from '@/common/utils/credit-utilization';
 import AccountLogo from '@/components/common/account-logo.vue';
 import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
@@ -18,11 +19,6 @@ import CreditUtilizationSkeleton from './components/credit-utilization-skeleton.
 import WidgetWrapper from './components/widget-wrapper.vue';
 
 defineOptions({ name: 'credit-utilization-widget' });
-
-const THRESHOLDS = {
-  medium: 40,
-  high: 70,
-};
 
 const { accounts, isAccountsFetched } = storeToRefs(useAccountsStore());
 const { baseCurrency } = storeToRefs(useCurrenciesStore());
@@ -69,26 +65,13 @@ const creditAccounts = computed(() => {
     .sort((a, b) => b.utilization - a.utilization);
 });
 
-const totalRefUsed = computed(() => creditAccounts.value.reduce((sum, a) => sum + a.refUsed, 0));
-const totalRefLimit = computed(() => creditAccounts.value.reduce((sum, a) => sum + a.refLimit, 0));
-const totalRefAvailable = computed(() =>
-  creditAccounts.value.reduce((sum, a) => sum + Math.max(0, a.refLimit - a.refUsed), 0),
-);
-const totalUtilization = computed(() => {
-  if (totalRefLimit.value <= 0) return 0;
-  return Math.min(Math.round((totalRefUsed.value / totalRefLimit.value) * 100), 100);
-});
+const totals = computed(() => summarizeCreditUsage(creditAccounts.value));
+const totalUtilization = computed(() => Math.min(Math.round(totals.value.usage?.utilization ?? 0), 100));
 
 const { displayValue: animatedUtilization } = useAnimatedNumber({ value: totalUtilization });
 
 const isLoading = computed(() => !isAccountsFetched.value);
 const isEmpty = computed(() => isAccountsFetched.value && creditAccounts.value.length === 0);
-
-const getUtilizationColors = ({ utilization }: { utilization: number }) => {
-  if (utilization >= THRESHOLDS.high) return { text: 'text-app-expense-color', bg: 'bg-app-expense-color' };
-  if (utilization >= THRESHOLDS.medium) return { text: 'text-warning-text', bg: 'bg-warning' };
-  return { text: 'text-app-income-color', bg: 'bg-app-income-color' };
-};
 </script>
 
 <template>
@@ -110,11 +93,11 @@ const getUtilizationColors = ({ utilization }: { utilization: number }) => {
       <dl v-if="!isLoading && !isEmpty" class="text-muted-foreground grid gap-0.5 text-right text-xs tabular-nums">
         <div class="flex flex-wrap justify-end gap-x-1">
           <dt>{{ $t('dashboard.widgets.creditUtilization.totalLimit') }}</dt>
-          <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefLimit) }}</dd>
+          <dd class="text-foreground font-medium">{{ formatBaseCurrency(totals.limit) }}</dd>
         </div>
         <div class="flex flex-wrap justify-end gap-x-1">
           <dt>{{ $t('dashboard.widgets.creditUtilization.available') }}</dt>
-          <dd class="text-foreground font-medium">{{ formatBaseCurrency(totalRefAvailable) }}</dd>
+          <dd class="text-foreground font-medium">{{ formatBaseCurrency(totals.available) }}</dd>
         </div>
       </dl>
     </template>
