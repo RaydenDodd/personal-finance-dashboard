@@ -64,6 +64,70 @@ describe('issuer sector catalog', () => {
     ]);
   });
 
+  it('uses corroborated issuer attributes without joining instruments or overriding an existing sector', () => {
+    const rows = [
+      { id: 'local', sector: 'Verified sector' },
+      { id: 'foreign' },
+      { id: 'cusip:222222222', symbol: 'HLT', name: 'Hilton Worldwide', country: 'US' },
+    ];
+    const identity = applyIssuerSectors(
+      rows,
+      [
+        { id: 'local', name: 'Example Properties Inc.', symbol: 'EX', currencyCode: 'USD', exchangeMic: 'XNYS' },
+        { id: 'foreign', name: 'Canadian Example Limited', symbol: 'CA', currencyCode: 'USD', exchangeMic: 'XNYS' },
+      ],
+      [
+        {
+          ...catalog,
+          entries: [
+            { ...entry, id: 'listing:NYSE:USD:EX', symbol: 'EX', name: 'EXAMPLE PPTYS INC' },
+            {
+              ...entry,
+              id: 'listing:TSX:CAD:CA',
+              symbol: 'CA',
+              name: 'Canadian Example',
+              currencyCode: 'CAD',
+              country: 'Canada',
+              exchange: 'Toronto',
+            },
+            {
+              ...entry,
+              id: 'listing:NYSE:USD:HLT',
+              symbol: 'HLT',
+              name: 'Hilton Worldwide Holdings',
+              sector: 'Consumer Discretionary',
+            },
+          ],
+        },
+      ],
+    );
+    expect(identity.size).toBe(0);
+    expect(rows[0]).toMatchObject({ country: 'United States', sector: 'Verified sector' });
+    expect(rows[1]).toMatchObject({ country: 'Canada' });
+    expect(rows[2]).toMatchObject({ sector: 'iShares sector · Consumer Discretionary' });
+  });
+
+  it('rejects conflicting issuer observations despite matching abbreviations', () => {
+    const rows = [{ id: 'local' }];
+    applyIssuerSectors(
+      rows,
+      [{ id: 'local', name: 'Example Properties Inc.', symbol: 'EX', currencyCode: 'USD', exchangeMic: 'XNYS' }],
+      [
+        {
+          ...catalog,
+          entries: ['Canada', 'United States'].map((country) => ({
+            ...entry,
+            id: 'listing:' + country,
+            symbol: 'EX',
+            name: 'EXAMPLE PPTYS INC',
+            country,
+          })),
+        },
+      ],
+    );
+    expect(rows).toEqual([{ id: 'local' }]);
+  });
+
   it('joins dated classification and identifier files by ticker, currency and issuer name', async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('holdings');

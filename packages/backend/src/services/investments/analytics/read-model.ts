@@ -21,7 +21,7 @@ import { createHash } from 'crypto';
 import { sqlRows } from './daily-account-cache';
 import { getInvestmentAnalytics, visiblePortfolioSelection } from './service';
 
-export const READ_MODEL_VERSION = 3;
+export const READ_MODEL_VERSION = 4;
 const FRESH_MS = 60 * 60 * 1000;
 const RETENTION_DAYS = 7;
 const MAX_SELECTIONS = 48;
