@@ -9,7 +9,13 @@ import Big from 'big.js';
 
 import { accountGainSeries, accountPeriodSeries, combinedPeriodReturns, sumGainSeries } from './account-history-gains';
 import { shouldUseIntradayHistory } from './account-history-granularity';
-import { accountReturnEvidence, statementEvidenceSql, type StatementEvidence } from './account-return-evidence';
+import {
+  accountReturnEvidence,
+  dailyTradeFlowSql,
+  type DailyTradeFlow,
+  statementEvidenceSql,
+  type StatementEvidence,
+} from './account-return-evidence';
 import { sqlRows, ACCOUNT_HISTORY_VERSION } from './daily-account-cache';
 import { intradayAccountHistory } from './intraday-account-history';
 
@@ -237,14 +243,7 @@ export async function getAccountHistory({
     const [tradeFlows, statements] =
       includeCapital && !coverageOnly
         ? await Promise.all([
-            sqlRows<{ portfolioId: string; date: string; flow: string }>(
-              `SELECT "portfolioId", CASE WHEN (date AT TIME ZONE 'UTC')::time = '00:00'
-                THEN (date AT TIME ZONE 'UTC')::date ELSE (date AT TIME ZONE 'America/New_York')::date END::text AS date,
-              SUM(CASE WHEN category='buy' THEN "refAmount" ELSE -"refAmount" END) AS flow
-            FROM "InvestmentTransactions" WHERE "portfolioId" IN (:ids) AND category IN ('buy','sell')
-            GROUP BY 1,2`,
-              { ids },
-            ),
+            sqlRows<DailyTradeFlow & { portfolioId: string }>(dailyTradeFlowSql, { ids }),
             sqlRows<StatementEvidence>(statementEvidenceSql, { ids, currency: currencyCode }),
           ])
         : [[], []];

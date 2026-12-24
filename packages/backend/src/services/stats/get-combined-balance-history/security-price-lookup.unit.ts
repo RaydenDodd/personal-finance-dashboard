@@ -16,6 +16,38 @@ const priceRow = ({
 }): PriceLike => ({ securityId, date, priceClose: Money.fromDecimal(priceClose) }) as PriceLike;
 
 describe('buildPriceLookup', () => {
+  const close = {
+    securityId: 'fund',
+    date: new Date('2024-05-10'),
+    priceClose: '42',
+    unadjustedClose: '42',
+    source: 'yahoo',
+  };
+  const quote = {
+    ...close,
+    date: new Date('2024-05-10T12:00Z'),
+    priceAsOf: '2024-05-10T12:00Z',
+    priceClose: '40',
+    unadjustedClose: '40',
+  };
+  it('prefers the unadjusted daily close over a stale morning NAV, including weekend carry', () => {
+    for (const rows of [
+      [close, quote],
+      [quote, close],
+    ]) {
+      const find = createFindPriceForDate(buildPriceLookup(rows, undefined, true));
+      expect(find('fund', '2024-05-10')).toBe(42);
+      expect(find('fund', '2024-05-12')).toBe(42);
+    }
+  });
+  it('keeps quote-only days, unrelated symbols, and timestamp lookups', () => {
+    const next = { ...quote, date: new Date('2024-05-13T12:00Z'), priceAsOf: '2024-05-13T12:00Z' };
+    const find = createFindPriceForDate(buildPriceLookup([close, { ...quote, securityId: 'other' }, next]));
+    expect(find('other', '2024-05-10')).toBe(40);
+    expect(find('fund', '2024-05-13')).toBe(40);
+    const sample = createFindPriceForDate(buildPriceLookup([close, quote], (d) => new Date(d).toISOString()));
+    expect(sample('fund', quote.date.toISOString())).toBe(40);
+  });
   it('returns empty maps for an empty input', () => {
     const lookup = buildPriceLookup([]);
     expect(lookup.pricesBySecurity.size).toBe(0);

@@ -29,6 +29,54 @@ const trades = [
   { date: '2021-03-15', flow: '80' },
 ];
 describe('benchmark and account performance inputs', () => {
+  const partial = { ...statement, sourceEvents: [] };
+  const dividend = { category: 'dividend', securityId: 'fund', currency: 'USD', settled: '20', amount: '20' } as const;
+  const reinvestment = { ...dividend, category: 'buy' } as const;
+  it('counts a distribution reinvested in shares as performance, preserving real purchases and sales', () => {
+    const smaller = { ...dividend, settled: '10', amount: '10' };
+    const aligned = accountReturnEvidence(
+      rows,
+      [
+        trades[0]!,
+        { ...trades[1]!, legs: [reinvestment, smaller, dividend, { ...smaller, category: 'buy' }] },
+        { date: rows[2]!.date, flow: '-5', legs: null },
+      ],
+      partial,
+    );
+    expect(aligned.map((r) => r.funding)).toEqual(['100', '150', '145']);
+    expect(accountPeriodSeries(aligned).periodGains).toEqual(['0', '111', '118']);
+  });
+  it('consumes each same-day distribution only once and does not cross securities, currencies or dates', () => {
+    const aligned = accountReturnEvidence(
+      rows,
+      [
+        { ...trades[0]!, legs: [dividend] },
+        {
+          ...trades[1]!,
+          legs: [
+            dividend,
+            reinvestment,
+            reinvestment,
+            { ...dividend, securityId: 'other' },
+            { ...dividend, settled: '22' },
+            { ...dividend, currency: 'CAD' },
+            { ...dividend, amount: '19' },
+          ],
+        },
+        { date: rows[2]!.date, flow: '20', legs: [reinvestment] },
+      ],
+      partial,
+    );
+    expect(aligned.map((r) => r.funding)).toEqual(['100', '160', '180']);
+  });
+  it('leaves the external funding basis unchanged for complete accounts', () => {
+    const aligned = accountReturnEvidence(
+      rows.map((row) => ({ ...row, coverage: { cash: true } })),
+      [trades[0]!, { ...trades[1]!, legs: [dividend, reinvestment] }],
+      partial,
+    );
+    expect(aligned.map((r) => r.funding)).toEqual(['100', '330', '330']);
+  });
   it('subtracts verified retained buys once and ignores unmatched or native rows', () => {
     const aligned = accountReturnEvidence(rows, trades, statement);
     expect(aligned.map((r) => r.funding)).toEqual(['100', '260', '260']);

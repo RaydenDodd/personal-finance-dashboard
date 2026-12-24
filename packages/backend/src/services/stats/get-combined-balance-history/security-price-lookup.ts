@@ -70,16 +70,26 @@ export const buildPriceLookup = (
   const pricesBySecurity = new Map<string, Array<{ date: string; price: number }>>();
   const pricesBySecurityAndDate = new Map<string, number>();
 
-  const rawDays = new Set(
-    rows
-      .filter((p) => p.unadjustedClose != null)
-      .map((p) => `${p.securityId}_${dateKey(p.priceAsOf ?? p.date, p.priceAsOf ? false : undefined)}`),
-  );
+  // A provider's UTC-midnight history row is the daily close. A later-stored
+  // intraday observation can still be the previous session's NAV. Keep quotes
+  // on days without a close, and keep the exact and carry-forward indexes aligned.
+  const rawDays = new Set<string>();
+  const yahooCloses = new Set<string>();
+  for (const row of rows) {
+    if (row.unadjustedClose == null) continue;
+    const key = `${row.securityId}_${dateKey(row.priceAsOf ?? row.date, row.priceAsOf ? false : undefined)}`;
+    rawDays.add(key);
+    if (row.source === 'yahoo' && !row.priceAsOf && new Date(row.date).toISOString().endsWith('T00:00:00.000Z'))
+      yahooCloses.add(key);
+  }
   const unitFactor = currentShareUnits ? (sharedUnitFactor ?? createShareUnitFactor(rows, dateKey)) : null;
   for (const price of rows) {
     const dateStr = dateKey(price.priceAsOf ?? price.date, price.priceAsOf ? false : undefined);
-    if (price.unadjustedClose == null && price.source === 'yahoo' && rawDays.has(`${price.securityId}_${dateStr}`))
-      continue;
+    const key = `${price.securityId}_${dateStr}`;
+    if (price.source === 'yahoo') {
+      if (price.unadjustedClose == null && rawDays.has(key)) continue;
+      if (price.priceAsOf && yahooCloses.has(key)) continue;
+    }
     // Raw rows carry priceClose as a decimal string; hydrated callers pass Money.
     const value = price.unadjustedClose ?? price.priceClose;
     const rawValue = Money.isMoney(value) ? value.toNumber() : Number(value);
@@ -90,7 +100,7 @@ export const buildPriceLookup = (
       pricesBySecurity.set(price.securityId, []);
     }
     pricesBySecurity.get(price.securityId)!.push({ date: dateStr, price: priceValue });
-    pricesBySecurityAndDate.set(`${price.securityId}_${dateStr}`, priceValue);
+    pricesBySecurityAndDate.set(key, priceValue);
   }
 
   return { pricesBySecurity, pricesBySecurityAndDate };

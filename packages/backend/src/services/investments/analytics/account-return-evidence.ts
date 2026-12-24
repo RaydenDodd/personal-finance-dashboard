@@ -32,6 +32,56 @@ export const statementEvidenceSql = `
   FROM "BrokerPortfolioData" b JOIN "InvestmentHistoryState" h ON h."portfolioId"=b."portfolioId"
   WHERE b."portfolioId" IN (:ids) AND b.data->>'broker'<>'alight'`;
 
+type DistributionLeg = {
+  category: 'dividend' | 'buy';
+  securityId: string;
+  currency: string;
+  settled: string;
+  amount: string;
+};
+
+export interface DailyTradeFlow {
+  date: string;
+  flow: string;
+  legs?: DistributionLeg[] | null;
+}
+
+// Keep the daily aggregate. Only return details for distributions and explicitly
+// identified reinvestments, never all trade descriptions or the full ledger.
+export const dailyTradeFlowSql = String.raw`
+  SELECT "portfolioId", CASE WHEN (date AT TIME ZONE 'UTC')::time = '00:00'
+    THEN (date AT TIME ZONE 'UTC')::date ELSE (date AT TIME ZONE 'America/New_York')::date END::text AS date,
+    SUM(CASE WHEN category='buy' THEN "refAmount" ELSE -"refAmount" END)
+      FILTER (WHERE category IN ('buy','sell')) AS flow,
+    jsonb_agg(jsonb_build_object('category',category,'securityId',"securityId",
+      'currency',"settlementCurrencyCode",'settled',"settlementAmount"::text,'amount',"refAmount"::text))
+      FILTER (WHERE category='dividend' OR (category='buy' AND name ~* '\m(reinvestment|reinvested|reinvest|drip)\M')) AS legs
+  FROM "InvestmentTransactions" WHERE "portfolioId" IN (:ids) AND category IN ('buy','sell','dividend')
+  GROUP BY 1,2 HAVING bool_or(category IN ('buy','sell'))`;
+
+// A reinvestment already increased the share count. Treating its buy as new
+// capital would subtract the distribution again from the securities return.
+function investedFlow({ flow, legs }: DailyTradeFlow) {
+  let net = new Big(flow);
+  if (!legs) return net;
+  const distributions = new Map<string, number>();
+  const key = (leg: DistributionLeg) => JSON.stringify([leg.securityId, leg.currency, leg.settled, leg.amount]);
+  for (const leg of legs) {
+    if (leg.category !== 'dividend' || !leg.securityId || !leg.currency || !new Big(leg.settled).gt(0)) continue;
+    const id = key(leg);
+    distributions.set(id, (distributions.get(id) ?? 0) + 1);
+  }
+  for (const leg of legs) {
+    if (leg.category !== 'buy') continue;
+    const id = key(leg);
+    const available = distributions.get(id) ?? 0;
+    if (available === 0) continue;
+    distributions.set(id, available - 1);
+    net = net.minus(leg.amount);
+  }
+  return net;
+}
+
 export type ReturnObservation = {
   date: string;
   knownValue: string | null;
@@ -45,11 +95,11 @@ export type ReturnObservation = {
  */
 export function accountReturnEvidence(
   rows: ReturnObservation[],
-  trades: { date: string; flow: string }[],
+  trades: DailyTradeFlow[],
   statement?: StatementEvidence,
 ) {
   const cash = new Map<string, string>();
-  const flows = new Map(trades.map(({ date, flow }) => [date, new Big(flow)]));
+  const flows = new Map(trades.map((trade) => [trade.date, investedFlow(trade)]));
   if (statement) {
     for (const snapshot of statement.snapshots) cash.set(investmentPriceDate(snapshot.asOf), snapshot.cash);
     for (const observation of statement.observations) cash.set(observation.date, observation.cash);
