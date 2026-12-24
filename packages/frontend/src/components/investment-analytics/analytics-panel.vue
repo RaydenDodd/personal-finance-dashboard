@@ -11,7 +11,7 @@ import { SettingsIcon, ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue';
 import type { InvestmentAnalytics, InvestmentHistoryPoint } from '@bt/shared/types/investment-analytics';
 import DrilldownDonut from '@/components/common/charts/drilldown-donut.vue';
 import { allocationDrilldown } from './allocation-drilldown';
-import { benchmarkComparison } from './benchmark-model';
+import { benchmarkAmounts, benchmarkComparison } from './benchmark-model';
 import ModuleBody from '@/components/widgets/components/module-body.vue';
 import { FINANCIAL_COLORS as financial } from '@bt/shared/financial-colors';
 import { CATEGORICAL_SERIES_PALETTE as colors } from '@/composable/charts/categorical-series-palette';
@@ -724,6 +724,38 @@ const plottedPoints = computed(() => {
     last = points.findLastIndex(valid);
   return first < 0 ? [] : points.slice(first, last + 1);
 });
+const benchmarkEnd = computed(() => (props.kind === 'benchmark' ? plottedPoints.value.at(-1) : undefined));
+const benchmarkBasis = computed(() => benchmarkAmounts(benchmarkEnd.value, props.analytics.accountHistory));
+const benchmarkRows = computed(() => {
+  const point = benchmarkEnd.value;
+  if (!point || point.values.portfolio == null) return [];
+  const portfolio = point.values.portfolio;
+  const actual = benchmarkBasis.value?.gain;
+  const capital = benchmarkBasis.value?.capital;
+  return chartSeries.value.flatMap((series) => {
+    const rate = point.values[series.key];
+    if (rate == null) return [];
+    const baseline = series.key === 'portfolio';
+    const cash = baseline ? actual : capital != null ? (capital * rate) / 100 : null;
+    return [
+      {
+        key: series.key,
+        label: baseline
+          ? priceRiskFallback.value
+            ? 'Holdings'
+            : 'Portfolio'
+          : (props.analytics.benchmarks.find((b) => b.id === series.key)?.symbol ?? series.label),
+        rate,
+        cash,
+        color: series.color,
+        gap: baseline ? null : portfolio - rate,
+        cashGap: !baseline && cash != null && actual != null ? actual - cash : null,
+      },
+    ];
+  });
+});
+const signedMoney = (amount: number) => (amount > 0 ? '+' : '') + money(amount);
+const signedRate = (amount: number) => (amount > 0 ? '+' : '') + amount.toFixed(2);
 function rebase(value: number | null, base: number | null) {
   return value === null || base === null || base <= -100 ? null : ((1 + value / 100) / (1 + base / 100) - 1) * 100;
 }
@@ -1155,6 +1187,27 @@ const health = computed(() =>
           }}</strong>
         </div>
       </div>
+      <div
+        v-if="benchmarkRows.length"
+        data-testid="benchmark-figures"
+        class="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1 text-sm tabular-nums"
+      >
+        <div v-for="row in benchmarkRows" :key="row.key" class="flex flex-wrap items-baseline gap-x-2">
+          <span class="font-medium"
+            ><span class="inline-block size-2 rounded-full" :style="{ backgroundColor: row.color }" /> {{ row.label
+            }}{{ row.gap != null && row.cash != null ? ' equivalent' : '' }}</span
+          >
+          <strong v-if="row.cash != null" :class="signed(row.cash)">{{ signedMoney(row.cash) }}</strong>
+          <strong :class="signed(row.rate)">{{ signedRate(row.rate) }}%</strong>
+          <span v-if="row.gap != null" class="text-muted-foreground text-xs">
+            {{ benchmarkRows[0]?.label }} vs {{ row.label }}
+            <span :class="signed(row.gap)">
+              <template v-if="row.cashGap != null">{{ signedMoney(row.cashGap) }} · </template
+              >{{ signedRate(row.gap) }} pp
+            </span>
+          </span>
+        </div>
+      </div>
       <SeriesChart
         :points="plottedPoints"
         :series="chartSeries"
@@ -1214,6 +1267,9 @@ const health = computed(() =>
           <template v-if="benchmarkResult.reason">{{ benchmarkResult.reason }}</template>
           <template v-else>
             {{ benchmarkResult.from }} – {{ benchmarkResult.through }}
+            <span v-if="benchmarkBasis?.capital">
+              · Benchmark equivalents use {{ money(benchmarkBasis.capital) }} of flow-weighted capital.
+            </span>
             <span
               v-if="benchmarkPartial"
               title="Statement updates can move the estimate when daily valuations are missing."

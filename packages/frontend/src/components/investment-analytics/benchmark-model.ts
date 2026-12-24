@@ -1,4 +1,5 @@
 import type { InvestmentBenchmark } from '@bt/shared/types/investment-analytics';
+import type { InvestmentAccountHistoryResponse } from '@bt/shared/types/investment-history';
 import { latestUsEquitySessionDate } from '@bt/shared/types/investment-market';
 
 import { chartNumber, type InvestmentChartPoint } from './chart-model';
@@ -56,4 +57,22 @@ export function benchmarkComparison(
   }
   if (points.length < 2) return { points: [], reason: 'Two shared observations are needed to compare returns.' };
   return { points, from, through: points.at(-1)!.date };
+}
+
+/** Dollar equivalents show the plotted rate on the portfolio's own Modified Dietz
+ * denominator. They do not simulate buying the index on each deposit date. */
+export function benchmarkAmounts(point: InvestmentChartPoint | undefined, history?: InvestmentAccountHistoryResponse) {
+  if (!point || !history?.periodOpeningDate) return;
+  const i = history.dates.indexOf(point.date);
+  if (i < 0) return;
+  const gain = chartNumber(history.periodGains?.[i]);
+  const rate = chartNumber(history.periodReturnPercent?.[i]);
+  if (gain == null || rate == null || rate !== point.values.portfolio) return;
+  // A zero rate or mismatched account coverage leaves the denominator unknown.
+  const capital = rate !== 0 ? (gain * 100) / rate : NaN;
+  const incomplete = history.accounts.some((a) => {
+    const amount = chartNumber(a.periodGains?.[i]);
+    return amount != null && amount !== 0 && a.periodReturnPercent?.[i] == null;
+  });
+  return { gain, capital: !incomplete && Number.isFinite(capital) && capital > 0 ? capital : null };
 }

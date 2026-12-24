@@ -1,7 +1,8 @@
 import type { InvestmentBenchmark } from '@bt/shared/types/investment-analytics';
+import type { InvestmentAccountHistoryResponse } from '@bt/shared/types/investment-history';
 import { describe, expect, it } from 'vitest';
 
-import { benchmarkComparison } from './benchmark-model';
+import { benchmarkAmounts, benchmarkComparison } from './benchmark-model';
 
 const range = { from: '2026-12-01', through: '2026-12-03' };
 const portfolio = [
@@ -45,4 +46,24 @@ describe('estimated portfolio and price-only benchmark dates', () => {
     expect(benchmarkComparison(portfolio, [spy], range, '2026-11-27').points).toEqual([]);
     expect(benchmarkComparison([], [spy], range).points).toEqual([]);
   });
+});
+
+it('uses the last shared observation and preserves signed portfolio gains and benchmark equivalents', () => {
+  const history = {
+    dates: ['2026-12-01', '2026-12-02', '2026-12-03'],
+    periodOpeningDate: '2026-11-30',
+    periodGains: ['-25', '0', '500'],
+    periodReturnPercent: ['-5', '0', '20'],
+    accounts: [],
+  } as unknown as InvestmentAccountHistoryResponse;
+  const points = history.dates.slice(0, 2).map((date, i) => ({ date, values: { portfolio: i ? 0 : -5, spy: 10 } }));
+  expect(benchmarkAmounts(points[0], history)).toEqual({ gain: -25, capital: 500 });
+  expect(benchmarkAmounts(points[1], history)).toEqual({ gain: 0, capital: null });
+  expect(benchmarkAmounts(points[0], { ...history, periodOpeningDate: undefined })).toBeUndefined();
+  expect(benchmarkAmounts({ date: history.dates[0]!, values: { portfolio: 20 } }, history)).toBeUndefined();
+  const mismatch = {
+    ...history,
+    accounts: [{ periodGains: ['13'], periodReturnPercent: [null] }],
+  } as unknown as InvestmentAccountHistoryResponse;
+  expect(benchmarkAmounts(points[0], mismatch)).toEqual({ gain: -25, capital: null });
 });

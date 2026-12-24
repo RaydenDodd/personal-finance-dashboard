@@ -506,3 +506,33 @@ it('shows signed gains and returns for a selected value-chart period and does no
   await wrapper.setProps({ settings: { dateRange: '1M', from: '2026-11-01', through: '2026-11-20', unit: 'dollars' } });
   expect(wrapper.find('[data-testid="investment-performance-summary"]').exists()).toBe(false);
 });
+
+it('shows portfolio and benchmark dollars, percent and the signed gap at the same close', () => {
+  const analytics = base();
+  analytics.benchmarks = [
+    {
+      id: 'spy',
+      symbol: 'SPY',
+      returnType: 'price-only',
+      points: [
+        { date: '2026-11-18', returnPercent: '0' },
+        { date: '2026-11-19', returnPercent: '8' },
+      ],
+    },
+  ] as InvestmentAnalytics['benchmarks'];
+  analytics.accountHistory = {
+    dates: ['2026-11-18', '2026-11-19', '2026-11-20'],
+    accounts: [],
+    periodOpeningDate: '2026-11-18',
+    periodGains: ['0', '50', '99'],
+    periodReturnPercent: ['0', '5', '9.9'],
+  } as unknown as InvestmentAnalytics['accountHistory'];
+  const wrapper = panel('benchmark', analytics);
+  const summary = wrapper.get('[data-testid="benchmark-figures"]').text();
+  for (const value of ['+$50.00', '+5.00%', '+$80.00', '+8.00%', '-$30.00', '-3.00 pp'])
+    expect(summary).toContain(value);
+  expect(summary).not.toContain('+$99');
+  expect(wrapper.text()).toContain('flow-weighted capital');
+  const points = wrapper.findComponent({ name: 'SeriesChart' }).props('points');
+  expect(points.at(-1)?.values).toEqual({ portfolio: 5, spy: 8 });
+});
