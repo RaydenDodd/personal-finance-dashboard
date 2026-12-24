@@ -126,3 +126,63 @@ it('groups Stock Analysis and Morningstar with other technology providers', () =
   const data = { allocations: { sector }, exposure: [] } as unknown as InvestmentAnalytics;
   expect(allocationDrilldown(data, 'sector')).toEqual([{ id: 'Technology', name: 'Technology', amount: 120 }]);
 });
+
+it('keeps equivalent non-technology sectors in one slice across providers', () => {
+  const pairs = [
+    ['Health Care', 'Healthcare'],
+    ['Financials', 'Financial Services'],
+    ['Communication Services', 'Communication'],
+    ['Materials', 'Basic Materials'],
+    ['Consumer Discretionary', 'Consumer Cyclical'],
+    ['Consumer Staples', 'Consumer Defensive'],
+  ];
+  const sector = pairs.flatMap(([left, right]) =>
+    ['iShares sector · ' + left, 'Yahoo Finance · ' + right].map((label) => ({
+      key: label,
+      label,
+      value: '10',
+      securityIds: [],
+    })),
+  );
+  const data = { allocations: { sector }, exposure: [] } as unknown as InvestmentAnalytics;
+  const slices = allocationDrilldown(data, 'sector');
+  expect(slices.map((s) => s.name)).toEqual(pairs.map(([name]) => name));
+  expect(slices.every((s) => s.amount === 20)).toBe(true);
+});
+
+it('combines company slices across direct and fund positions, preserving sources and unrelated same-symbol issuers', () => {
+  const exposure = [
+    'Example Technologies, Inc.',
+    'EXAMPLE TECHN-A',
+    'Example Technologies Class A',
+    'Different Industries',
+  ].map((name, i) => ({
+    id: String(i),
+    symbol: 'EX',
+    name,
+    totalValue: String(i + 1),
+    sector: 'Yahoo Finance · Technology',
+    contributions: [
+      {
+        portfolioId: 'account',
+        portfolioName: 'Brokerage',
+        fundId: i === 0 ? null : String(i),
+        fundSymbol: i === 0 ? null : 'Fund ' + i,
+        value: String(i + 1),
+      },
+    ],
+  }));
+  const data = {
+    exposure,
+    allocations: {
+      underlying: exposure.map((r) => ({ key: r.id, label: r.symbol, value: r.totalValue, securityIds: [r.id] })),
+      sector: [{ key: 'Technology', label: 'Technology', value: '10', securityIds: exposure.map((r) => r.id) }],
+    },
+  } as unknown as InvestmentAnalytics;
+  const before = structuredClone(data);
+  const tree = allocationDrilldown(data, 'underlying');
+  expect(tree.map((r) => r.amount)).toEqual([6, 4]);
+  expect(tree[0]?.children?.map((r) => r.amount)).toEqual([3, 2, 1]);
+  expect(allocationDrilldown(data, 'sector')[0]?.children?.map((r) => r.amount)).toEqual([6, 4]);
+  expect(data).toEqual(before);
+});

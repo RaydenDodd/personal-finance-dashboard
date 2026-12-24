@@ -1,6 +1,10 @@
 import type { DonutNode } from '@/components/common/charts/drilldown-donut.vue';
 import { sectorName } from '@bt/shared/types/investment-allocation-labels';
-import type { InvestmentAllocation, InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+import type {
+  InvestmentAllocation,
+  InvestmentAnalytics,
+  InvestmentExposure,
+} from '@bt/shared/types/investment-analytics';
 import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 function sectorSlices(rows: InvestmentAllocation[]) {
   const slices = new Map<
@@ -29,6 +33,64 @@ function sectorSlices(rows: InvestmentAllocation[]) {
     slices.set(key, slice);
   }
   return [...slices.values()].sort((a, b) => b.amount - a.amount);
+}
+
+// Match issuer display names only. Keep share-class IDs, valuations, and source rows intact.
+// Some fund exports shorten the last word to fit a fixed-width field.
+function issuerDisplayKey(name: string) {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/(?:-|\s+CLASS\s+)[A-Z]$/, '')
+    .replace(/\.COM\b/g, '')
+    .replace(/\bTECHN$/, 'TECHNOLOGIES')
+    .replace(/\bMARK$/, 'MARKETS')
+    .replace(/\bCRUISE LINE\b/g, 'CRUISE')
+    .replace(/\b(THE|INCORPORATED|INC|COMPANIES|COMPANY|CORPORATION|CORP|COR|CO|PLC|LTD|REIT)\b/g, '')
+    .replace(/[^A-Z0-9]/g, '')
+    .replace(/(?:GROUP|HOLDINGS|HOLDIN)$/, '');
+}
+
+function combineCompanySlices(nodes: DonutNode[], exposureById: Map<string, InvestmentExposure>) {
+  const symbols = new Set<string>();
+  const repeated = new Set<string>();
+  for (const node of nodes) {
+    const symbol = exposureById.get(node.id)?.symbol;
+    if (!symbol) continue;
+    if (symbols.has(symbol)) repeated.add(symbol);
+    symbols.add(symbol);
+  }
+  if (!repeated.size) return nodes;
+  const groups = new Map<string, DonutNode>();
+  const result: DonutNode[] = [];
+  for (const node of nodes) {
+    const row = exposureById.get(node.id);
+    const name =
+      !row?.unknown &&
+      row?.name &&
+      repeated.has(row.symbol) &&
+      (node.name === row.symbol || node.name.startsWith(row.symbol + ' · ')) &&
+      issuerDisplayKey(row.name);
+    if (!row || !name) {
+      result.push(node);
+      continue;
+    }
+    const key = row.symbol + ':' + name;
+    const existing = groups.get(key);
+    if (!existing) {
+      const slice = { ...node };
+      groups.set(key, slice);
+      result.push(slice);
+      continue;
+    }
+    existing.name = row.symbol;
+    existing.amount += node.amount;
+    if (node.children?.length) {
+      existing.children = [...(existing.children ?? []), ...node.children].sort((a, b) => b.amount - a.amount);
+    }
+  }
+  return result.sort((a, b) => b.amount - a.amount);
 }
 
 /** Presentation grouping of existing exposure contributions. */
@@ -74,7 +136,7 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
     }
   }
 
-  return rows.map((row) => {
+  const nodes = rows.map((row) => {
     const node = toNode(row);
     let children: DonutNode[];
     if (mode === 'holdings') {
@@ -88,7 +150,7 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
     } else if (mode === 'underlying') {
       children =
         exposureById.get(row.key)?.contributions.map((source, index) => ({
-          id: source.portfolioId + ':' + (source.fundId ?? 'direct') + ':' + index,
+          id: row.key + ':' + source.portfolioId + ':' + (source.fundId ?? 'direct') + ':' + index,
           name: investmentLabel(source.fundSymbol ?? 'Direct') + ' / ' + source.portfolioName,
           amount: Number(source.value),
         })) ?? [];
@@ -107,6 +169,8 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
         return [{ id, name: source ? `${name} · ${source}` : name, amount: Number(exposure.totalValue) }];
       });
     }
+    if (mode !== 'underlying' && mode !== 'investmentType') children = combineCompanySlices(children, exposureById);
     return children.length ? { ...node, children: children.sort((a, b) => b.amount - a.amount) } : node;
   });
+  return mode === 'underlying' ? combineCompanySlices(nodes, exposureById) : nodes;
 }
