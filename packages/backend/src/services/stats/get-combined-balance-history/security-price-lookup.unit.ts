@@ -17,7 +17,7 @@ const priceRow = ({
 
 describe('buildPriceLookup', () => {
   const close = {
-    securityId: 'fund',
+    securityId: 'fund' as PriceLike['securityId'],
     date: new Date('2024-05-10'),
     priceClose: '42',
     unadjustedClose: '42',
@@ -42,7 +42,9 @@ describe('buildPriceLookup', () => {
   });
   it('keeps quote-only days, unrelated symbols, and timestamp lookups', () => {
     const next = { ...quote, date: new Date('2024-05-13T12:00Z'), priceAsOf: '2024-05-13T12:00Z' };
-    const find = createFindPriceForDate(buildPriceLookup([close, { ...quote, securityId: 'other' }, next]));
+    const find = createFindPriceForDate(
+      buildPriceLookup([close, { ...quote, securityId: 'other' as PriceLike['securityId'] }, next]),
+    );
     expect(find('other', '2024-05-10')).toBe(40);
     expect(find('fund', '2024-05-13')).toBe(40);
     const sample = createFindPriceForDate(buildPriceLookup([close, quote], (d) => new Date(d).toISOString()));
