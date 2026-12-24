@@ -1,4 +1,5 @@
 import { api } from '@/api/_api';
+import { NetworkError } from '@/js/errors/network.error';
 import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
 import type { InvestmentAccountHistoryResponse } from '@bt/shared/types/investment-history';
 import { usEquityMarketOpen } from '@bt/shared/types/investment-market';
@@ -107,7 +108,7 @@ export function useInvestmentHistory({
       'investment-analytics',
       'daily-account-history',
       selection.value,
-      [...(settings.value?.ui?.hiddenPortfolioIds ?? [])].sort(),
+      [...(settings.value?.effectiveHiddenPortfolioIds ?? settings.value?.ui?.hiddenPortfolioIds ?? [])].sort(),
     ]),
     queryFn: async ({ queryKey, signal }) => {
       const request = queryKey[2] as typeof selection.value;
@@ -123,7 +124,7 @@ export function useInvestmentHistory({
     },
     enabled: computed(() => toValue(enabled)),
     staleTime: 5 * 60 * 1000,
-    retry: false,
+    retry: (failures, error) => failures === 0 && error instanceof NetworkError,
     refetchOnWindowFocus: false,
     refetchIntervalInBackground: false,
     refetchInterval: (q) =>

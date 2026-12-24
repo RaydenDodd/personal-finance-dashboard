@@ -12,7 +12,9 @@
         @click="showHidden = !showHidden"
       >
         <EyeOffIcon class="size-4" />
-        <span class="hidden sm:inline">{{ showHidden ? 'Hide hidden portfolios' : `Show hidden (${hiddenCount})` }}</span>
+        <span class="hidden sm:inline">{{
+          showHidden ? 'Hide hidden portfolios' : `Show hidden (${hiddenCount})`
+        }}</span>
         <span v-if="!showHidden" class="sm:hidden">{{ hiddenCount }}</span>
       </UiButton>
 
@@ -29,7 +31,6 @@
         </UiButton>
       </DemoRestricted>
     </div>
-
 
     <template v-if="portfoliosQuery.isLoading.value">
       <div class="mb-6 grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-4">
@@ -145,7 +146,13 @@
                     <p class="text-muted-foreground mt-0.5 text-xs">
                       {{ $t('investments.card.portfolioType', { type: formatPortfolioType(portfolio.portfolioType) }) }}
                     </p>
-                    <span v-if="!portfolio.isEnabled" class="text-muted-foreground mt-1 inline-flex items-center gap-1 text-[10px]"><EyeOffIcon class="size-3"/>{{ isHidden(portfolio.id) ? 'Hidden' : 'Excluded from net worth' }}</span>
+                    <span
+                      v-if="!portfolio.isEnabled"
+                      class="text-muted-foreground mt-1 inline-flex items-center gap-1 text-[10px]"
+                      ><EyeOffIcon class="size-3" />{{
+                        isHidden(portfolio.id) ? 'Hidden' : 'Excluded from net worth'
+                      }}</span
+                    >
                   </div>
                 </div>
               </CardHeader>
@@ -154,7 +161,10 @@
                 <PortfolioCardBalance :portfolio-id="portfolio.id" :currencies="currencies" />
 
                 <!-- Description -->
-                <p v-if="portfolio.description && portfolio.isEnabled" class="text-muted-foreground mt-3 line-clamp-2 text-xs leading-relaxed">
+                <p
+                  v-if="portfolio.description && portfolio.isEnabled"
+                  class="text-muted-foreground mt-3 line-clamp-2 text-xs leading-relaxed"
+                >
                   {{ portfolio.description }}
                 </p>
               </CardContent>
@@ -224,7 +234,7 @@ const userStore = useUserStore();
 const { isDemo } = storeToRefs(userStore);
 const currenciesStore = useCurrenciesStore();
 const { currencies } = storeToRefs(currenciesStore);
-const portfoliosQuery = usePortfolios();
+const portfoliosQuery = usePortfolios({ includeHidden: true });
 const { isHidden, setHidden, isPatching } = usePortfolioVisibility();
 const showHidden = ref(false);
 const hiddenCount = computed(() => (portfoliosQuery.data.value ?? []).filter((p) => isHidden(p.id)).length);

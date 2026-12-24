@@ -19,6 +19,7 @@ import { OPEN_STATUSES } from './ensure-next-period';
 import { sortSubscriptions, type SubscriptionSortBy } from './sort-subscriptions';
 import { resolveNextExpectedDate } from './subscription-date.utils';
 import { getSubscriptionTagIds, loadSubscriptionTagIds } from './subscription-tags';
+import { visibleSubscriptions } from './visible-subscriptions';
 
 interface GetSubscriptionsParams {
   userId: number;
@@ -155,7 +156,8 @@ export const getSubscriptions = async ({
   type,
   sortBy = 'dueDate',
 }: GetSubscriptionsParams): Promise<SubscriptionListItem[]> => {
-  const where: Record<string, unknown> = { userId };
+  const scope = await visibleSubscriptions(userId);
+  const where: Record<string, unknown> = { userId, ...scope.accounts };
   if (isActive !== undefined) where.isActive = isActive;
   if (type) where.type = type;
 
@@ -178,6 +180,7 @@ export const getSubscriptions = async ({
       { model: Accounts, attributes: ['id', 'name', 'currencyCode'] },
       { model: Categories, attributes: ['id', 'name', 'color', 'icon'] },
       transactionsInclude({
+        where: scope.payments,
         planned: 'exclude',
         attributes: [],
         through: { attributes: [] },
@@ -255,6 +258,7 @@ export const getSubscriptions = async ({
     attributes: ['id', [fn('MAX', col('transactions.time')), 'latestTime']],
     include: [
       transactionsInclude({
+        where: scope.payments,
         planned: 'exclude',
         attributes: [],
         through: { attributes: [], where: { status: SUBSCRIPTION_LINK_STATUS.active } },
@@ -305,15 +309,17 @@ export const getSubscriptionById = async ({
   id: string;
   userId: number;
 }): Promise<SubscriptionDetail> => {
+  const scope = await visibleSubscriptions(userId);
   const subscription = await findOrThrowNotFound({
     query: Subscriptions.findOne({
-      where: { id, userId },
+      where: { id, userId, ...scope.accounts },
       include: [
         { model: Accounts, attributes: ['id', 'name', 'currencyCode'] },
         { model: Categories, attributes: ['id', 'name', 'color', 'icon'] },
         // The detail dialog is the only place a planned link can be unlinked, so its
         // payload keeps planned rows.
         transactionsInclude({
+          where: scope.payments,
           planned: 'include',
           required: false,
           through: {
@@ -324,7 +330,16 @@ export const getSubscriptionById = async ({
         {
           model: SubscriptionPeriods,
           as: 'periods',
-          include: [{ model: Transactions, as: 'transaction', attributes: ['id', 'deletedAt'], paranoid: false }],
+          include: [
+            {
+              model: Transactions,
+              as: 'transaction',
+              attributes: ['id', 'deletedAt'],
+              paranoid: false,
+              required: false,
+              where: scope.payments,
+            },
+          ],
         },
       ],
       order: [[{ model: SubscriptionPeriods, as: 'periods' }, 'dueDate', 'ASC']],

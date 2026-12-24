@@ -10,9 +10,9 @@ import { ValidationError } from '@js/errors';
 import { logger } from '@js/utils';
 import { connection } from '@models/connection';
 import Portfolios from '@models/investments/portfolios.model';
-import UserSettings from '@models/user-settings.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
 import { redisClient } from '@root/redis-client';
+import { getAccountVisibility } from '@services/account-visibility';
 import { issuerIndustryRevision } from '@services/investments/composition/issuer-industry-catalog';
 import { issuerSectorRevision } from '@services/investments/composition/issuer-sector-catalog';
 import { issuerStyleRevision } from '@services/investments/composition/issuer-style-catalog';
@@ -21,7 +21,7 @@ import { createHash } from 'crypto';
 import { sqlRows } from './daily-account-cache';
 import { getInvestmentAnalytics, visiblePortfolioSelection } from './service';
 
-export const READ_MODEL_VERSION = 2;
+export const READ_MODEL_VERSION = 3;
 const FRESH_MS = 60 * 60 * 1000;
 const RETENTION_DAYS = 7;
 const MAX_SELECTIONS = 48;
@@ -83,10 +83,10 @@ export function selectionKey(selection: Selection): string {
 async function resolveSelection(userId: number, input: Request): Promise<Selection> {
   const [portfolios, settings, currency] = await Promise.all([
     Portfolios.findAll({ where: { userId }, attributes: ['id'] }),
-    UserSettings.findOne({ where: { userId } }),
+    getAccountVisibility(userId),
     UsersCurrencies.getCurrency({ userId, isDefaultCurrency: true }),
   ]);
-  const hiddenPortfolioIds = settings?.settings.ui?.hiddenPortfolioIds ?? [];
+  const hiddenPortfolioIds = settings.hiddenPortfolioIds;
   return canonicalSelection({
     ...input,
     portfolioIds: visiblePortfolioSelection(

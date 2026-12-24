@@ -22,7 +22,13 @@ import { computed, ref, watch } from 'vue';
 
 import { useUserStore } from './user';
 
-const BALANCE_AFFECTING_FIELDS = ['initialBalance', 'currentBalance', 'creditLimit', 'excludeFromStats', 'accountCategory'];
+const BALANCE_AFFECTING_FIELDS = [
+  'initialBalance',
+  'currentBalance',
+  'creditLimit',
+  'excludeFromStats',
+  'accountCategory',
+];
 
 export const useAccountsStore = defineStore('accounts', () => {
   const queryClient = useQueryClient();
@@ -116,6 +122,10 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   const editAccount = async ({ id, ...data }: Parameters<typeof apiEditAccount>[0]) => {
     await apiEditAccount({ id, ...data });
+    if ('excludeFromStats' in data || 'accountCategory' in data || 'name' in data) {
+      await queryClient.invalidateQueries({ queryKey: VUE_QUERY_CACHE_KEYS.userSettings });
+      await queryClient.invalidateQueries({ queryKey: ['investment-analytics'] });
+    }
     await refetchAccounts();
 
     queryClient.invalidateQueries({

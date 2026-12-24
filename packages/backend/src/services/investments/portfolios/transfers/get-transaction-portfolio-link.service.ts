@@ -1,9 +1,11 @@
 import { findOrThrowNotFound } from '@common/utils/find-or-throw-not-found';
 import { t } from '@i18n/index';
+import { NotFoundError } from '@js/errors';
 import Currencies from '@models/currencies.model';
 import PortfolioTransfers from '@models/investments/portfolio-transfers.model';
 import Portfolios from '@models/investments/portfolios.model';
 import { EMPTY_LOGO_FIELDS, serializeLogoFields } from '@root/serializers/logo-fields.serializer';
+import { getAccountVisibility } from '@services/account-visibility';
 
 interface GetTransactionPortfolioLinkParams {
   userId: number;
@@ -30,6 +32,8 @@ export const getTransactionPortfolioLink = async ({ userId, transactionId }: Get
   // fromPortfolioId + toAccountId = withdrawal (money flows from portfolio to account)
   const isDeposit = transfer.fromAccountId !== null && transfer.toPortfolioId !== null;
   const portfolioId = isDeposit ? transfer.toPortfolioId! : transfer.fromPortfolioId!;
+  if ((await getAccountVisibility(userId)).hiddenPortfolioIds.includes(portfolioId))
+    throw new NotFoundError({ message: t({ key: 'investments.portfolioTransferNotFound' }) });
   const portfolio = isDeposit ? transfer.toPortfolio : transfer.fromPortfolio;
 
   // A null portfolio means the FK row no longer exists at all (hard-deleted

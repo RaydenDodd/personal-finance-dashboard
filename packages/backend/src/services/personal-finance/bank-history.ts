@@ -1,6 +1,7 @@
 import { ValidationError } from '@js/errors';
 import { connection } from '@models/index';
 import { getBaseCurrency } from '@models/users-currencies.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { QueryTypes } from 'sequelize';
 
 import { FINANCE_AUTOMATION_CUTOFF, cents, principalFor } from './calculations';
@@ -59,7 +60,12 @@ export async function getBankHistoryContext(userId: number): Promise<BankHistory
     'SELECT "bankHistoryMappings" FROM "PersonalFinanceSettings" WHERE "userId"=:userId',
     { userId },
   );
-  const mappings = settings[0]?.bankHistoryMappings;
+  const { hiddenAccountIds, hiddenFinanceAccountIds } = await getAccountVisibility(userId);
+  const mappings = settings[0]?.bankHistoryMappings?.filter(
+    (m) =>
+      !m.nativeAccountIds.some((id) => hiddenAccountIds.includes(id)) &&
+      !m.sourceAccountIds.some((id) => hiddenFinanceAccountIds.includes(id)),
+  );
   if (!mappings?.length) return null;
   const base = await getBaseCurrency({ userId });
   if (base?.currencyCode !== 'USD') return null;

@@ -7,6 +7,7 @@ import type {
 } from '@bt/shared/types/income-management';
 import { ValidationError } from '@js/errors';
 import { connection } from '@models/index';
+import { getAccountVisibility } from '@services/account-visibility';
 import { DEFAULT_CATEGORIES } from '@services/personal-finance/types';
 import { randomUUID } from 'node:crypto';
 import { QueryTypes, type Transaction } from 'sequelize';
@@ -52,7 +53,10 @@ export async function getBankIncome(userId: number, transaction?: Transaction): 
     { userId },
     transaction,
   );
-  return rows.map((row) => ({ ...row, amount: Number(row.amount) / 100 }));
+  const { hiddenAccountIds } = await getAccountVisibility(userId);
+  return rows
+    .filter((r) => !hiddenAccountIds.includes(r.accountId))
+    .map((row) => ({ ...row, amount: Number(row.amount) / 100 }));
 }
 export async function getIncomeDashboard(
   userId: number,

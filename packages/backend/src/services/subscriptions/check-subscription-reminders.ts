@@ -9,6 +9,7 @@ import { logger } from '@js/utils/logger';
 import SubscriptionPeriodNotifications from '@models/subscription-period-notifications.model';
 import SubscriptionPeriods from '@models/subscription-periods.model';
 import Subscriptions from '@models/subscriptions.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import * as notificationsService from '@services/notifications';
 import { Op } from 'sequelize';
 
@@ -100,7 +101,14 @@ async function sendRemindBeforeNotifications({ today }: { today: string }): Prom
     ],
   });
 
+  const hiddenByOwner = new Map<number, string[]>();
   for (const subscription of subscriptions) {
+    if (subscription.accountId) {
+      const hidden =
+        hiddenByOwner.get(subscription.userId) ?? (await getAccountVisibility(subscription.userId)).hiddenAccountIds;
+      hiddenByOwner.set(subscription.userId, hidden);
+      if (hidden.includes(subscription.accountId)) continue;
+    }
     for (const period of subscription.periods) {
       for (const preset of subscription.remindBefore) {
         try {

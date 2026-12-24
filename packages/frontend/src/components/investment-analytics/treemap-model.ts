@@ -125,13 +125,17 @@ export function investmentTreemapRows(
 
       const coverage =
         nav && (nav.partial || priceOnly)
-          ? `${prior ? 'Prior session ' : nav.partial ? 'Partial ' : ''}NAV return · ${nav.from} to ${nav.through}. `
+          ? `${prior ? 'Prior session ' : nav.partial ? 'Partial ' : ''}NAV return · ${nav.from} to ${nav.through}. ${nav.partial ? 'Only published plan prices are used. ' : ''}`
           : plan && change == null && settings.colorBy && !['unrealized', 'all'].includes(periodKey)
             ? 'No matching plan NAVs for this period. '
             : priceOnly
               ? 'Price-only return (position history incomplete). '
               : '';
 
+      const basisNote =
+        row.planBasisThrough && ['unrealized', 'all'].includes(periodKey)
+          ? 'Open gain using tracked average cost through ' + row.planBasisThrough + '. '
+          : '';
       const value = chartNumber(position.marketValue);
       const size =
         settings.sizeBy === 'costBasis'
@@ -165,7 +169,7 @@ export function investmentTreemapRows(
           ? portfolioGroup(position.portfolioId)
           : String((row as unknown as Record<string, unknown>)[String(settings.grouping)] ?? 'Unknown'),
         weight: split ? weight(value) : chartNumber(row.weight),
-        description: `${coverage}${split ? position.portfolioName + ' · ' : ''}${plan ? 'Retirement plan · latest NAV' : 'Direct holding · price'} ${money(chartNumber(row.price), row.currencyCode)} · average cost ${money(chartNumber(position.averageCost), row.currencyCode)}`,
+        description: `${coverage}${basisNote}${split ? position.portfolioName + ' · ' : ''}${plan ? 'Retirement plan · latest NAV' : 'Direct holding · price'} ${money(chartNumber(row.price), row.currencyCode)} · average cost ${money(chartNumber(position.averageCost), row.currencyCode)}`,
         asOf: plan ? (row.priceDate?.slice(0, 10) ?? null) : row.priceDate,
       };
     });

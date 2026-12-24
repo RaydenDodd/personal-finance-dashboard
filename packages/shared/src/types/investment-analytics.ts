@@ -125,6 +125,7 @@ export interface InvestmentHoldingAccount {
 }
 export interface InvestmentHolding extends InvestmentClassification {
   /** Actual plan unit-price endpoints. Partial intervals never contribute to position totals. */
+  planBasisThrough?: string;
   planNavReturns?: Record<string, { from: string; through: string; percent: string; partial: boolean }>;
   personalGains?: Record<string, InvestmentDecimal>;
   /** Position gains from native opening values and recorded trade/distribution cash. */

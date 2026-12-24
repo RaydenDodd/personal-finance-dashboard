@@ -1,3 +1,4 @@
+import { allocationLabel } from '@bt/shared/types/investment-allocation-labels';
 import { planFundCode } from '@bt/shared/types/investment-plan-funds';
 import { ASSET_CLASS } from '@bt/shared/types/investments';
 
@@ -80,4 +81,23 @@ export function exposureAssetClass(assetClass: string | undefined) {
   if (type === 'crypto') return 'Crypto';
   if (/liabilit/.test(type)) return 'Liabilities';
   return assetClass ?? 'Unknown';
+}
+
+export function exposureBucket(
+  mode: string,
+  label: string,
+  exposure: { unknown: boolean; sector?: string; symbol: string },
+) {
+  if (label === 'Diversified (plan mandate)')
+    return mode === 'industry'
+      ? 'Industries outside the published list'
+      : mode === 'sector'
+        ? 'Sectors outside the published list'
+        : 'Mixed holdings';
+  if (label === 'Developed ex-US') return 'International · country undisclosed';
+  if (/^unknown\b/i.test(label) && mode === 'industry' && exposure.sector && !/^unknown\b/i.test(exposure.sector)) {
+    return allocationLabel('sector', exposure.sector) + ' · industry undisclosed';
+  }
+  if (/^(unknown|n\/a)$/i.test(label) && exposure.unknown) return 'Remaining fund assets';
+  return allocationLabel(mode, label);
 }

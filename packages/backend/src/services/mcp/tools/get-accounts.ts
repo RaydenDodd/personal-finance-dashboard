@@ -1,4 +1,5 @@
 import { serializeAccounts } from '@root/serializers/accounts.serializer';
+import { getAccountVisibility } from '@services/account-visibility';
 import { getAccounts } from '@services/accounts.service';
 import { slimAccountsForMcp } from '@services/mcp/serializers';
 import { z } from 'zod';
@@ -24,7 +25,8 @@ export const getAccountsTool = defineTool({
       result = result.filter((a) => a.type === args.type || a.accountCategory === args.type);
     }
     if (!args.includeExcludedFromStats) {
-      result = result.filter((a) => !a.excludeFromStats);
+      const { hiddenAccountIds } = await getAccountVisibility(userId);
+      result = result.filter((a) => !a.excludeFromStats && !hiddenAccountIds.includes(a.id));
     }
 
     return slimAccountsForMcp(result);

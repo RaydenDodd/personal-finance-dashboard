@@ -1,5 +1,6 @@
 import { ValidationError } from '@js/errors';
 import { connection } from '@models/index';
+import { getAccountVisibility } from '@services/account-visibility';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { QueryTypes, Transaction } from 'sequelize';
 
@@ -188,10 +189,15 @@ async function getSnapshots(userId: number, transaction?: Transaction): Promise<
     createdAt: new Date(r.createdAt).toISOString(),
   })) as FinanceSnapshot[];
 }
-export async function getCashFlows(userId: number, transaction?: Transaction, range?: { from: string; to: string }): Promise<FinanceCashFlow[]> {
+export async function getCashFlows(
+  userId: number,
+  transaction?: Transaction,
+  range?: { from: string; to: string },
+): Promise<FinanceCashFlow[]> {
   const result = await rows<Row>(
     'SELECT * FROM "PersonalFinanceCashFlows" WHERE "userId"=:userId AND "supersededAt" IS NULL AND (verified OR evidence->>\'ownerAccepted\'=\'true\')' +
-      (range ? ' AND date BETWEEN :from AND :to' : '') + ' ORDER BY date,"createdAt",id',
+      (range ? ' AND date BETWEEN :from AND :to' : '') +
+      ' ORDER BY date,"createdAt",id',
     { userId, ...range },
     transaction,
   );
@@ -423,15 +429,24 @@ export async function commitFinanceImport(userId: number, input: ImportRequest) 
 export async function getFinanceDashboard(
   userId: number,
   query: { from?: string; to?: string; granularity?: 'monthly' | 'daily'; mode?: 'all' | 'personal' } = {},
+  scope: 'display' | 'source' = 'display',
 ) {
-  const [categories, accounts, allSnapshots, cashFlows] = await Promise.all([
+  const [categories, sourceAccounts, allSnapshots, sourceFlows, visibility] = await Promise.all([
     getFinanceCategories(userId),
     getFinanceAccounts(userId),
     getSnapshots(userId),
     getCashFlows(userId),
+    scope === 'source' ? { hiddenFinanceAccountIds: [], hiddenAccountIds: [] } : getAccountVisibility(userId),
   ]);
-  const snapshots =
-    query.mode === 'personal' ? allSnapshots.filter((s) => !['simplefin', 'plaid'].includes(s.source)) : allSnapshots;
+  const hidden = new Set<string>(visibility.hiddenFinanceAccountIds);
+  const accounts = sourceAccounts.filter((a) => !hidden.has(a.id));
+  // Preserve each visible account's own side of a transfer for principal calculations.
+  const cashFlows = sourceFlows.filter(
+    (f) => !hidden.has(f.accountId) || (f.toAccountId && !hidden.has(f.toAccountId)),
+  );
+  const snapshots = allSnapshots.filter(
+    (s) => !hidden.has(s.accountId) && (query.mode !== 'personal' || !['simplefin', 'plaid'].includes(s.source)),
+  );
   const firstDates = new Map<string, string>();
   for (const s of snapshots)
     if (!firstDates.has(s.accountId) || s.date < firstDates.get(s.accountId)!) firstDates.set(s.accountId, s.date);
@@ -529,7 +544,7 @@ export async function getFinanceDashboard(
     categories,
     accounts: accountSummaries,
     history,
-    cashFlows,
+    cashFlows: cashFlows.filter((f) => !hidden.has(f.accountId) && !(f.toAccountId && hidden.has(f.toAccountId))),
     snapshotCount: snapshots.length,
     total: last?.total ?? null,
     knownTotal: last?.knownTotal ?? null,
@@ -550,7 +565,7 @@ export async function getFinanceDashboard(
       )
     ).map((run) => ({
       ...run,
-      originalMissingAccountIds: run.missingAccountIds,
+      originalMissingAccountIds: run.missingAccountIds?.filter((id: string) => !hidden.has(id)),
       missingAccountIds: accounts
         .filter((a) => a.included && !selected.some((s) => s.accountId === a.id && s.date === run.month && s.verified))
         .map((a) => a.id),

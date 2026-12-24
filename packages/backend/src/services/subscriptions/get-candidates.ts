@@ -3,6 +3,7 @@ import SubscriptionCandidates from '@models/subscription-candidates.model';
 import Subscriptions from '@models/subscriptions.model';
 
 import { serializeCandidate } from './serialize-candidate';
+import { visibleSubscriptions } from './visible-subscriptions';
 
 interface GetCandidatesParams {
   userId: number;
@@ -10,7 +11,8 @@ interface GetCandidatesParams {
 }
 
 export async function getCandidates({ userId, status }: GetCandidatesParams) {
-  const where: Record<string, unknown> = { userId };
+  const { accounts } = await visibleSubscriptions(userId);
+  const where: Record<string, unknown> = { userId, ...accounts };
   if (status) {
     where.status = status;
   }
@@ -21,7 +23,7 @@ export async function getCandidates({ userId, status }: GetCandidatesParams) {
       order: [['confidenceScore', 'DESC']],
     }),
     Subscriptions.findAll({
-      where: { userId },
+      where: { userId, ...accounts },
       attributes: ['id', 'name'],
       raw: true,
     }),

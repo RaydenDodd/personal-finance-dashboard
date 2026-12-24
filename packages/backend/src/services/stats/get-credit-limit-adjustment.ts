@@ -1,5 +1,6 @@
 import { ACCOUNT_CATEGORIES, type Cents, type RecordId } from '@bt/shared/types';
 import Accounts from '@models/accounts.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { getAccessibleAccountIdsForUser } from '@services/sharing/auth/get-accessible-account-ids.service';
 import { Op } from 'sequelize';
 
@@ -22,9 +23,11 @@ export const getCreditLimitCentsByAccount = async ({
   const scopeWhere =
     accountScope === 'accessible' ? { id: { [Op.in]: await getAccessibleAccountIdsForUser({ userId }) } } : { userId };
 
+  const { hiddenAccountIds } = await getAccountVisibility(userId);
   const accounts = await Accounts.findAll({
     where: {
       ...scopeWhere,
+      ...(hiddenAccountIds.length ? { [Op.and]: [{ id: { [Op.notIn]: hiddenAccountIds } }] } : {}),
       excludeFromStats: false,
       creditLimit: { [Op.gt]: 0 },
       accountCategory: { [Op.notIn]: [ACCOUNT_CATEGORIES.loan, ACCOUNT_CATEGORIES.vehicle] },

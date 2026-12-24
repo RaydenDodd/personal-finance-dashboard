@@ -1,4 +1,5 @@
 import * as Transactions from '@models/transactions.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { getAccessibleAccountIdsForUser } from '@services/sharing/auth/get-accessible-account-ids.service';
 
 import { withTransaction } from '../common/with-transaction';
@@ -11,7 +12,11 @@ import { withTransaction } from '../common/with-transaction';
  */
 export const getTransactionsByTransferId = withTransaction(
   async ({ transferId, userId }: { transferId: string; userId: number }) => {
-    const accessibleAccountIds = await getAccessibleAccountIdsForUser({ userId });
+    const { hiddenAccountIds } = await getAccountVisibility(userId);
+    const accessibleAccountIds = (await getAccessibleAccountIdsForUser({ userId })).filter(
+      (id) => !hiddenAccountIds.includes(id),
+    );
+    if (!accessibleAccountIds.length) return [];
     return Transactions.getTransactionsByTransferId({
       transferId,
       accountIds: accessibleAccountIds,

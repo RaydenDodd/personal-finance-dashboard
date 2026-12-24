@@ -17,6 +17,7 @@ import { calculateRefAmountFromParams } from '@services/calculate-ref-amount.ser
 import { withDeduplication } from '@services/common/with-deduplication';
 import { latestSnapshot } from '@services/investments/broker-records/schema';
 import { calculateAllGains } from '@services/investments/gains/gains-calculator.utils';
+import { matchedPlanCost, planOpenCosts } from '@services/investments/plan-cost';
 import { usesUsEquitySession } from '@services/investments/securities-price/regular-session';
 import * as userExchangeRateService from '@services/user-exchange-rate';
 import { Big } from 'big.js';
@@ -78,6 +79,7 @@ interface HoldingValue {
   // Internal: holding→base rate already resolved here; not part of the holdings API response
   baseRate?: number;
   costBasisKnown?: boolean;
+  planBasisThrough?: string;
   reportedAverageCost?: string;
   marketValueKnown?: boolean;
   realizedGainKnown?: boolean;
@@ -108,6 +110,7 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
   const securityIds = holdings.map((h) => h.securityId);
   const broker = await BrokerPortfolioData.findByPk(portfolioId);
   const snapshot = latestSnapshot(broker?.data, date);
+  const planCosts = !date && !snapshot ? planOpenCosts(broker?.data) : undefined;
 
   // Get all investment transactions for these securities in this portfolio.
   // `raw: true` + narrow attributes on purpose: this is the portfolio's full,
@@ -339,8 +342,12 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       holding.refCostBasis = Money.fromDecimal(totals.refCostBasis.toString());
     }
     const quantity = holding.quantity.toBig();
+    const tracked = matchedPlanCost(planCosts, holding.security?.symbol ?? holding.security?.providerSymbol, quantity);
     const basisKnown =
-      !broker || broker.data.historyComplete || (position ? position.costBasis !== null : !!anchored && quantity.eq(0));
+      !!tracked ||
+      !broker ||
+      broker.data.historyComplete ||
+      (position ? position.costBasis !== null : !!anchored && quantity.eq(0));
 
     let marketValue = '0';
     let refMarketValue = '0';
@@ -388,9 +395,11 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
 
     // Calculate gains/losses
     const securityTransactions = transactionsBySecurityId[holding.securityId] || [];
+    const cost =
+      tracked?.cost.toFixed(INVESTMENT_DECIMAL_SCALE) ?? holding.costBasis.toDecimalString(INVESTMENT_DECIMAL_SCALE);
     const gains = calculateAllGains(
       parseFloat(marketValue),
-      holding.costBasis.toNumber(),
+      Number(cost),
       // Raw rows: quantity/price/fees are already decimal strings, the exact
       // shape `TransactionForGains` accepts.
       securityTransactions,
@@ -408,8 +417,12 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       portfolioId: holding.portfolioId,
       securityId: holding.securityId,
       quantity: holding.quantity.toDecimalString(INVESTMENT_DECIMAL_SCALE),
-      costBasis: holding.costBasis.toDecimalString(INVESTMENT_DECIMAL_SCALE),
-      refCostBasis: holding.refCostBasis.toDecimalString(INVESTMENT_DECIMAL_SCALE),
+      costBasis: cost,
+      ...(tracked && { planBasisThrough: tracked.through }),
+      refCostBasis:
+        tracked && baseRate !== null
+          ? tracked.cost.times(baseRate).toFixed(INVESTMENT_DECIMAL_SCALE)
+          : holding.refCostBasis.toDecimalString(INVESTMENT_DECIMAL_SCALE),
       currencyCode: holding.currencyCode,
       excluded: holding.excluded,
       security: holding.security,
@@ -431,7 +444,7 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       ...(displayRate !== null && {
         displayCurrencyCode,
         displayCostBasis: toDisplay({
-          decimal: holding.costBasis.toDecimalString(INVESTMENT_DECIMAL_SCALE),
+          decimal: cost,
           rate: displayRate,
         }),
         displayMarketValue: toDisplay({ decimal: marketValue, rate: displayRate }),

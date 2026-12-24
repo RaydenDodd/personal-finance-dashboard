@@ -23,6 +23,9 @@ jest.mock('@models/users-currencies.model', () => ({
 jest.mock('@services/investments/holdings/get-holding-values.service', () => ({ getHoldingValues: jest.fn() }));
 jest.mock('@services/investments/portfolios/get-portfolio-summary.service', () => ({ getPortfolioSummary: jest.fn() }));
 jest.mock('@services/common/with-deduplication', () => ({ withDeduplication: (fn: unknown) => fn }));
+jest.mock('@services/account-visibility', () => ({
+  getAccountVisibility: jest.fn().mockResolvedValue({ hiddenPortfolioIds: [] }),
+}));
 jest.mock('@models/user-settings.model', () => ({
   __esModule: true,
   default: { findOne: jest.fn().mockResolvedValue({ settings: { ui: { hiddenPortfolioIds: [] } } }) },

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useDashboardPeriod } from './composables/use-dashboard-period';
 import { Button } from '@/components/lib/ui/button';
 import { Checkbox } from '@/components/lib/ui/checkbox';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
@@ -10,7 +9,6 @@ import { cloneDeep } from 'lodash-es';
 import { INVESTMENT_PERFORMER_PERIODS } from '@/components/investment-analytics/performers-model';
 import { investmentWidgetSettings, type InvestmentWidgetKind } from './investment-widgets';
 
-const { dashboardRange } = useDashboardPeriod();
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -46,9 +44,8 @@ watch(
 );
 
 const togglePortfolio = (id: string, checked: boolean) => {
-  draft.value.portfolioIds = checked
-    ? [...new Set([...selectedPortfolios.value, id])]
-    : selectedPortfolios.value.filter((p) => p !== id);
+  const visible = selectedPortfolios.value.filter((key) => props.portfolios.some((p) => p.id === key));
+  draft.value.portfolioIds = checked ? [...new Set([...visible, id])] : visible.filter((p) => p !== id);
 };
 const toggleBenchmark = (symbol: string, checked: boolean) => {
   const symbols = (draft.value.benchmarks as string[]) ?? [];
@@ -93,7 +90,10 @@ const fieldClass = 'bg-background border-input min-h-9 w-full rounded-md border 
         </header>
         <ScrollArea class="min-h-0 flex-1" viewport-class="max-h-[min(55dvh,28rem)]"
           ><div class="space-y-4 p-4">
-            <label v-if="kind === 'performance'" class="flex items-center gap-2 text-sm">
+            <label
+              v-if="kind === 'performance' || kind === 'portfolio-comparison'"
+              class="flex items-center gap-2 text-sm"
+            >
               <Checkbox
                 :model-value="Boolean(draft.showEvents)"
                 @update:model-value="draft.showEvents = $event === true"
@@ -211,14 +211,6 @@ const fieldClass = 'bg-background border-input min-h-9 w-full rounded-md border 
                 placeholder="All securities"
                 aria-label="Widget security filter"
             /></label>
-            <label v-if="kind === 'portfolio-comparison' && !dashboardRange" class="block space-y-1 text-sm"
-              ><span>Display</span
-              ><select v-model="draft.unit" :class="fieldClass" aria-label="Investment display unit">
-                <option value="dollars">Account value ($)</option>
-                <option value="gains">Gain / loss ($)</option>
-                <option value="percent">Percentage return</option>
-              </select></label
-            >
 
             <p v-if="saveError" class="text-destructive text-xs" role="alert">
               {{ saveError }}

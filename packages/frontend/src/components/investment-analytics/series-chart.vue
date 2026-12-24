@@ -7,7 +7,12 @@ import { useChartTooltipPosition } from '@/composable/charts/use-chart-tooltip-p
 import { nearestChartPoint } from '@/composable/charts/chart-hit-testing';
 import { currentTheme } from '@/common/utils/color-theme';
 import { useFormatCurrency } from '@/composable/formatters';
-import { formatInvestmentTooltipDate, type InvestmentChartEvent, type InvestmentChartPoint, type InvestmentChartSeries } from './chart-model';
+import {
+  formatInvestmentTooltipDate,
+  type InvestmentChartEvent,
+  type InvestmentChartPoint,
+  type InvestmentChartSeries,
+} from './chart-model';
 
 const props = withDefaults(
   defineProps<{
@@ -315,7 +320,9 @@ watch(
           data-testid="investment-chart-tooltip"
         >
           <ChartTooltip
-            ><ChartTooltipHeader>{{ tooltip.point && formatInvestmentTooltipDate(tooltip.point.date) }}</ChartTooltipHeader>
+            ><ChartTooltipHeader>{{
+              tooltip.point && formatInvestmentTooltipDate(tooltip.point.date)
+            }}</ChartTooltipHeader>
             <ChartTooltipRow
               v-for="series in tooltipSeries"
               :key="series.key"
@@ -349,19 +356,28 @@ watch(
         No recorded observations in this date range.
       </p>
     </div>
-    <div class="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2" aria-label="Chart series">
+    <p v-if="$slots['legend-heading']" class="text-muted-foreground mt-2 text-xs"><slot name="legend-heading" /></p>
+    <div
+      class="mt-2 gap-x-4 gap-y-2"
+      :class="$slots['series-detail'] ? 'grid @3xl/widget:grid-cols-2' : 'flex flex-wrap justify-center'"
+      aria-label="Chart series"
+    >
       <button
         v-for="series in props.series"
         :key="series.key"
         type="button"
-        class="flex items-center gap-1.5 text-xs"
+        class="flex min-w-0 flex-wrap items-center gap-1.5 text-left text-xs"
         :class="hidden.includes(series.key) ? 'opacity-40' : ''"
         :aria-pressed="!hidden.includes(series.key)"
         @click="
           hidden = hidden.includes(series.key) ? hidden.filter((key) => key !== series.key) : [...hidden, series.key]
         "
       >
-        <span class="h-0.5 w-4" :style="{ background: series.color }" />{{ series.label }}
+        <span class="h-0.5 w-4" :style="{ background: series.color }" />
+        <span :class="$slots['series-detail'] && 'min-w-24 flex-1 truncate'" :title="series.label">{{
+          series.label
+        }}</span>
+        <slot name="series-detail" :series="series" />
       </button>
     </div>
   </div>

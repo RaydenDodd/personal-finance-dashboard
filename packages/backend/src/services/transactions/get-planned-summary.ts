@@ -1,6 +1,7 @@
 import type { PlannedSummaryEntry, RecordId } from '@bt/shared/types';
 import { centsToApiDecimal } from '@common/types/money';
 import { connection } from '@models/connection';
+import { getAccountVisibility } from '@services/account-visibility';
 import { QueryTypes } from 'sequelize';
 
 interface RawSummaryRow {
@@ -37,12 +38,15 @@ export const getPlannedSummary = async ({ userId }: { userId: number }): Promise
     },
   );
 
-  return rows.map((row) => ({
-    accountId: row.accountId,
-    currencyCode: row.currencyCode,
-    plannedDelta: centsToApiDecimal(Number(row.plannedDelta ?? 0)),
-    refPlannedDelta: centsToApiDecimal(Number(row.refPlannedDelta ?? 0)),
-    count: Number(row.count ?? 0),
-    latestTime: new Date(row.latestTime).toISOString(),
-  }));
+  const { hiddenAccountIds } = await getAccountVisibility(userId);
+  return rows
+    .filter((row) => !hiddenAccountIds.includes(row.accountId))
+    .map((row) => ({
+      accountId: row.accountId,
+      currencyCode: row.currencyCode,
+      plannedDelta: centsToApiDecimal(Number(row.plannedDelta ?? 0)),
+      refPlannedDelta: centsToApiDecimal(Number(row.refPlannedDelta ?? 0)),
+      count: Number(row.count ?? 0),
+      latestTime: new Date(row.latestTime).toISOString(),
+    }));
 };

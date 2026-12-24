@@ -5,6 +5,7 @@ import Accounts from '@models/accounts.model';
 import TrackerTransactions from '@models/tracker-transactions.model';
 import { findOneTransaction } from '@models/transactions-query';
 import * as Transactions from '@models/transactions.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { assertOwnScopeOk } from '@services/sharing/auth/authorize-account-write.service';
 import {
   type GrantedAccessResult,
@@ -148,8 +149,16 @@ const findVisibleTransaction = withTransaction(
 );
 
 /** Always returns the full transaction shape (tags, splits, groups). */
-export const getTransactionById = (params: GetTransactionByIdParams) =>
-  findVisibleTransaction({ ...params, include: Transactions.fullTransactionIncludes() });
+export const getTransactionById = async (params: GetTransactionByIdParams) => {
+  const result = await findVisibleTransaction({ ...params, include: Transactions.fullTransactionIncludes() });
+  if (
+    result &&
+    (params.requiredPermission ?? SHARE_PERMISSIONS.read) === SHARE_PERMISSIONS.read &&
+    (await getAccountVisibility(params.userId)).hiddenAccountIds.includes(result.tx.accountId)
+  )
+    return null;
+  return result;
+};
 
 interface WritableTransactionAuthContext {
   /** Caller owns the parent account. */

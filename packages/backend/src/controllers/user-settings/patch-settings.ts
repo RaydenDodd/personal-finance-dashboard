@@ -1,5 +1,6 @@
 import { createController } from '@controllers/helpers/controller-factory';
 import { ZodSettingsPatchSchema } from '@models/user-settings.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import * as userSettingsService from '@services/user-settings/patch-settings';
 import { z } from 'zod';
 
@@ -15,5 +16,6 @@ export default createController(schema, async ({ user, body }) => {
     patch: body,
   });
 
-  return { data };
+  const { hiddenPortfolioIds } = await getAccountVisibility(userId);
+  return { data: { ...data, effectiveHiddenPortfolioIds: hiddenPortfolioIds } };
 });

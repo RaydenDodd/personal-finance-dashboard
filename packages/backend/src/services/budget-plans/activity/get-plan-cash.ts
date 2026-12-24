@@ -4,6 +4,7 @@ import { logger } from '@js/utils/logger';
 import BudgetPlans from '@models/budget-plans.model';
 import { connection } from '@models/connection';
 import UsersCurrencies, { getBaseCurrency } from '@models/users-currencies.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { buildDailyPairRateResolver, toDayKey } from '@services/exchange-rates/build-daily-pair-rate-resolver';
 import { getCreditLimitCentsByAccount } from '@services/stats/get-credit-limit-adjustment';
 import { resolveCustomRate } from '@services/user-exchange-rate/get-exchange-rate.service';
@@ -75,6 +76,7 @@ export const getPlanCash = async ({
 }): Promise<{ opening: number; closing: number }> => {
   const openingAt = localMidnight({ param: 'opening' });
   const closingAt = localMidnight({ param: 'closing' });
+  const { hiddenAccountIds } = await getAccountVisibility(plan.userId);
   const [limits, baseCurrency, rows] = await Promise.all([
     getUserSettings({ userId: plan.userId }).then((settings) =>
       settings.includeCreditLimitInStats
@@ -100,12 +102,14 @@ export const getPlanCash = async ({
       JOIN "Accounts" a ON a.id = pa."accountId" AND a."excludeFromStats" = false AND a."userId" = :ownerId
       LEFT JOIN signed s ON s."accountId" = a.id
       WHERE pa."planId" = :planId
+      ${hiddenAccountIds.length ? 'AND a.id NOT IN (:hiddenAccountIds)' : ''}
       GROUP BY a.id
       `,
       {
         type: QueryTypes.SELECT,
         replacements: {
           planId: plan.id,
+          hiddenAccountIds,
           ownerId: plan.userId,
           opening,
           closing,

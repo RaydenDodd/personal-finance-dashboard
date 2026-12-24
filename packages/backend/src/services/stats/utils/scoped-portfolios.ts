@@ -1,5 +1,6 @@
 import { type RecordId } from '@bt/shared/types';
 import Portfolios from '@models/investments/portfolios.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { Op } from 'sequelize';
 
 /**
@@ -24,7 +25,10 @@ export const getScopedEnabledPortfolios = async ({
     where: {
       userId,
       isEnabled: true,
-      ...(portfolioIds && portfolioIds.length > 0 ? { id: { [Op.in]: portfolioIds } } : {}),
+      id: {
+        [Op.notIn]: (await getAccountVisibility(userId)).hiddenPortfolioIds,
+        ...(portfolioIds && portfolioIds.length > 0 ? { [Op.in]: portfolioIds } : {}),
+      },
     },
     attributes: ['id', 'name'],
     raw: true,

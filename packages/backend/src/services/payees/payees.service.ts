@@ -21,6 +21,7 @@ import Tags from '@models/tags.model';
 import TransactionTemplates from '@models/transaction-templates.model';
 import { updateTransactions } from '@models/transactions-query';
 import { serializeLogoFields } from '@root/serializers/logo-fields.serializer';
+import { getAccountVisibility } from '@services/account-visibility';
 import {
   applyCachedLogos,
   clearManualLogoFields,
@@ -193,6 +194,7 @@ export const listPayees = withTransaction(
     // sort keys and shown stats reflect only shared-account activity. The join stays
     // LEFT so the owner's full payee namespace still surfaces (payees unused on the
     // shared account sort last with null stats), which the recipient's picker needs.
+    const { hiddenAccountIds } = await getAccountVisibility(scopedUserId);
     const accountFilter = statsAccountId !== undefined ? 'AND t."accountId" = :statsAccountId' : '';
 
     const idRows: { id: string }[] = await connection.sequelize.query(
@@ -214,6 +216,7 @@ export const listPayees = withTransaction(
            WHERE t."userId" = :scopedUserId
              AND t."transferNature" = 'not_transfer'
              AND a."excludeFromStats" = false
+             ${hiddenAccountIds.length ? 'AND a.id NOT IN (:hiddenAccountIds)' : ''}
              AND ${excludeFromStatsSql({ alias: 't' })}
              ${accountFilter}
              AND (t."externalData" IS NULL OR NOT (t."externalData" @> '{"balanceAdjustment": true}'))
@@ -228,6 +231,7 @@ export const listPayees = withTransaction(
         type: QueryTypes.SELECT,
         replacements: {
           scopedUserId,
+          hiddenAccountIds,
           statsAccountId: statsAccountId ?? null,
           nameLike: normalizedQuery !== null ? `%${normalizedQuery}%` : null,
           limit: effectiveLimit,

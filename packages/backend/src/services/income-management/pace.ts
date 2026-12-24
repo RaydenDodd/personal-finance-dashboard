@@ -1,5 +1,6 @@
 import Accounts from '@models/accounts.model';
 import { findTransactions } from '@models/transactions-query';
+import { getAccountVisibility, visibleFundingRows } from '@services/account-visibility';
 import { hasSettledStatus } from '@services/bank-data-providers/enablebanking/utils/transaction-metadata';
 import { getFinanceAccounts } from '@services/personal-finance';
 import { Op } from 'sequelize';
@@ -32,7 +33,9 @@ export async function getPlanPace(userId: number, from: string, through: string)
     }),
     getPayrollDocument(userId),
   ]);
-  const posted = txs.filter(
+  const visibility = await getAccountVisibility(userId);
+  const { hiddenAccountIds, hiddenFinanceAccountIds } = visibility;
+  const posted = (await visibleFundingRows(userId, txs, visibility)).filter(
     (t) =>
       hasSettledStatus({ tx: t }) &&
       t.externalData?.hold !== true &&
@@ -41,8 +44,13 @@ export async function getPlanPace(userId: number, from: string, through: string)
       t.externalData?.pending !== true,
   );
   const funding = buildFundingEvents(
-    accounts.map((a) => ({ id: a.id, name: a.name, category: a.accountCategory, excluded: a.excludeFromStats })),
-    reporting,
+    accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      category: a.accountCategory,
+      excluded: a.excludeFromStats || hiddenAccountIds.includes(a.id),
+    })),
+    reporting.filter((a) => !hiddenFinanceAccountIds.includes(a.id)),
     posted
       .filter((t) => t.currencyCode === 'USD' || t.refCurrencyCode === 'USD')
       .map((t) => ({

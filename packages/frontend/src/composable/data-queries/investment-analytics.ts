@@ -34,7 +34,7 @@ export function useInvestmentAnalytics({
     queryKey: computed(() => [
       'investment-analytics',
       selection.value,
-      [...(userSettings.value?.ui?.hiddenPortfolioIds ?? [])].sort(),
+      [...(userSettings.value?.effectiveHiddenPortfolioIds ?? userSettings.value?.ui?.hiddenPortfolioIds ?? [])].sort(),
     ]),
     queryFn: async ({ queryKey, signal }) => {
       const previous = client.getQueryData<Awaited<ReturnType<typeof getInvestmentAnalyticsReadModel>>>(queryKey);

@@ -6,6 +6,9 @@ import { Op, Sequelize, type WhereOptions } from 'sequelize';
 
 // The module under test only needs the boundary and the models as call targets; stubbing them
 // keeps this run free of the database connection their real import graph opens.
+jest.mock('@services/account-visibility', () => ({
+  getAccountVisibility: jest.fn(async () => ({ hiddenAccountIds: [] })),
+}));
 jest.mock('@models/accounts.model', () => ({ __esModule: true, default: { name: 'Accounts' } }));
 jest.mock('@models/transactions.model', () => ({ __esModule: true, default: { name: 'Transactions' } }));
 jest.mock('@models/transactions-query', () => ({ __esModule: true, findTransactions: jest.fn() }));
@@ -13,6 +16,7 @@ jest.mock('./category-allocation', () => ({ __esModule: true, resolveRefundPairs
 
 /* eslint-disable import/first */
 import { findTransactions } from '@models/transactions-query';
+import { getAccountVisibility } from '@services/account-visibility';
 
 import { matchReinvestments } from './investment-reinvestments';
 import { excludeFromStatsWhere, statsTransactions } from './stats-transactions';
@@ -37,6 +41,21 @@ beforeEach(() => {
 });
 
 describe('household spending scope', () => {
+  it('hides mirror accounts from both the household query and its matching candidates', async () => {
+    jest
+      .mocked(getAccountVisibility)
+      .mockResolvedValueOnce({ hiddenAccountIds: ['hidden'], hiddenFinanceAccountIds: [], hiddenPortfolioIds: [] });
+    await statsTransactions({
+      access: { accessibleTo: 7 },
+      planned: 'exclude',
+      refunds: 'ignore',
+      window: {},
+      householdSpending: true,
+    });
+    expect(getAccountVisibility).toHaveBeenCalledWith(7);
+    expect(findTransactionsMock.mock.calls[0]![0]).toMatchObject({ where: { accountId: { [Op.notIn]: ['hidden'] } } });
+    expect(lastWhere()![Op.and]).toContainEqual({ accountId: { [Op.notIn]: ['hidden'] } });
+  });
   const receipt = {
     id: 'credit',
     accountId: 'broker',

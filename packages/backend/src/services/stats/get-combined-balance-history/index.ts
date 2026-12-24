@@ -10,6 +10,7 @@ import Portfolios from '@models/investments/portfolios.model';
 import Securities from '@models/investments/securities.model';
 import UserExchangeRates from '@models/user-exchange-rates.model';
 import UsersCurrencies from '@models/users-currencies.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { withTransaction } from '@services/common/with-transaction';
 import { API_LAYER_BASE_CURRENCY_CODE } from '@services/exchange-rates/constants';
 import { getBankHistoryContext, mergeImportedBankHistory } from '@services/personal-finance/bank-history';
@@ -52,7 +53,7 @@ const calculatePortfolioBalanceHistory = async ({
   const [userBaseCurrency, portfolios] = await Promise.all([
     userBaseCurrencyPromise,
     Portfolios.findAll({
-      where: { userId, isEnabled: true },
+      where: { userId, isEnabled: true, id: { [Op.notIn]: (await getAccountVisibility(userId)).hiddenPortfolioIds } },
       attributes: ['id'],
       raw: true,
     }),

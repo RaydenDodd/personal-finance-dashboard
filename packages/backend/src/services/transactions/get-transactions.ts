@@ -6,6 +6,7 @@ import TrackerTransactions, {
 import Trackers from '@models/trackers.model';
 import * as Transactions from '@models/transactions.model';
 import Users from '@models/users.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { getAccessibleAccountIdsForUser } from '@services/sharing/auth/get-accessible-account-ids.service';
 import { getAccessibleTrackerIdsForUser } from '@services/sharing/auth/get-accessible-tracker-ids.service';
 import { attachPaymentParts } from '@services/transactions/payment-legs';
@@ -104,7 +105,10 @@ export const getTransactions = async (params: GetTransactionsParams) => {
   // membership is the source of truth for what's in the tracker). If the caller passed
   // `accountIds` we still intersect with their accessible-account set so an explicit
   // account filter is honoured.
-  const accessibleAccounts = await getAccessibleAccountIdsForUser({ userId });
+  const { hiddenAccountIds } = await getAccountVisibility(userId);
+  const accessibleAccounts = (await getAccessibleAccountIdsForUser({ userId })).filter(
+    (id) => !hiddenAccountIds.includes(id),
+  );
   let scopedAccountIds: string[] | undefined;
   if (accountIds && accountIds.length > 0) {
     const accessibleSet = new Set(accessibleAccounts);
@@ -125,6 +129,7 @@ export const getTransactions = async (params: GetTransactionsParams) => {
   const rows = await Transactions.findWithFilters({
     ...rest,
     accountIds: scopedAccountIds,
+    ...(hiddenAccountIds.length ? { excludeAccountIds: [...(rest.excludeAccountIds ?? []), ...hiddenAccountIds] } : {}),
     trackerIds: scopedTrackerIds,
     planned: isPlanned === undefined ? { visibleTo: userId } : isPlanned ? 'only' : 'exclude',
     access: isPlanned === true ? { creator: userId } : 'pre-scoped',

@@ -12,6 +12,7 @@ import { UnexpectedError, ValidationError } from '@js/errors';
 import { logger } from '@js/utils';
 import Accounts from '@models/accounts.model';
 import UsersCurrencies from '@models/users-currencies.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { withTransaction } from '@services/common/with-transaction';
 import { getRecordedNativeHistory, selectRecordedPeriods } from '@services/personal-finance/native-history';
 import { calculateVehiclesBalanceHistory } from '@services/stats/calculate-vehicles-balance-history';
@@ -254,7 +255,12 @@ export const getNetWorthHistory = async ({
       // Vehicles enter assets through their own depreciation series below.
       (async () => {
         const accounts = await Accounts.findAll({
-          where: { userId, excludeFromStats: false, accountCategory: { [Op.ne]: ACCOUNT_CATEGORIES.vehicle } },
+          where: {
+            userId,
+            excludeFromStats: false,
+            id: { [Op.notIn]: (await getAccountVisibility(userId)).hiddenAccountIds },
+            accountCategory: { [Op.ne]: ACCOUNT_CATEGORIES.vehicle },
+          },
           attributes: ['id', 'accountCategory', 'refInitialBalance'],
         });
         // Back-fill each loan's pre-anchor days from its opening balance

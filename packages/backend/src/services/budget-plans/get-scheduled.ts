@@ -13,8 +13,10 @@ import Payees from '@models/payees.model';
 import SubscriptionTransactions from '@models/subscription-transactions.model';
 import Subscriptions from '@models/subscriptions.model';
 import { findTransactions } from '@models/transactions-query';
+import { getAccountVisibility } from '@services/account-visibility';
 import { calculateRefAmount } from '@services/calculate-ref-amount.service';
 import { paymentDatesInRange, scheduleInclude } from '@services/subscriptions/get-upcoming-payments';
+import { visibleSubscriptions } from '@services/subscriptions/visible-subscriptions';
 import { Op } from 'sequelize';
 
 import { addUtcDays, utcInstant } from './date-ranges';
@@ -44,11 +46,21 @@ export const planAccountIds = async ({ plan }: { plan: BudgetPlans }): Promise<s
     await BudgetPlanAccounts.findAll({
       where: { planId: plan.id },
       attributes: ['accountId'],
-      include: [{ model: Accounts, attributes: [], where: { userId: plan.userId, excludeFromStats: false } }],
+      include: [
+        {
+          model: Accounts,
+          attributes: [],
+          where: {
+            userId: plan.userId,
+            excludeFromStats: false,
+            id: { [Op.notIn]: (await getAccountVisibility(plan.userId)).hiddenAccountIds },
+          },
+        },
+      ],
     })
   ).map((row) => row.accountId);
 
-export const findPlanSubscriptions = ({ plan, accountIds }: { plan: BudgetPlans; accountIds: string[] }) =>
+export const findPlanSubscriptions = async ({ plan, accountIds }: { plan: BudgetPlans; accountIds: string[] }) =>
   Subscriptions.findAll({
     where: {
       userId: plan.userId,
@@ -56,7 +68,7 @@ export const findPlanSubscriptions = ({ plan, accountIds }: { plan: BudgetPlans;
       expectedAmount: { [Op.ne]: null },
       accountId: { [Op.or]: [{ [Op.in]: accountIds }, { [Op.is]: null }] },
     },
-    include: scheduleInclude,
+    include: scheduleInclude((await visibleSubscriptions(plan.userId)).payments),
   });
 
 /** `null`, with a warning, when no exchange rate converts it. */

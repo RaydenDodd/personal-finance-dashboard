@@ -3,14 +3,15 @@ import { easternDate, investmentPriceDate } from '@bt/shared/types/investment-ma
 import { investmentHistoryCron } from '@crons/investment-history';
 import { ValidationError } from '@js/errors';
 import Portfolios from '@models/investments/portfolios.model';
-import UserSettings from '@models/user-settings.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import Big from 'big.js';
 
-import { accountGainSeries, accountPeriodSeries, sumGainSeries } from './account-history-gains';
+import { accountGainSeries, accountPeriodSeries, combinedPeriodReturns, sumGainSeries } from './account-history-gains';
+import { shouldUseIntradayHistory } from './account-history-granularity';
+import { accountReturnEvidence, statementEvidenceSql, type StatementEvidence } from './account-return-evidence';
 import { sqlRows, ACCOUNT_HISTORY_VERSION } from './daily-account-cache';
 import { intradayAccountHistory } from './intraday-account-history';
-import { shouldUseIntradayHistory } from './account-history-granularity';
 
 const decimal = (v: string | null) => (v === null ? null : new Big(v).toString());
 const historyFlights = new Map<string, Promise<InvestmentAccountHistoryResponse>>();
@@ -19,41 +20,44 @@ const HISTORY_CACHE_BYTES = 4 * 1024 * 1024;
 let historyCacheBytes = 0;
 function removeHistoryCache(key: string) {
   const old = historyCache.get(key);
-  if (old) { historyCacheBytes -= old.bytes; historyCache.delete(key); }
+  if (old) {
+    historyCacheBytes -= old.bytes;
+    historyCache.delete(key);
+  }
 }
 async function readDailyRows(params: { ids: string[]; currency: string; from: string; through: string }) {
   const rows = await sqlRows<{
-          portfolioId: string;
-          date: string;
-          value: string | null;
-          knownValue: string | null;
-          netFunding: string | null;
-          coverage: {
-            priced?: number;
-            missing?: number;
-            unknown?: number;
-            cash?: boolean;
-          };
-        }>(
-          `
+    portfolioId: string;
+    date: string;
+    value: string | null;
+    knownValue: string | null;
+    netFunding: string | null;
+    coverage: {
+      priced?: number;
+      missing?: number;
+      unknown?: number;
+      cash?: boolean;
+    };
+  }>(
+    `
       SELECT "portfolioId",date,value,"knownValue","netFunding",coverage FROM "InvestmentDailyAccountValues" WHERE "portfolioId" IN (:ids) AND "currencyCode"=:currency AND date BETWEEN CAST(:from AS date) AND CAST(:through AS date) ORDER BY date`,
-          params,
-        );
+    params,
+  );
   const totals = await sqlRows<{
-          date: string;
-          total: string | null;
-          known: string;
-          full: string;
-          funding?: string | null;
-          priced: string;
-          missing: string;
-          unknown: string;
-        }>(
-          `
+    date: string;
+    total: string | null;
+    known: string;
+    full: string;
+    funding?: string | null;
+    priced: string;
+    missing: string;
+    unknown: string;
+  }>(
+    `
       SELECT date,SUM("knownValue") AS total,COUNT("knownValue") AS known,COUNT(value) AS full,SUM(COALESCE((coverage->>'priced')::int,0)) AS priced,SUM(COALESCE((coverage->>'missing')::int,0)) AS missing,SUM(COALESCE((coverage->>'unknown')::int,0)) AS unknown,SUM("netFunding") AS funding FROM "InvestmentDailyAccountValues"
       WHERE "portfolioId" IN (:ids) AND "currencyCode"=:currency AND date BETWEEN CAST(:from AS date) AND CAST(:through AS date) GROUP BY date ORDER BY date`,
-          params,
-        );
+    params,
+  );
   return { rows, totals };
 }
 const dailyRowFlights = new Map<string, ReturnType<typeof readDailyRows>>();
@@ -62,7 +66,11 @@ async function sharedDailyRows(key: string, params: Parameters<typeof readDailyR
   if (existing) return existing;
   const work = readDailyRows(params);
   dailyRowFlights.set(key, work);
-  try { return await work; } finally { if (dailyRowFlights.get(key) === work) dailyRowFlights.delete(key); }
+  try {
+    return await work;
+  } finally {
+    if (dailyRowFlights.get(key) === work) dailyRowFlights.delete(key);
+  }
 }
 
 export async function getAccountHistory({
@@ -90,7 +98,7 @@ export async function getAccountHistory({
 }): Promise<InvestmentAccountHistoryResponse> {
   const [owned, settings, currency] = await Promise.all([
     Portfolios.findAll({ where: { userId }, order: [['name', 'ASC']] }),
-    UserSettings.findOne({ where: { userId } }),
+    getAccountVisibility(userId),
     UsersCurrencies.getCurrency({ userId, isDefaultCurrency: true }),
   ]);
   if (portfolioIds?.some((id) => !owned.some((p) => p.id === id)))
@@ -101,7 +109,7 @@ export async function getAccountHistory({
     throw new ValidationError({
       message: 'Choose a start date on or before the end date.',
     });
-  const hidden = settings?.settings.ui?.hiddenPortfolioIds ?? [];
+  const hidden = settings.hiddenPortfolioIds;
   const scope = owned.filter((p) => !hidden.includes(p.id) && (!portfolioIds?.length || portfolioIds.includes(p.id)));
   const ids = scope.map((p) => String(p.id)),
     currencyCode = currency?.currency.code ?? 'USD',
@@ -143,9 +151,25 @@ export async function getAccountHistory({
     from: from ?? '0001-01-01',
     through: through && through < today ? through : today,
   };
-  const [source] = await sqlRows<{ revision: string }>(`SELECT COALESCE(string_agg(source || ':' || revision::text, ',' ORDER BY source), '') AS revision FROM "InvestmentAnalyticsSourceRevisions"`);
-  const key = JSON.stringify([userId, currencyCode, today, params.from, params.through, gainFrom, intraday, includeCapital, includeEvents, audit, coverageOnly,
-    scope.map((p) => [p.id, p.name, p.portfolioType, p.isEnabled]), meta.toSorted((x, y) => x.id.localeCompare(y.id)), source?.revision]);
+  const [source] = await sqlRows<{ revision: string }>(
+    `SELECT COALESCE(string_agg(source || ':' || revision::text, ',' ORDER BY source), '') AS revision FROM "InvestmentAnalyticsSourceRevisions"`,
+  );
+  const key = JSON.stringify([
+    userId,
+    currencyCode,
+    today,
+    params.from,
+    params.through,
+    gainFrom,
+    intraday,
+    includeCapital,
+    includeEvents,
+    audit,
+    coverageOnly,
+    scope.map((p) => [p.id, p.name, p.portfolioType, p.isEnabled]),
+    meta.toSorted((x, y) => x.id.localeCompare(y.id)),
+    source?.revision,
+  ]);
   const now = Date.now();
   for (const [cachedKey, entry] of historyCache) if (entry.expires <= now) removeHistoryCache(cachedKey);
   const cached = historyCache.get(key);
@@ -153,7 +177,12 @@ export async function getAccountHistory({
   const existing = historyFlights.get(key);
   if (existing) return existing;
   const work = (async () => {
-    const rawKey = JSON.stringify([userId, params, meta.toSorted((x, y) => x.id.localeCompare(y.id)), source?.revision]);
+    const rawKey = JSON.stringify([
+      userId,
+      params,
+      meta.toSorted((x, y) => x.id.localeCompare(y.id)),
+      source?.revision,
+    ]);
     let { rows, totals } = coverageOnly ? { rows: [], totals: [] } : await sharedDailyRows(rawKey, params);
     const shortFrom = gainFrom ?? from;
     if (!coverageOnly && shortFrom && shouldUseIntradayHistory({ override: intraday, shortFrom, today })) {
@@ -204,38 +233,23 @@ export async function getAccountHistory({
       map.set(r.date, r);
       byAccount.set(r.portfolioId, map);
     }
-    // When historical cash is unavailable, measure the evidenced invested holdings
-    // against net trade capital. A deposit waiting in unknown cash is not a market loss.
-    const tradeCapital = includeCapital
-      ? await sqlRows<{ portfolioId: string; date: string; capital: string }>(
-          `
-      SELECT "portfolioId", date::date::text AS date,
-        SUM(SUM(CASE WHEN category='buy' THEN "refAmount" WHEN category='sell' THEN -"refAmount" ELSE 0 END))
-        OVER (PARTITION BY "portfolioId" ORDER BY date::date) AS capital
-      FROM "InvestmentTransactions" WHERE "portfolioId" IN (:ids) AND category IN ('buy','sell')
-      GROUP BY "portfolioId",date::date ORDER BY "portfolioId",date::date`,
-          { ids },
-        )
-      : [];
-    const capitalByAccount = new Map<string, typeof tradeCapital>();
-    for (const row of tradeCapital) {
-      const list = capitalByAccount.get(row.portfolioId);
-      if (list) list.push(row);
-      else capitalByAccount.set(row.portfolioId, [row]);
-    }
-    const returnFunding = (id: string, date: string, row: (typeof rows)[number] | undefined) => {
-      if (row?.coverage.cash) return row.netFunding;
-      const trades = capitalByAccount.get(id) ?? [];
-      const day = date.slice(0, 10);
-      let low = 0, high = trades.length;
-      while (low < high) {
-        const mid = (low + high) >>> 1;
-        if (trades[mid]!.date <= day) low = mid + 1;
-        else high = mid;
-      }
-      return trades[low - 1]?.capital ?? null;
-    };
-    const periodCapitals: (string | null)[][] = [];
+    // Trade timestamps follow the same UTC-date-only / Eastern-instant convention as investmentPriceDate.
+    const [tradeFlows, statements] =
+      includeCapital && !coverageOnly
+        ? await Promise.all([
+            sqlRows<{ portfolioId: string; date: string; flow: string }>(
+              `SELECT "portfolioId", CASE WHEN (date AT TIME ZONE 'UTC')::time = '00:00'
+                THEN (date AT TIME ZONE 'UTC')::date ELSE (date AT TIME ZONE 'America/New_York')::date END::text AS date,
+              SUM(CASE WHEN category='buy' THEN "refAmount" ELSE -"refAmount" END) AS flow
+            FROM "InvestmentTransactions" WHERE "portfolioId" IN (:ids) AND category IN ('buy','sell')
+            GROUP BY 1,2`,
+              { ids },
+            ),
+            sqlRows<StatementEvidence>(statementEvidenceSql, { ids, currency: currencyCode }),
+          ])
+        : [[], []];
+    const capitalByAccount = Map.groupBy(tradeFlows, (row) => row.portfolioId);
+    const periods: ReturnType<typeof accountPeriodSeries>[] = [];
     result.accounts = scope.map((p) => {
       const m = meta.find((r) => r.id === p.id),
         map = byAccount.get(p.id);
@@ -251,15 +265,15 @@ export async function getAccountHistory({
         : undefined;
       const period = includeCapital
         ? accountPeriodSeries(
-            result.dates.map((date) => ({
-              date,
-              value: map?.get(date)?.knownValue ?? null,
-              funding: returnFunding(p.id, date, map?.get(date)),
-            })),
+            accountReturnEvidence(
+              result.dates.map((date) => map?.get(date) ?? { date, knownValue: null, netFunding: null, coverage: {} }),
+              capitalByAccount.get(p.id) ?? [],
+              statements.find((row) => row.portfolioId === p.id),
+            ),
             gainFrom,
           )
         : undefined;
-      if (period) periodCapitals.push(period.periodCapital);
+      if (period) periods.push(period);
       return {
         ...(gainSeries && {
           gains: gainSeries.gains,
@@ -300,18 +314,9 @@ export async function getAccountHistory({
         result.accounts.map((a) => a.periodGains ?? []),
         result.dates.length,
       );
-      const capitals = sumGainSeries(periodCapitals, result.dates.length);
-      const comparableGains = sumGainSeries(
-        result.accounts.map((account, a) =>
-          (account.periodGains ?? []).map((gain, i) => (periodCapitals[a]?.[i] != null ? gain : null)),
-        ),
-        result.dates.length,
-      );
-      result.periodReturnPercent = comparableGains.map((gain, i) =>
-        gain != null && capitals[i] != null && new Big(capitals[i]!).gt(0)
-          ? new Big(gain).div(capitals[i]!).times(100).toString()
-          : null,
-      );
+      const combined = combinedPeriodReturns(result.dates, periods);
+      result.periodReturnPercent = combined.returns;
+      result.periodOpeningDate = combined.openingDate;
       result.gainFrom = gainFrom;
     }
     result.pending = result.accounts.some((p) => p.pending);
@@ -356,5 +361,7 @@ export async function getAccountHistory({
       }
     }
     return value;
-  } finally { if (historyFlights.get(key) === work) historyFlights.delete(key); }
+  } finally {
+    if (historyFlights.get(key) === work) historyFlights.delete(key);
+  }
 }

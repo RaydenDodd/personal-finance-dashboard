@@ -26,6 +26,7 @@ import {
   splitByAmountBuckets,
 } from './detect-candidates-utils';
 import { type SerializedCandidate, serializeCandidate } from './serialize-candidate';
+import { visibleSubscriptions } from './visible-subscriptions';
 
 const COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
 const LOOKBACK_MONTHS = 12;
@@ -52,9 +53,10 @@ interface DetectCandidatesResult {
  * detection ran within the cooldown period, otherwise runs fresh detection.
  */
 export async function detectCandidates({ userId }: DetectCandidatesParams): Promise<DetectCandidatesResult> {
+  const { accounts } = await visibleSubscriptions(userId);
   // Check cooldown: find the most recent detectedAt for this user
   const mostRecent = await SubscriptionCandidates.findOne({
-    where: { userId },
+    where: { userId, ...accounts },
     order: [['detectedAt', 'DESC']],
     attributes: ['detectedAt'],
   });
@@ -63,7 +65,7 @@ export async function detectCandidates({ userId }: DetectCandidatesParams): Prom
 
   // Fetch user's subscriptions for fuzzy matching
   const userSubscriptions = await Subscriptions.findAll({
-    where: { userId },
+    where: { userId, ...accounts },
     attributes: ['id', 'name'],
     raw: true,
   });
@@ -71,7 +73,7 @@ export async function detectCandidates({ userId }: DetectCandidatesParams): Prom
   if (lastRunAt && Date.now() - new Date(lastRunAt).getTime() < COOLDOWN_MS) {
     // Return cached candidates
     const cached = await SubscriptionCandidates.findAll({
-      where: { userId, status: SUBSCRIPTION_CANDIDATE_STATUS.pending },
+      where: { userId, ...accounts, status: SUBSCRIPTION_CANDIDATE_STATUS.pending },
       order: [['confidenceScore', 'DESC']],
     });
 
@@ -87,7 +89,7 @@ export async function detectCandidates({ userId }: DetectCandidatesParams): Prom
 
   // Return ALL pending candidates (newly created + previously pending)
   const allPending = await SubscriptionCandidates.findAll({
-    where: { userId, status: SUBSCRIPTION_CANDIDATE_STATUS.pending },
+    where: { userId, ...accounts, status: SUBSCRIPTION_CANDIDATE_STATUS.pending },
     order: [['confidenceScore', 'DESC']],
   });
 
@@ -103,6 +105,7 @@ export async function detectCandidates({ userId }: DetectCandidatesParams): Prom
  * analyzes patterns, and saves candidates.
  */
 export async function runDetection({ userId }: { userId: number }): Promise<SubscriptionCandidates[]> {
+  const { accounts, payments } = await visibleSubscriptions(userId);
   // Fetch qualifying transactions (last 12 months)
   const sinceDate = new Date();
   sinceDate.setMonth(sinceDate.getMonth() - LOOKBACK_MONTHS);
@@ -119,6 +122,7 @@ export async function runDetection({ userId }: { userId: number }): Promise<Subs
 
   const rawTransactions = await findTransactions({
     where: {
+      ...payments,
       transactionType: TRANSACTION_TYPES.expense,
       refundLinked: false,
       paymentParentId: null,
@@ -164,7 +168,7 @@ export async function runDetection({ userId }: { userId: number }): Promise<Subs
 
   // Check existing candidates and skip known groups
   const existingCandidates = await SubscriptionCandidates.findAll({
-    where: { userId },
+    where: { userId, ...accounts },
     attributes: ['suggestedName', 'accountId', 'currencyCode'],
     raw: true,
   });

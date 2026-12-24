@@ -10,7 +10,7 @@ import {
 } from '@bt/shared/types';
 
 export const loadAccounts = async (): Promise<AccountWithRelinkStatus[]> => {
-  return api.get('/accounts');
+  return api.get('/accounts', { visibleOnly: true });
 };
 
 export const createAccount = async (payload: CreateAccountBody): Promise<AccountModel> => {

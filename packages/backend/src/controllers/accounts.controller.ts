@@ -4,6 +4,7 @@ import { Money } from '@common/types/money';
 import { Unauthorized } from '@js/errors';
 import { removeUndefinedKeys } from '@js/helpers';
 import { serializeAccount, serializeAccounts } from '@root/serializers';
+import { getAccountVisibility } from '@services/account-visibility';
 import * as accountsService from '@services/accounts.service';
 import { assertAccountUpdateAllowed } from '@services/accounts/assert-account-update-allowed';
 import { refreshStaleVehicleValuesForUser } from '@services/vehicles/refresh-vehicle-value.service';
@@ -12,16 +13,20 @@ import { z } from 'zod';
 import { createAccountBodySchema, updateAccountBodySchema } from './accounts/account-body.schema';
 import { createController } from './helpers/controller-factory';
 
-export const getAccounts = createController(z.object({}), async ({ user }) => {
-  const { id: userId } = user;
-  // Refresh vehicle balances whose 7-day cache has expired before reading the
-  // accounts list. Errors per-vehicle are swallowed inside so one bad row never
-  // breaks the response.
-  await refreshStaleVehicleValuesForUser({ userId });
-  const accounts = await accountsService.getAccounts({ userId });
-  // Serialize: convert cents to decimal for API response
-  return { data: serializeAccounts(accounts) };
-});
+export const getAccounts = createController(
+  z.object({ query: z.object({ visibleOnly: booleanQuery().optional() }) }),
+  async ({ user, query }) => {
+    const { id: userId } = user;
+    // Refresh vehicle balances whose 7-day cache has expired before reading the
+    // accounts list. Errors per-vehicle are swallowed inside so one bad row never
+    // breaks the response.
+    await refreshStaleVehicleValuesForUser({ userId });
+    const accounts = await accountsService.getAccounts({ userId });
+    // Serialize: convert cents to decimal for API response
+    const hidden = query.visibleOnly ? new Set((await getAccountVisibility(userId)).hiddenAccountIds) : null;
+    return { data: serializeAccounts(hidden ? accounts.filter((a) => !hidden.has(a.id)) : accounts) };
+  },
+);
 
 export const getAccountById = createController(
   z.object({

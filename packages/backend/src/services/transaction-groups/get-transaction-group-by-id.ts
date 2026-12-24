@@ -1,5 +1,7 @@
 import { findOrThrowNotFound } from '@common/utils/find-or-throw-not-found';
 import TransactionGroups from '@models/transaction-groups.model';
+import { getAccountVisibility } from '@services/account-visibility';
+import { Op } from 'sequelize';
 
 import { INCLUDE_GROUP_TRANSACTIONS } from './constants';
 
@@ -12,7 +14,13 @@ export const getTransactionGroupById = async ({ id, userId }: GetTransactionGrou
   const group = await findOrThrowNotFound({
     query: TransactionGroups.findOne({
       where: { id, userId },
-      include: [INCLUDE_GROUP_TRANSACTIONS],
+      include: [
+        {
+          ...INCLUDE_GROUP_TRANSACTIONS,
+          where: { accountId: { [Op.notIn]: (await getAccountVisibility(userId)).hiddenAccountIds } },
+          required: false,
+        },
+      ],
     }),
     message: 'Transaction group not found.',
   });

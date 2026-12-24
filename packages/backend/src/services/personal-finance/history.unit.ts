@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { connection } from '@models/index';
+import { getAccountVisibility } from '@services/account-visibility';
 
+jest.mock('@services/account-visibility', () => ({
+  getAccountVisibility: jest.fn(async () => ({
+    hiddenAccountIds: [],
+    hiddenFinanceAccountIds: [],
+    hiddenPortfolioIds: [],
+  })),
+}));
 jest.mock('@models/index', () => ({ connection: { sequelize: { query: jest.fn(), transaction: jest.fn() } } }));
 
 import {
@@ -52,6 +60,14 @@ beforeEach(() => {
     }
     return [];
   });
+});
+
+it('hides linked accounts from reports and still preserves the source read for synchronization', async () => {
+  jest
+    .mocked(getAccountVisibility)
+    .mockResolvedValueOnce({ hiddenAccountIds: [], hiddenFinanceAccountIds: ['a'], hiddenPortfolioIds: ['mirror'] });
+  expect((await getFinanceDashboard(1)).accounts).toEqual([]);
+  expect((await getFinanceDashboard(1, {}, 'source')).accounts).toHaveLength(1);
 });
 
 const importRequest = {

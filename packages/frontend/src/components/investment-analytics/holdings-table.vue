@@ -108,6 +108,9 @@ function sortBy(key: string) {
             <div class="min-w-0">
               <strong>{{ investmentLabel(row.symbol) }}</strong>
               <p class="text-muted-foreground mt-0.5 truncate">{{ row.name }}</p>
+              <p v-if="row.planBasisThrough" class="text-muted-foreground text-xs">
+                Tracked average cost through {{ row.planBasisThrough }} · for performance only
+              </p>
             </div>
             <strong class="shrink-0"
               ><UnavailableValue v-if="row.marketValue === null" :reason="quoteReason(row)" /><template v-else>{{
@@ -240,8 +243,13 @@ function sortBy(key: string) {
                     >{{ expanded.includes(row.id) ? '▾' : '▸' }} {{ investmentLabel(row.symbol) }}</span
                   ><span class="text-muted-foreground mt-0.5 block max-w-44 truncate">{{ row.name }}</span
                   ><span class="text-muted-foreground block text-[10px]"
-                    >{{ row.securityType }} · {{ row.currencyCode }} · {{ row.exchange ?? 'Exchange unknown' }} ·
-                    {{ row.portfolioCount }} accounts</span
+                    >{{ row.securityType }} · {{ row.currencyCode }} ·
+                    {{
+                      row.planBasisThrough
+                        ? 'Tracked cost through ' + row.planBasisThrough
+                        : (row.exchange ?? 'Exchange unknown')
+                    }}
+                    · {{ row.portfolioCount }} accounts</span
                   >
                 </button>
               </td>

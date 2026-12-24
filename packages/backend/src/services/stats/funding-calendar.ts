@@ -2,6 +2,7 @@ import { ACCOUNT_CATEGORIES as Category } from '@bt/shared/types';
 import Accounts from '@models/accounts.model';
 import { connection } from '@models/index';
 import { findTransactions } from '@models/transactions-query';
+import { getAccountVisibility, visibleFundingRows } from '@services/account-visibility';
 import { hasSettledStatus } from '@services/bank-data-providers/enablebanking/utils/transaction-metadata';
 import { getFinanceAccounts } from '@services/personal-finance';
 import type { PrincipalTransferRule } from '@services/personal-finance/principal-types';
@@ -31,8 +32,8 @@ export async function getFundingCalendar({ userId, from, to }: { userId: number;
   const start = new Date(Date.parse(from) - 8 * 86400000);
   const end = new Date(Date.parse(to) + 9 * 86400000);
   const owner = userId === Number(process.env.FINANCE_OWNER_USER_ID || '1');
-  const [native, reporting, rules, mappings, rows] = await Promise.all([
-    Accounts.findAll({ where: { userId }, attributes: ['id', 'name', 'accountCategory'] }),
+  const [allNative, allReporting, rules, mappings, allRows, visibility] = await Promise.all([
+    Accounts.findAll({ where: { userId, excludeFromStats: false }, attributes: ['id', 'name', 'accountCategory'] }),
     owner ? getFinanceAccounts(userId) : Promise.resolve([]),
     owner
       ? (connection.sequelize.query(
@@ -55,7 +56,18 @@ export async function getFundingCalendar({ userId, from, to }: { userId: number;
       where: { time: { [Op.gte]: start, [Op.lt]: end } },
       attributes: [...reinvestmentFields, 'note'],
     }),
+    getAccountVisibility(userId),
   ]);
+  // Filter before pairing and fallback rules. A hidden credit must not make its visible debit
+  // look like a fresh contribution to a destination omitted from this calendar.
+  const native = allNative.filter((a) => !visibility.hiddenAccountIds.includes(a.id));
+  const reporting = allReporting.filter((a) => !visibility.hiddenFinanceAccountIds.includes(a.id));
+  const ids = new Set(native.map((a) => a.id));
+  const rows = await visibleFundingRows(
+    userId,
+    allRows.filter((r) => ids.has(r.accountId)),
+    visibility,
+  );
   const mapped = new Map<string, Set<FundingAccount['role']>>();
   const reportingById = new Map(reporting.map((a) => [a.id, a]));
   const add = (id: string, category: string) => {

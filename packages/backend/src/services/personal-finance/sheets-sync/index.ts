@@ -270,7 +270,7 @@ export async function runSheetSync(userId: number) {
         granularity: 'daily' as const,
         ...(row.config.mirrorSimplefin ? {} : { mode: 'personal' as const }),
       };
-      const dashboard = await getFinanceDashboard(userId, dashboardQuery);
+      const dashboard = await getFinanceDashboard(userId, dashboardQuery, 'source');
       const states = await query<{ key: string; state: CellState }>(
         'SELECT key,state FROM "PersonalFinanceSheetCells" WHERE "userId"=:userId',
         { userId },
@@ -284,7 +284,7 @@ export async function runSheetSync(userId: number) {
         saveState: (key, state) => saveState(userId, key, state),
         conflict: (data) => conflict(userId, data),
         currentOriginIds: async () => {
-          const current = await getFinanceDashboard(userId, dashboardQuery);
+          const current = await getFinanceDashboard(userId, dashboardQuery, 'source');
           return new Set([...current.snapshots.map((s) => s.id), ...current.cashFlows.map((f) => f.id)]);
         },
         queue: async (operation: OutboxOperation) => {
@@ -366,10 +366,14 @@ export async function resolveSheetConflict(userId: number, id: string, resolutio
   const column = dateColumns(grid).get(String(pending.date));
   if (!column) fail('Recorded date column is missing.');
   const remote = cellAt(grid, mapping.balanceRow, column);
-  const dashboard = await getFinanceDashboard(userId, {
-    granularity: 'daily',
-    ...(row.config.mirrorSimplefin ? {} : { mode: 'personal' as const }),
-  });
+  const dashboard = await getFinanceDashboard(
+    userId,
+    {
+      granularity: 'daily',
+      ...(row.config.mirrorSimplefin ? {} : { mode: 'personal' as const }),
+    },
+    'source',
+  );
   const local = dashboard.snapshots.find((s) => s.accountId === pending.accountId && s.date === String(pending.date));
   if (cellFingerprint(remote) !== pending.sheetFingerprint || (local?.id ?? 'none') !== pending.localFingerprint)
     fail('This conflict changed; run synchronization and review the current values.');

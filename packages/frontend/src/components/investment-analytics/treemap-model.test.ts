@@ -163,3 +163,16 @@ describe('portfolio heatmap grouping', () => {
     expect(investmentTreemapRows(analytics, { holdingsMode: 'underlying', sizeBy: 'costBasis' })).toEqual([]);
   });
 });
+
+it('shows MAX open cost gain for a plan without presenting it as a tax lot', () => {
+  const data = fixture();
+  Object.assign(data.holdings[0]!, {
+    symbol: 'PLAN:RTX-SP500-0123456789abcdef',
+    planBasisThrough: '2026-12-14',
+    costBasis: '800',
+    unrealizedGain: '200',
+  });
+  const [row] = investmentTreemapRows(data, { colorBy: 'all' });
+  expect(row).toMatchObject({ symbol: 'RTX S&P 500', change: 25, gain: 200 });
+  expect(row?.description).toContain('tracked average cost through 2026-12-14');
+});

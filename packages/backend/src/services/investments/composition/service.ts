@@ -7,7 +7,7 @@ import InvestmentFundSnapshots, {
 import Holdings from '@models/investments/holdings.model';
 import Portfolios from '@models/investments/portfolios.model';
 import Securities from '@models/investments/securities.model';
-import UserSettings from '@models/user-settings.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import {
   fundSnapshotSchema,
   getFundSnapshots,
@@ -35,8 +35,8 @@ export async function ownedCompositionSecurities(userId: number) {
     where: { portfolioId: { [Op.in]: portfolios.map((p) => p.id) } },
     include: [{ model: Securities, as: 'security' }],
   });
-  const settings = await UserSettings.findOne({ where: { userId } });
-  const hidden = new Set(settings?.settings.ui?.hiddenPortfolioIds ?? []);
+  const settings = await getAccountVisibility(userId);
+  const hidden = new Set(settings.hiddenPortfolioIds);
   const conflicts = holdings.filter((h) => h.security && isCompositionIdentityConflict(h.security));
   const brokerRows = conflicts.length
     ? await BrokerPortfolioData.findAll({

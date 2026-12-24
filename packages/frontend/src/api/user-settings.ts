@@ -110,6 +110,8 @@ export interface IosAddExpenseSettings {
 }
 
 export interface UserSettingsSchema {
+  /** Derived from the stored preference and linked account exclusions. Never write this projection. */
+  effectiveHiddenPortfolioIds?: string[];
   locale?: SupportedLocale;
   dashboard?: {
     widgets: DashboardWidgetConfig[];
@@ -208,7 +210,9 @@ export const getUserSettings = async (): Promise<UserSettingsSchema> => {
 };
 
 export const updateUserSettings = async (settings: UserSettingsSchema): Promise<UserSettingsSchema> => {
-  const result = await api.put('/user/settings', settings);
+  const payload = { ...settings };
+  delete payload.effectiveHiddenPortfolioIds;
+  const result = await api.put('/user/settings', payload);
 
   return result;
 };

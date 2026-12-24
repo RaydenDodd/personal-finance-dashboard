@@ -1,5 +1,6 @@
 import { ACCOUNT_CATEGORIES, asCents, type NetWorthHistoryGranularity } from '@bt/shared/types';
 import { connection } from '@models/index';
+import { getAccountVisibility } from '@services/account-visibility';
 import type { NetWorthHistoryPointCents } from '@services/stats/get-net-worth-history/types';
 import { generatePeriodBuckets } from '@services/stats/utils';
 import { format } from 'date-fns';
@@ -255,7 +256,7 @@ export async function getRecordedNativeHistory(userId: number): Promise<Recorded
     'SELECT "bankHistoryMappings" FROM "PersonalFinanceSettings" WHERE "userId"=:userId',
   );
   if (!settings[0]?.bankHistoryMappings?.length) return null;
-  const [dashboard, nativeAccounts, nativeSnapshots] = await Promise.all([
+  const [dashboard, nativeAccounts, nativeSnapshots, visibility] = await Promise.all([
     getFinanceDashboard(userId, { granularity: 'daily' }),
     query<NativeIdentity>(
       'SELECT id,name,"accountCategory","currencyCode","excludeFromStats" FROM "Accounts" WHERE "userId"=:userId',
@@ -263,13 +264,18 @@ export async function getRecordedNativeHistory(userId: number): Promise<Recorded
     query<NativeValuation>(
       'SELECT id,"nativeAccountId",date::text,"balanceCents","createdAt"::text FROM "PersonalFinanceSnapshots" WHERE "userId"=:userId AND "nativeAccountId" IS NOT NULL ORDER BY date,"createdAt",id',
     ),
+    getAccountVisibility(userId),
   ]);
   return assembleRecordedHistory({
     accounts: dashboard.accounts,
     snapshots: dashboard.snapshots,
     history: dashboard.history,
-    mappings: settings[0].bankHistoryMappings,
-    nativeAccounts,
+    mappings: settings[0].bankHistoryMappings.filter(
+      (m) =>
+        !m.sourceAccountIds.some((id) => visibility.hiddenFinanceAccountIds.includes(id)) &&
+        !m.nativeAccountIds.some((id) => visibility.hiddenAccountIds.includes(id)),
+    ),
+    nativeAccounts: nativeAccounts.filter((a) => !visibility.hiddenAccountIds.includes(a.id)),
     nativeSnapshots,
   });
 }

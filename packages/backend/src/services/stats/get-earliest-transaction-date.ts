@@ -1,6 +1,8 @@
 import Accounts from '@models/accounts.model';
 import { findTransactions } from '@models/transactions-query';
+import { getAccountVisibility } from '@services/account-visibility';
 import { format } from 'date-fns';
+import { Op } from 'sequelize';
 
 interface GetEarliestTransactionDateParams {
   userId: number;
@@ -17,6 +19,7 @@ interface GetEarliestTransactionDateParams {
 export const getEarliestTransactionDate = async ({
   userId,
 }: GetEarliestTransactionDateParams): Promise<string | null> => {
+  const { hiddenAccountIds } = await getAccountVisibility(userId);
   const [oldest] = await findTransactions({
     planned: 'exclude',
     access: { accessibleTo: userId },
@@ -25,7 +28,7 @@ export const getEarliestTransactionDate = async ({
     include: [
       {
         model: Accounts,
-        where: { excludeFromStats: false },
+        where: { excludeFromStats: false, id: { [Op.notIn]: hiddenAccountIds } },
         attributes: [],
       },
     ],

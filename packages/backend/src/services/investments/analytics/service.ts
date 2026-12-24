@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   InvestmentAnalytics,
   InvestmentHolding,
   InvestmentPortfolio,
@@ -26,8 +26,8 @@ import PortfolioTransfers from '@models/investments/portfolio-transfers.model';
 import Portfolios from '@models/investments/portfolios.model';
 import Securities from '@models/investments/securities.model';
 import SecurityPricing from '@models/investments/security-pricing.model';
-import UserSettings from '@models/user-settings.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { withDeduplication } from '@services/common/with-deduplication';
 import { latestSnapshot } from '@services/investments/broker-records/schema';
 import { fillMissingCompanyClassifications } from '@services/investments/classification-values';
@@ -54,6 +54,7 @@ import { Op, literal } from 'sequelize';
 
 import { getAccountGainSources } from './account-gain-sources';
 import { reconcileAccountGains } from './account-gains';
+import { exposureBucket } from './allocation-classifications';
 import { exposureAssetClass, geographyForCountry, investmentType } from './allocation-classifications';
 import { compactAnalytics } from './compact-response';
 import { sqlRows } from './daily-account-cache';
@@ -228,6 +229,7 @@ async function getAnalyticsImpl({
       securityId: security.id,
       symbol: security.symbol ?? security.providerSymbol,
       name: security.name ?? security.symbol ?? security.providerSymbol,
+      ...(h.planBasisThrough && { planBasisThrough: h.planBasisThrough }),
       securityType: mandate ? 'Retirement plan fund' : security.assetClass,
       assetClass: security.assetClass,
       ...mandate,
@@ -556,7 +558,8 @@ async function getAnalyticsImpl({
                 : mode === 'assetClass'
                   ? exposureAssetClass(e.assetClass)
                   : (e[mode] ?? 'Unknown');
-          return { key: label, label, value: e.totalValue, id: e.id };
+          const bucket = exposureBucket(mode, label, e);
+          return { key: bucket, label: bucket, value: e.totalValue, id: e.id };
         }),
         allocationValue,
       );
@@ -850,7 +853,8 @@ async function getAnalyticsImpl({
   metrics.knownCostBasis = {
     value: knownBasisAccounts.length ? sum(knownBasisAccounts.map((a) => a.costBasis)) : null,
     status: costBasis === null ? 'partial' : 'verified',
-    reason: 'Recorded open-position basis only; positions without evidenced basis are excluded.',
+    reason:
+      'Open positions with supported costs. Alight uses tracked average cost from unit activity. Tax basis is separate.',
   };
   metrics.knownUnrealizedGain = {
     value: knownBasisAccounts.length ? sum(knownBasisAccounts.map((a) => a.unrealizedGain)) : null,
@@ -1695,7 +1699,7 @@ export async function getInvestmentAnalytics(
   args: Omit<Parameters<typeof getAnalyticsImpl>[0], 'hiddenPortfolioIds' | 'compositionRevision'>,
 ) {
   const [settings, revision] = await Promise.all([
-    UserSettings.findOne({ where: { userId: args.userId } }),
+    getAccountVisibility(args.userId),
     InvestmentFundSnapshots.findOne({
       where: { userId: args.userId },
       attributes: ['id', 'updatedAt'],
@@ -1704,7 +1708,7 @@ export async function getInvestmentAnalytics(
   ]);
   return deduplicatedAnalytics({
     ...args,
-    hiddenPortfolioIds: settings?.settings.ui?.hiddenPortfolioIds ?? [],
+    hiddenPortfolioIds: settings.hiddenPortfolioIds,
     compositionRevision: revision ? `${revision.id}:${new Date(revision.getDataValue('updatedAt')).toISOString()}` : '',
   });
 }

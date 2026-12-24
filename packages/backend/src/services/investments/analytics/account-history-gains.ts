@@ -51,7 +51,7 @@ export function accountPeriodSeries(
   }
   const periodGains: (string | null)[] = rows.map(() => null);
   const periodCapital: (string | null)[] = rows.map(() => null);
-  if (start < 0) return { periodGains, periodCapital, periodReturnPercent: rows.map(() => null) };
+  if (start < 0) return { openingDate: null, periodGains, periodCapital, periodReturnPercent: rows.map(() => null) };
   const base = rows[start]!;
   const baseValue = new Big(base.value!),
     baseFunding = new Big(base.funding!);
@@ -78,6 +78,7 @@ export function accountPeriodSeries(
       .toString();
   }
   return {
+    openingDate: base.date,
     periodGains,
     periodCapital,
     periodReturnPercent: periodGains.map((gain, i) =>
@@ -86,4 +87,36 @@ export function accountPeriodSeries(
         : null,
     ),
   };
+}
+
+/** Convert account-level Dietz weights to a single elapsed period. Money first observed
+ * in a new account is present only from that observation, not from the first account's opening.
+ */
+export function combinedPeriodReturns(dates: string[], periods: ReturnType<typeof accountPeriodSeries>[]) {
+  const sources = periods.flatMap((period) =>
+    period.openingDate ? [{ ...period, start: Date.parse(period.openingDate) }] : [],
+  );
+  const openingDate = sources.map((p) => p.openingDate!).sort()[0];
+  const from = openingDate ? Date.parse(openingDate) : null;
+  const returns = dates.map((date, i) => {
+    const end = Date.parse(date);
+    if (from == null || end < from) return null;
+    let gain = new Big(0);
+    let weighted = new Big(0);
+    for (const period of sources) {
+      const capital = period.periodCapital[i];
+      const amount = period.periodGains[i];
+      if (capital == null || amount == null) continue;
+      gain = gain.plus(amount);
+      weighted = weighted.plus(new Big(capital).times(end === from ? 1 : end - period.start));
+    }
+    return weighted.gt(0)
+      ? gain
+          .times(end - from || 1)
+          .div(weighted)
+          .times(100)
+          .toString()
+      : null;
+  });
+  return { openingDate, returns };
 }

@@ -65,7 +65,7 @@ const PERSISTED_QUERY_KEY_PREFIXES: readonly QueryKey[] = [
   VUE_QUERY_CACHE_KEYS.exchangeRates,
   VUE_QUERY_CACHE_KEYS.earliestTransactionDate,
   // Slow-to-load list endpoints (list only, not per-item detail/summary)
-  VUE_QUERY_CACHE_KEYS.allAccounts,
+  // Owner visibility may have changed on another device. Load the scoped list from the API.
   VUE_QUERY_CACHE_KEYS.portfoliosList,
   VUE_QUERY_CACHE_KEYS.loansList,
   VUE_QUERY_CACHE_KEYS.subscriptionsList,

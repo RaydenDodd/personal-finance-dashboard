@@ -3,6 +3,7 @@ import { toUtcDateString } from '@common/utils/date';
 import BudgetPeriods from '@models/budget-periods.model';
 import BudgetPlans from '@models/budget-plans.model';
 import { connection } from '@models/connection';
+import { getAccountVisibility } from '@services/account-visibility';
 import { excludeFromStatsSql } from '@services/stats/stats-transactions';
 import { QueryTypes } from 'sequelize';
 
@@ -35,6 +36,7 @@ const queryActivity = async ({
   byDay: boolean;
   timezone: string;
 }): Promise<RawActivityRow[]> => {
+  const { hiddenAccountIds } = await getAccountVisibility(plan.userId);
   const dayOffset = `(x."time" AT TIME ZONE :timezone)::date - p."startDate"`;
 
   const rows: RawActivityRow[] = await connection.sequelize.query(
@@ -45,6 +47,7 @@ const queryActivity = async ({
       JOIN "BudgetPlanAccounts" pa ON pa."accountId" = t."accountId" AND pa."planId" = :planId
       JOIN "Accounts" a ON a.id = t."accountId" AND a."excludeFromStats" = false AND a."userId" = :ownerId
       WHERE t."time" >= ${localMidnight({ param: 'from' })} AND t."time" < ${localMidnight({ param: 'until' })}
+        ${hiddenAccountIds.length ? 'AND a.id NOT IN (:hiddenAccountIds)' : ''}
         AND ${excludeFromStatsSql({ alias: 't' })}
         AND ( t."transferNature" = 'not_transfer'
            OR (t."transferNature" = 'transfer_to_loan' AND t."transactionType" = 'expense')
@@ -53,6 +56,7 @@ const queryActivity = async ({
                   JOIN "BudgetPlanAccounts" opa ON opa."accountId" = o."accountId" AND opa."planId" = :planId
                   JOIN "Accounts" oa ON oa.id = o."accountId" AND oa."excludeFromStats" = false
                   WHERE o."transferId" = t."transferId" AND o.id <> t.id
+                    ${hiddenAccountIds.length ? 'AND oa.id NOT IN (:hiddenAccountIds)' : ''}
                 ) ) )
         AND ( t."externalData" IS NULL
            OR NOT (t."externalData" @> '{"balanceAdjustment": true}'::jsonb) )
@@ -136,6 +140,7 @@ const queryActivity = async ({
       type: QueryTypes.SELECT,
       replacements: {
         planId: plan.id,
+        hiddenAccountIds,
         ownerId: plan.userId,
         from: toUtcDateString(from),
         until: toUtcDateString(until),

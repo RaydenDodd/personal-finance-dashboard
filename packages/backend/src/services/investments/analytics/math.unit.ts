@@ -500,3 +500,48 @@ describe('exact consolidated return and benchmark capability', () => {
     expect(result[1]?.points[1]?.returnPercent).toBe('5.000000');
   });
 });
+
+it('resolves published countries without counting the largest plan holdings twice', () => {
+  const symbol = 'PLAN:RTX-INTL-0123456789abcdef';
+  const exposure = [
+    { id: 'unknown:x', unknown: true, totalValue: '90', contributions: [{ fundId: 'x', value: '90' }] },
+    {
+      id: 'a',
+      country: 'JP',
+      totalValue: '20',
+      contributions: [
+        { fundId: 'x', value: '10' },
+        { fundId: null, value: '10' },
+      ],
+    },
+  ] as unknown as Parameters<typeof applyFundBreakdowns>[3];
+  const country = allocation(
+    [
+      { id: 'unknown:x', key: 'Mixed', label: 'Mixed', value: '90' },
+      { id: 'a', key: 'JP', label: 'JP', value: '20' },
+    ],
+    '110',
+  );
+  const holdings = [{ id: 'x', symbol, isFund: true, marketValue: '100' }] as InvestmentHolding[];
+  const snapshots = [
+    {
+      fundId: 'x',
+      symbol,
+      asOf: '2026-09-30',
+      allocationWeights: {
+        region: [
+          { label: 'Japan', weight: '25' },
+          { label: 'United Kingdom', weight: '15' },
+          { label: 'Europe Developed', weight: '60' },
+        ],
+      },
+    },
+  ] as InvestmentFundSnapshot[];
+  const totals = { country };
+  applyFundBreakdowns(totals, snapshots, holdings, exposure, '110');
+  expect(totals.country.map((a) => [a.key, a.value])).toEqual([
+    ['Mixed', '60'],
+    ['JP', '35'],
+    ['GB', '15'],
+  ]);
+});

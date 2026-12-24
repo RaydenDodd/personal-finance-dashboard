@@ -226,7 +226,7 @@ function render() {
       const { change, partial, priorSession } = node.data.row!;
       return change == null
         ? 'No return data'
-        : `${priorSession ? 'Prior ' : partial ? 'Partial ' : ''}${change.toFixed(1)}%`;
+        : `${change > 0 ? '+' : ''}${change.toFixed(1)}%${priorSession ? ' prior' : partial ? ' partial' : ''}`;
     });
 }
 function inspect(event: PointerEvent, row: (typeof rows.value)[number]) {

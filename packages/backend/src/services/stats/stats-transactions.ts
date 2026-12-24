@@ -2,6 +2,7 @@ import { ACCOUNT_CATEGORIES, ACCOUNT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSAC
 import Accounts from '@models/accounts.model';
 import { AccessPolicy, PlannedPolicy, findTransactions } from '@models/transactions-query';
 import Transactions from '@models/transactions.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { endOfDay } from 'date-fns';
 import {
   FindAttributeOptions,
@@ -166,6 +167,20 @@ export const statsTransactions = async ({
     excludeFromStatsWhere,
   ];
 
+  const viewer =
+    access === 'unscoped-internal'
+      ? undefined
+      : 'accessibleTo' in access
+        ? access.accessibleTo
+        : 'accountOwner' in access
+          ? access.accountOwner
+          : 'creator' in access
+            ? access.creator
+            : undefined;
+  const hidden = viewer === undefined ? [] : (await getAccountVisibility(viewer)).hiddenAccountIds;
+  const visibility = hidden.length ? { accountId: { [Op.notIn]: hidden } } : {};
+  if (hidden.length) fragments.push(visibility);
+
   if (householdSpending) {
     // The regular household query removes brokerage expenses and may filter by category.
     // Match both legs within the caller's scope before those filters hide the purchase.
@@ -184,6 +199,7 @@ export const statsTransactions = async ({
         },
       ],
       where: {
+        ...visibility,
         accountType: ACCOUNT_TYPES.simplefin,
         [Op.and]: [
           ...(timeWhere ? [timeWhere] : []),

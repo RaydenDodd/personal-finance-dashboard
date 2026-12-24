@@ -8,8 +8,9 @@ import {
   updatePortfolio,
 } from '@/api/portfolios';
 import { VUE_QUERY_CACHE_KEYS } from '@/common/const';
+import { usePortfolioVisibility } from '@/composable/use-portfolio-visibility';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { type MaybeRef, unref } from 'vue';
+import { type MaybeRef, computed, unref } from 'vue';
 
 // Portfolio creation composable
 export const useCreatePortfolio = () => {
@@ -25,7 +26,8 @@ export const useCreatePortfolio = () => {
 };
 
 // Portfolio listing composable
-export const usePortfolios = (queryOptions = {}) => {
+export const usePortfolios = ({ includeHidden = false, ...queryOptions }: { includeHidden?: boolean } = {}) => {
+  const { isHidden, ready } = usePortfolioVisibility();
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -37,6 +39,9 @@ export const usePortfolios = (queryOptions = {}) => {
 
   return {
     ...query,
+    data: computed(() =>
+      includeHidden ? query.data.value : ready.value ? query.data.value?.filter((p) => !isHidden(p.id)) : undefined,
+    ),
     invalidate: () => queryClient.invalidateQueries({ queryKey: VUE_QUERY_CACHE_KEYS.portfoliosList }),
   };
 };

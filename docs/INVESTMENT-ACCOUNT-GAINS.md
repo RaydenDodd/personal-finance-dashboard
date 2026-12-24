@@ -26,4 +26,10 @@ Mobile tiles grow in normal document flow, with desktop row spans and fixed heig
 
 Dashboard Investments widgets share the selected period and the grid's requested benchmark symbols in their existing analytics query key. This prevents allocation, heatmap and benchmark tiles from starting separate full reports for the same selected accounts and dates. Focused account-value requests remain separate and continue using the persisted totals; no database connection or server configuration is changed.
 
-Benchmark comparison reuses the focused account-history estimated return series, rather than requiring the common price history of every security held today. The native owner-scoped historical refresh extends requested benchmarks to the first supported visible-account daily value. Historical prices still use the existing provider, locking and price upsert service; transactions, principal, FIFO and portfolio valuations are unchanged.
+## Comparing returns
+
+Benchmark Comparison uses the portfolio's estimated Modified Dietz return. The index starts at the same opening close, including the prior trading session for a one-day view. Only shared observation dates are compared. If an index lacks the opening price, choose a range with coverage. A price-only index excludes reinvested dividends and does not measure total return.
+
+For whole accounts with external funding data, including plan balance estimates, gains use recorded net funding. When a broker only records cash on occasional statements, performance uses invested securities and net purchases throughout the interval. This removes the statement cash from that calculation while keeping the original account balance intact. Purchases and sales from retained broker evidence follow the same identity and deduplication checks as historical valuation. When combining accounts, the contribution of each account's capital is weighted from its first supported opening value. These estimates depend on the available price and quantity history.
+
+The native owner-scoped historical refresh still uses the existing price provider, locking and price upsert service. Transactions, principal, FIFO and portfolio valuations are unchanged.

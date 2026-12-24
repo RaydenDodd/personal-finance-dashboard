@@ -9,7 +9,10 @@ const stubs = {
   PopoverContent: { template: '<div><slot /></div>' },
   Button: { template: '<button><slot /></button>' },
 };
-const create = (kind: 'allocation' | 'benchmark' | 'heatmap' | 'performance' = 'allocation', settings = {}) =>
+const create = (
+  kind: 'allocation' | 'benchmark' | 'heatmap' | 'performance' | 'portfolio-comparison' = 'allocation',
+  settings = {},
+) =>
   mount(InvestmentWidgetSettings, {
     props: {
       open: true,
@@ -32,6 +35,16 @@ describe('investment widget settings controls', () => {
     expect(wrapper.emitted('save')![0]![0]).toMatchObject({ unit: 'gains', showEvents: true });
     wrapper.unmount();
   });
+  it('saves comparison markers and a visible portfolio in one gear without a duplicate display selector', async () => {
+    const wrapper = create('portfolio-comparison', { portfolioIds: ['hidden'], unit: 'percent' });
+    expect(wrapper.find('select[aria-label="Investment display unit"]').exists()).toBe(false);
+    await wrapper.get('[role="checkbox"]').trigger('click');
+    await wrapper.findAll('fieldset input')[1]!.setValue(true);
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ portfolioIds: ['a'], unit: 'percent', showEvents: true });
+    wrapper.unmount();
+  });
+
   it('saves portfolios without repeating the allocation selector from the header', async () => {
     const original = { portfolioIds: ['a'], allocationMode: 'sector' };
     const wrapper = create('allocation', original);

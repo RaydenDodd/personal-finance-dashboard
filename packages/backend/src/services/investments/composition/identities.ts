@@ -1,4 +1,5 @@
 import type { FundHoldingInput, InvestmentFundSnapshot } from '@bt/shared/types/investment-analytics';
+import { planFundCode } from '@bt/shared/types/investment-plan-funds';
 
 export const issuerName = (name: string) =>
   name
@@ -103,7 +104,18 @@ export function bridgeCompositionIdentities(snapshots: InvestmentFundSnapshot[],
   for (const [nativeId, ids] of candidatesByNative) if (ids.length === 1) nativeAliases.set(ids[0]!, nativeId);
   const resolved = snapshots.map((snapshot) =>
     !snapshot.provenance
-      ? snapshot
+      ? planFundCode(snapshot.symbol)
+        ? {
+            ...snapshot,
+            holdings: snapshot.holdings.map((h) => {
+              // Alight top holdings use the same CUSIP/ISIN as the issuer catalogs.
+              // Reuse a verified one-to-one alias only, never a ticker match.
+              const id = strongId(h);
+              const nativeId = id && nativeAliases.get(id);
+              return nativeId && h.assetClass === 'Equity' ? { ...h, id: nativeId, sourceId: h.id } : h;
+            }),
+          }
+        : snapshot
       : {
           ...snapshot,
           holdings: snapshot.holdings.map((h) => {

@@ -19,6 +19,8 @@ import * as userExchangeRateService from '@services/user-exchange-rate';
 import { endOfMonth, startOfMonth, subMonths } from 'date-fns';
 import { Op } from 'sequelize';
 
+import { visibleSubscriptions } from './visible-subscriptions';
+
 export const INCOME_LOOKBACK_MONTHS_OPTIONS = [1, 3, 6, 12] as const;
 type IncomeLookbackMonths = (typeof INCOME_LOOKBACK_MONTHS_OPTIONS)[number];
 const DEFAULT_INCOME_LOOKBACK_MONTHS: IncomeLookbackMonths = 6;
@@ -86,6 +88,7 @@ const getSubscriptionsSummaryImpl = async ({
   lookbackMonths = DEFAULT_INCOME_LOOKBACK_MONTHS,
 }: GetSubscriptionsSummaryParams) => {
   const where: Record<string, unknown> = {
+    ...(await visibleSubscriptions(userId)).accounts,
     userId,
     isActive: true,
     expectedAmount: { [Op.ne]: null },

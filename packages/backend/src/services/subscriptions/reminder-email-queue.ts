@@ -2,10 +2,13 @@ import { logger } from '@js/utils/logger';
 import { SentryTraceData, withQueueProcessSpan, withQueuePublishSpan } from '@js/utils/sentry';
 import { connection } from '@models/index';
 import SubscriptionPeriodNotifications from '@models/subscription-period-notifications.model';
+import Subscriptions from '@models/subscriptions.model';
 import Users from '@models/users.model';
 import { appName, appUrl, buildEmailShell, escapeHtml, fromEmail } from '@services/email';
 import { sendEmail } from '@services/email/send-email';
 import { Job, Queue, Worker } from 'bullmq';
+
+import { visibleSubscriptions } from './visible-subscriptions';
 
 interface SubscriptionReminderEmailJobData extends SentryTraceData {
   userId: number;
@@ -63,6 +66,15 @@ export const subscriptionReminderEmailWorker = new Worker<SubscriptionReminderEm
       fn: async () => {
         const { subscriptionName, dueDate, expectedAmount, currencyCode, subscriptionId } = job.data;
 
+        // The account may have been hidden after this reminder was queued.
+        const { accounts } = await visibleSubscriptions(job.data.userId);
+        if (
+          !(await Subscriptions.findOne({
+            attributes: ['id'],
+            where: { id: subscriptionId, userId: job.data.userId, isActive: true, notifyEmail: true, ...accounts },
+          }))
+        )
+          return;
         // expectedAmount is already decimal (converted by caller before queuing)
         const amountDisplay = expectedAmount != null && currencyCode ? `${expectedAmount} ${currencyCode}` : null;
 

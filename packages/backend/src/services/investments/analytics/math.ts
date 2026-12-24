@@ -1,3 +1,4 @@
+import { allocationLabel } from '@bt/shared/types/investment-allocation-labels';
 import type {
   InvestmentAllocation,
   InvestmentExposure,
@@ -8,7 +9,7 @@ import type {
   InvestmentHolding,
   InvestmentMetric,
 } from '@bt/shared/types/investment-analytics';
-import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
+import { investmentLabel, planFundCode } from '@bt/shared/types/investment-plan-funds';
 import { bridgeCompositionIdentities } from '@services/investments/composition/identities';
 import { planFundMandate } from '@services/investments/plan-fund';
 import Big from 'big.js';
@@ -217,7 +218,9 @@ export function lookThrough(holdings: InvestmentHolding[], snapshots: Investment
       add(
         `unknown:${id}`,
         mandate ? investmentLabel(symbol) : 'Unknown',
-        `${covered.gt(100) ? 'Unallocated net liabilities' : 'Unreported holdings / net assets'} · ${investmentLabel(symbol)}`,
+        mandate
+          ? `${investmentLabel(symbol)} · holdings outside the published list`
+          : `${investmentLabel(symbol)} · ${covered.gt(100) ? 'net liabilities' : 'remaining fund assets'}`,
         value.times(new Big(100).minus(covered)).div(100),
         true,
         true,
@@ -583,6 +586,64 @@ export function applyFundBreakdowns(
   const reported = snapshots.filter((s) => s.allocationWeights);
   if (!reported.length) return;
   const byId = new Map(exposure.map((e) => [e.id, e]));
+  // Alight reports Japan and the UK separately in World Regions. Use only
+  // single-country rows, and remove already identified constituents first.
+  for (const snapshot of reported) {
+    const regions = snapshot.allocationWeights?.region;
+    if (!regions || planFundCode(snapshot.symbol) !== 'RTX-INTL' || !allocations.country) continue;
+    const id = 'unknown:' + snapshot.fundId;
+    const rest = byId.get(id);
+    const fund = holdings.find((h) => h.id === snapshot.fundId);
+    if (!fund?.marketValue || !rest || !rest.unknown || rest.contributions.some((c) => c.fundId !== snapshot.fundId))
+      continue;
+    const parts: AllocationRow[] = [];
+    let residual = new Big(rest.totalValue);
+    for (const [name, country] of [
+      ['Japan', 'JP'],
+      ['United Kingdom', 'GB'],
+    ] as const) {
+      const region = regions.find((r) => r.label === name);
+      if (!region) continue;
+      const identified = exposure
+        .filter((e) => !e.unknown && investmentIssuerCountry(e.country) === country)
+        .flatMap((e) => e.contributions.filter((c) => c.fundId === snapshot.fundId))
+        .reduce((v, c) => v.plus(c.value), new Big(0));
+      const delta = new Big(fund.marketValue).times(region.weight).div(100).minus(identified);
+      if (delta.lte(0) || delta.gt(residual)) continue;
+      parts.push({
+        key: country,
+        label: country,
+        value: delta.toString(),
+        id: snapshot.fundId,
+        sourceLabel: investmentLabel(snapshot.symbol) + ' · additional ' + name + ' holdings · ' + snapshot.asOf,
+      });
+      residual = residual.minus(delta);
+    }
+    if (!parts.length) continue;
+    for (const bucket of allocations.country) {
+      for (const member of bucket.securityIds) {
+        const e = byId.get(member);
+        if (e)
+          parts.push({
+            key: bucket.key,
+            label: bucket.label,
+            value: member === id ? residual.toString() : e.totalValue,
+            id: member,
+            ...(member === id && { sourceLabel: investmentLabel(snapshot.symbol) + ' · country not itemized' }),
+          });
+      }
+      for (const source of bucket.sourceAmounts ?? [])
+        if (!byId.has(source.id))
+          parts.push({
+            key: bucket.key,
+            label: bucket.label,
+            value: source.value,
+            id: source.id,
+            sourceLabel: source.label,
+          });
+    }
+    allocations.country = allocation(parts, total);
+  }
   const owned = new Map(holdings.map((h) => [h.id, h]));
   for (const mode of ['sector', 'marketCap', 'region', 'assetClass', 'usInternational'] as const) {
     const replaced = new Set<string>();
@@ -600,8 +661,8 @@ export function applyFundBreakdowns(
         const value = i === weights.length - 1 ? remaining : amount.times(weight).div(denominator);
         remaining = remaining.minus(value);
         rows.push({
-          key: label,
-          label,
+          key: allocationLabel(mode, label),
+          label: allocationLabel(mode, label),
           value: value.toString(),
           id: holding.id,
           sourceLabel: `${investmentLabel(holding.symbol)} · ${snapshot.asOf}`,

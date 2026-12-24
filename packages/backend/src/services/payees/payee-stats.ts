@@ -1,5 +1,6 @@
 import Accounts from '@models/accounts.model';
 import { FindTransactionsOptions, findTransactions } from '@models/transactions-query';
+import { getAccountVisibility } from '@services/account-visibility';
 import { excludeFromStatsWhere } from '@services/stats/stats-transactions';
 import { Op, col, fn, literal } from 'sequelize';
 
@@ -45,13 +46,13 @@ type CountableScope = Pick<
  * accounts flagged `excludeFromStats` are out of every report, and so are the transactions
  * the user excluded from the reports themselves.
  */
-const countableScope = ({ userId }: { userId: number }): CountableScope => ({
+const countableScope = ({ userId, hidden }: { userId: number; hidden: string[] }): CountableScope => ({
   access: { creator: userId },
   planned: 'exclude',
   transfers: 'exclude',
   balanceAdjustments: 'exclude',
   completeness: 'all',
-  include: [{ model: Accounts, where: { excludeFromStats: false }, attributes: [] }],
+  include: [{ model: Accounts, where: { excludeFromStats: false, id: { [Op.notIn]: hidden } }, attributes: [] }],
   raw: true,
 });
 
@@ -79,7 +80,7 @@ async function getPayeeStats({
 }): Promise<PayeeStatsRow[]> {
   if (payeeIds.length === 0) return [];
 
-  const scope = countableScope({ userId });
+  const scope = countableScope({ userId, hidden: (await getAccountVisibility(userId)).hiddenAccountIds });
   const payeeFilter = { payeeId: { [Op.in]: payeeIds }, ...(accountId !== undefined ? { accountId } : {}) };
 
   const [totals, categoryCounts] = (await Promise.all([

@@ -70,7 +70,6 @@ it('combines equivalent sector labels while keeping the company sources and unre
   const tree = allocationDrilldown(analytics, 'sector');
   expect(tree.map(({ name }) => name)).toEqual([
     'Technology',
-    'ICB · Technology',
     'Unknown (conflicting classifications)',
     'Unknown',
     'Non-company assets',
@@ -78,11 +77,12 @@ it('combines equivalent sector labels while keeping the company sources and unre
   expect(tree[0]).toEqual({
     id: 'Technology',
     name: 'Technology',
-    amount: 100,
+    amount: 104,
     children: [
       { id: 'aapl', name: 'AAPL · iShares', amount: 52.75 },
       { id: 'msft', name: 'MSFT · Yahoo Finance', amount: 31.15 },
       { id: 'nvda', name: 'NVDA · GICS', amount: 16.1 },
+      { id: 'other', name: 'OTHER · ICB', amount: 4 },
     ],
   });
   expect(tree.reduce((sum, slice) => sum + slice.amount, 0)).toBe(110);
@@ -114,4 +114,15 @@ it('keeps ETFs intact at the root and uses only that fund?s recorded contributio
   const before = structuredClone(analytics);
   allocationDrilldown(analytics, 'holdings');
   expect(analytics).toEqual(before);
+});
+
+it('groups Stock Analysis and Morningstar with other technology providers', () => {
+  const sector = [
+    'Stock Analysis · Technology',
+    'Morningstar · Technology',
+    'iShares sector · Information Technology',
+    'Yahoo Finance · Technology',
+  ].map((label) => ({ key: label, label, value: '30', securityIds: [] }));
+  const data = { allocations: { sector }, exposure: [] } as unknown as InvestmentAnalytics;
+  expect(allocationDrilldown(data, 'sector')).toEqual([{ id: 'Technology', name: 'Technology', amount: 120 }]);
 });

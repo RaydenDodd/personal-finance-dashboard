@@ -9,9 +9,12 @@ import { Includeable, Op } from 'sequelize';
 
 import { calculateNextDueDate } from './calculate-next-due-date';
 import { resolveNextExpectedDate } from './subscription-date.utils';
+import { visibleSubscriptions } from './visible-subscriptions';
 
 /** What `nextPaymentDate` reads: linked real payments and the earliest open period. */
-export const scheduleInclude: Includeable[] = [
+export const scheduleInclude = (
+  payments: Awaited<ReturnType<typeof visibleSubscriptions>>['payments'],
+): Includeable[] => [
   {
     model: Transactions,
     through: {
@@ -19,7 +22,7 @@ export const scheduleInclude: Includeable[] = [
       where: { status: SUBSCRIPTION_LINK_STATUS.active },
     },
     attributes: ['id', 'time'],
-    where: { isPlanned: false },
+    where: { isPlanned: false, ...payments },
     required: false,
   },
   {
@@ -140,7 +143,9 @@ interface GetUpcomingPaymentsParams {
 }
 
 export const getUpcomingPayments = async ({ userId, limit = 5, type }: GetUpcomingPaymentsParams) => {
+  const scope = await visibleSubscriptions(userId);
   const where: Record<string, unknown> = {
+    ...scope.accounts,
     userId,
     isActive: true,
     expectedAmount: { [Op.ne]: null },
@@ -149,7 +154,7 @@ export const getUpcomingPayments = async ({ userId, limit = 5, type }: GetUpcomi
 
   const subscriptions = await Subscriptions.findAll({
     where,
-    include: [{ model: Categories, attributes: ['id', 'name', 'color'] }, ...scheduleInclude],
+    include: [{ model: Categories, attributes: ['id', 'name', 'color'] }, ...scheduleInclude(scope.payments)],
   });
 
   return subscriptions

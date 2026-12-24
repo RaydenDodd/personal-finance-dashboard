@@ -3,6 +3,7 @@ import { ValidationError } from '@js/errors';
 import { findTransactions } from '@models/transactions-query';
 import { fullTransactionIncludes } from '@models/transactions.model';
 import { serializeTransactions } from '@root/serializers/transactions.serializer';
+import { getAccountVisibility } from '@services/account-visibility';
 import { Op } from 'sequelize';
 
 import { withTransaction } from '../common/with-transaction';
@@ -31,7 +32,7 @@ export const getTransactionsByIds = withTransaction(async ({ userId, ids }: GetT
     access: { accessibleTo: userId },
     balanceAdjustments: 'include',
     completeness: 'all',
-    where: { id: { [Op.in]: ids } },
+    where: { id: { [Op.in]: ids }, accountId: { [Op.notIn]: (await getAccountVisibility(userId)).hiddenAccountIds } },
     include: fullTransactionIncludes(),
   });
 

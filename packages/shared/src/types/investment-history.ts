@@ -14,6 +14,8 @@ export interface InvestmentAccountHistoryResponse {
   gains?: (string | null)[];
   /** Estimated daily-flow-weighted return over the date selection (Modified Dietz). */
   periodReturnPercent?: (string | null)[];
+  /** Earliest evidenced opening valuation for the estimated combined return. */
+  periodOpeningDate?: string;
   periodGains?: (string | null)[];
   gainFrom?: string;
   accounts: {

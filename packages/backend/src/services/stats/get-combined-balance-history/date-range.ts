@@ -3,6 +3,7 @@ import InvestmentTransaction from '@models/investments/investment-transaction.mo
 import PortfolioTransfers from '@models/investments/portfolio-transfers.model';
 import Portfolios from '@models/investments/portfolios.model';
 import VentureDeals from '@models/venture/venture-deals.model';
+import { getAccountVisibility } from '@services/account-visibility';
 import { Op } from 'sequelize';
 
 /**
@@ -21,7 +22,7 @@ export const resolveOldestEventDate = async ({
   fallback: string;
 }): Promise<string> => {
   const enabledPortfolios = await Portfolios.findAll({
-    where: { userId, isEnabled: true },
+    where: { userId, isEnabled: true, id: { [Op.notIn]: (await getAccountVisibility(userId)).hiddenPortfolioIds } },
     attributes: ['id'],
     raw: true,
   });

@@ -1,35 +1,7 @@
 import type { DonutNode } from '@/components/common/charts/drilldown-donut.vue';
+import { sectorName } from '@bt/shared/types/investment-allocation-labels';
 import type { InvestmentAllocation, InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
 import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
-
-const sectorNames = new Map([
-  ['basic materials', 'Materials'],
-  ['communication', 'Communication Services'],
-  ['communication services', 'Communication Services'],
-  ['consumer cyclical', 'Consumer Discretionary'],
-  ['consumer defensive', 'Consumer Staples'],
-  ['consumer discretionary', 'Consumer Discretionary'],
-  ['consumer staples', 'Consumer Staples'],
-  ['energy', 'Energy'],
-  ['financial services', 'Financials'],
-  ['financials', 'Financials'],
-  ['health care', 'Health Care'],
-  ['healthcare', 'Health Care'],
-  ['industrials', 'Industrials'],
-  ['information technology', 'Technology'],
-  ['materials', 'Materials'],
-  ['real estate', 'Real Estate'],
-  ['technology', 'Technology'],
-  ['utilities', 'Utilities'],
-]);
-
-function sectorName(label: string) {
-  const [source, sector, ...extra] = label.split(' · ');
-  if (extra.length || (sector && !['iShares sector', 'Yahoo Finance', 'GICS', 'Morningstar'].includes(source!)))
-    return undefined;
-  return sectorNames.get((sector ?? label).trim().toLowerCase());
-}
-
 function sectorSlices(rows: InvestmentAllocation[]) {
   const slices = new Map<
     string,
@@ -72,9 +44,12 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
           securityIds,
           sourceAmounts,
         }));
+  const countries =
+    mode === 'country' ? new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }) : undefined;
   const toNode = (row: (typeof rows)[number]): DonutNode => ({
     id: row.key,
-    name: investmentLabel(row.label),
+    name:
+      countries && /^[A-Z]{2}$/.test(row.label) ? (countries.of(row.label) ?? row.label) : investmentLabel(row.label),
     amount: row.amount,
   });
   if (mode === 'brokerage' || mode === 'accountType') return rows.map(toNode);

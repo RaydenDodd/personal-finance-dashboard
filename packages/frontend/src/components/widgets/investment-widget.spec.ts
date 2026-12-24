@@ -30,7 +30,7 @@ vi.mock('@/composable/data-queries/investment-history', () => ({
   },
 }));
 vi.mock('@/composable/data-queries/portfolios', () => ({
-  usePortfolios: () => ({ data: ref([{ id: 'a', name: 'Broker A' }]) }),
+  usePortfolios: () => ({ data: ref(['a', 'b', 'c'].map((id) => ({ id, name: 'Broker ' + id }))) }),
 }));
 vi.mock('@/components/investment-analytics/analytics-panel.vue', () => ({
   default: {
@@ -119,9 +119,10 @@ describe('investment widget adapters use shared live analytics', () => {
     const history = historyCalls[0]!;
     expect(toValue(broad.enabled)).toBe(!focused);
     expect(toValue(history.enabled)).toBe(focused || kind === 'benchmark');
-    if (kind === 'performance' || kind === 'benchmark' || kind === 'value-capital') {
+    if (focused || kind === 'benchmark') {
       expect(toValue(history.includeCapital)).toBe(true);
     }
+    if (kind === 'benchmark') expect(toValue(history.intraday)).toBe(false);
     expect(toValue(broad.portfolioIds)).toEqual(kind === 'performance' ? [] : ['a']);
     expect(toValue(history.portfolioIds)).toEqual(kind === 'performance' ? [] : ['a']);
     expect(toValue(broad.benchmarks)).toEqual(kind === 'benchmark' ? ['QQQ'] : []);
@@ -143,6 +144,24 @@ describe('investment widget adapters use shared live analytics', () => {
     });
     wrapper.unmount();
   });
+
+  it.each(['portfolio-comparison', 'holdings', 'benchmark'])(
+    'keeps a stale %s filter from expanding to every account',
+    async (kind) => {
+      const { wrapper, widget } = create(kind, { portfolioIds: ['hidden'] });
+      expect(toValue(queryCalls[0]!.enabled)).toBe(false);
+      expect(toValue(historyCalls[0]!.enabled)).toBe(false);
+      expect(wrapper.text()).toContain('Choose a visible portfolio');
+      expect(wrapper.find('[data-testid="investment-performance-summary"]').exists()).toBe(false);
+      expect(wrapper.findComponent({ name: 'AnalyticsPanel' }).exists()).toBe(false);
+      widget.value.config = { portfolioIds: ['hidden', 'b'] };
+      await nextTick();
+      expect(toValue(queryCalls[0]!.portfolioIds)).toEqual(['b']);
+      expect(toValue(historyCalls[0]!.portfolioIds)).toEqual(['b']);
+      expect(wrapper.findComponent({ name: 'AnalyticsPanel' }).exists()).toBe(true);
+      wrapper.unmount();
+    },
+  );
 
   it('routes the dedicated underlying allocation widget to the existing exposure section on the Dashboard', () => {
     const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
@@ -345,9 +364,11 @@ it('keeps benchmark and custom range requests out of unrelated Dashboard tile ki
 });
 
 it.each([
-  { page: 'Dashboard', fullPage: false },
-  { page: 'Investments', fullPage: true },
-])('shows signed period returns and persists the header chart mode on $page', async ({ fullPage }) => {
+  { page: 'Dashboard', fullPage: false, kind: 'performance' },
+  { page: 'Investments', fullPage: true, kind: 'performance' },
+  { page: 'Dashboard', fullPage: false, kind: 'portfolio-comparison' },
+  { page: 'Investments', fullPage: true, kind: 'portfolio-comparison' },
+])('shows signed $kind returns and persists the header chart mode on $page', async ({ fullPage, kind }) => {
   const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
   analytics.value = {
     currencyCode: 'USD',
@@ -360,7 +381,7 @@ it.each([
     },
   };
   const widget = ref<DashboardWidgetConfig>({
-    widgetId: 'investment-performance',
+    widgetId: 'investment-' + kind,
     instanceId: 'performance-header',
     colSpan: 2,
     config: {
@@ -387,7 +408,13 @@ it.each([
   expect(summary.text()).toContain('+0.83%');
   expect(wrapper.find('[aria-label="Widget period"]').exists()).toBe(false);
   await nextTick();
-  const modes = wrapper.get('[aria-label="Portfolio performance chart mode"]');
+  expect(toValue(historyCalls[0]!.gainFrom)).toBe('2026-10-01');
+  expect(toValue(historyCalls[0]!.includeCapital)).toBe(true);
+  const modes = wrapper.get(
+    kind === 'portfolio-comparison'
+      ? '[aria-label="Portfolio comparison chart mode"]'
+      : '[aria-label="Portfolio performance chart mode"]',
+  );
   expect(modes.findAll('button').map((button) => button.text())).toEqual(['$', '+/-', '%']);
   expect(modes.element.closest('[data-testid]')?.getAttribute('data-testid')).toBe('widget-header-controls');
   expect(wrapper.find('[aria-label="Open Investments page"]').exists()).toBe(!fullPage);

@@ -8,9 +8,9 @@ import type { BrokerData } from '../broker-records/schema';
  */
 export function sourceQuantityEvidence(
   portfolioId: string,
-  data: BrokerData,
+  data: Pick<BrokerData, 'sourceEvents' | 'broker'>,
   securities: { id: string; symbol: string | null; cusip?: string | null }[],
-  transactions: (TransactionRow & { description?: string | null })[],
+  transactions: Pick<TransactionRow, 'description'>[],
 ) {
   const rows: TransactionRow[] = [];
   const issues: { date: string; symbol: string; action: string; reason: string }[] = [];

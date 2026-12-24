@@ -3,6 +3,7 @@ import { Money } from '@common/types/money';
 import * as Accounts from '@models/accounts.model';
 import * as Balances from '@models/balances.model';
 import { connection } from '@models/connection';
+import { getAccountVisibility } from '@services/account-visibility';
 import { getAccessibleAccountIdsForUser } from '@services/sharing/auth/get-accessible-account-ids.service';
 import { format } from 'date-fns';
 import { Op, QueryTypes, WhereOptions } from 'sequelize';
@@ -64,6 +65,8 @@ async function buildAccountWhere({
     accountScope === 'accessible'
       ? { id: { [Op.in]: await getAccessibleAccountIdsForUser({ userId }) } }
       : { userId, ...(accountIds && { id: { [Op.in]: accountIds } }) };
+  const { hiddenAccountIds } = await getAccountVisibility(userId);
+  if (hiddenAccountIds.length) where.id = { ...(where.id as object), [Op.notIn]: hiddenAccountIds };
   if (!ignoreExcludeFromStats) where.excludeFromStats = false;
   if (categoryFilter?.only?.length) {
     where.accountCategory = { [Op.in]: categoryFilter.only };

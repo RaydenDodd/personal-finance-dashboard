@@ -19,7 +19,7 @@ import { useInvestmentHistory } from '@/composable/data-queries/investment-histo
 import { usePortfolios } from '@/composable/data-queries/portfolios';
 import { ArrowUpRightIcon } from '@lucide/vue';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
-import { computed, inject, onErrorCaptured, provide, ref, unref, type Ref } from 'vue';
+import { computed, inject, onErrorCaptured, provide, ref, unref, watch, type Ref } from 'vue';
 import ErrorState from './components/error-state.vue';
 import LoadingState from './components/loading-state.vue';
 import WidgetWrapper from './components/widget-wrapper.vue';
@@ -45,7 +45,7 @@ const effectiveDashboardRange = computed(() =>
     ? dashboardInvestmentRange(dashboardRange.value, dashboardPreset.value, payrollToday())
     : dashboardRange.value,
 );
-const inlinePerformanceHeader = computed(() => kind.value === 'performance');
+const inlinePerformanceHeader = computed(() => ['performance', 'portfolio-comparison'].includes(kind.value));
 const chartModes = [
   { value: 'dollars', label: '$', title: 'Account value' },
   { value: 'gains', label: '+/-', title: 'Dollar gain / loss' },
@@ -151,7 +151,30 @@ const settings = computed(() =>
       : {}),
   }),
 );
-const portfolioIds = computed(() => settings.value.portfolioIds);
+const { data: portfolios } = usePortfolios();
+const portfolioIds = computed(() => {
+  const requested = settings.value.portfolioIds;
+  if (!requested.length || !portfolios.value) return requested;
+  const available = new Set<string>(portfolios.value.map((p) => p.id));
+  return requested.filter((id) => available.has(id));
+});
+// An empty API scope means every portfolio. Never broaden a saved selection if its last account was hidden.
+const unavailableSelection = computed(
+  () => settings.value.portfolioIds.length > 0 && portfolios.value != null && !portfolioIds.value.length,
+);
+// A previous render error must not block a new portfolio or date range.
+watch(
+  [
+    () => portfolioIds.value.join(','),
+    () => settings.value.dateRange,
+    () => settings.value.from,
+    () => settings.value.through,
+    () => settings.value.unit,
+  ],
+  () => {
+    chartError.value = false;
+  },
+);
 const sharedBenchmarks = inject<Ref<string[]> | null>('investment-shared-benchmarks', null);
 const benchmarks = computed(
   () => sharedBenchmarks?.value ?? (kind.value === 'benchmark' ? settings.value.benchmarks : []),
@@ -183,36 +206,36 @@ const broad = useInvestmentAnalytics({
     kind.value === 'heatmap' && settings.value.holdingsMode === 'underlying'
       ? 'exposure'
       : investmentSectionForWidget(kind.value),
-  enabled: () => !focusedHistory.value && chartEnabled.value,
+  enabled: () => !unavailableSelection.value && !focusedHistory.value && chartEnabled.value,
 });
 const narrow = useInvestmentHistory({
   portfolioIds,
-  enabled: () => focusedHistory.value || kind.value === 'benchmark',
+  enabled: () => !unavailableSelection.value && (focusedHistory.value || kind.value === 'benchmark'),
   // The performance widget shows both gain and return even when the chart
   // itself displays account value in dollars.
-  includeCapital: () =>
-    ['value-capital', 'benchmark', 'performance'].includes(kind.value) ||
-    (kind.value === 'portfolio-comparison' && settings.value.unit !== 'dollars'),
+  includeCapital: () => inlinePerformanceHeader.value || ['value-capital', 'benchmark'].includes(kind.value),
   gainFrom: () => {
     const range = investmentRange(settings.value, '1900-01-01');
     const short = Date.parse(payrollToday()) - Date.parse(range.from) <= 7 * 86400000;
-    const needsPeriodReturns =
-      ['benchmark', 'performance'].includes(kind.value) ||
-      (kind.value === 'portfolio-comparison' && settings.value.unit !== 'dollars');
+    const needsPeriodReturns = inlinePerformanceHeader.value || kind.value === 'benchmark';
     return needsPeriodReturns || short ? range.from : undefined;
   },
   includeEvents: () => Boolean(settings.value.showEvents),
-  intraday: () => (hasDashboardPresets.value ? dashboardPreset.value === '1D' : undefined),
+  // Benchmarks use end-of-day closes, including on the 1D view.
+  intraday: () =>
+    kind.value === 'benchmark' ? false : hasDashboardPresets.value ? dashboardPreset.value === '1D' : undefined,
 });
 const data = computed(() =>
-  focusedHistory.value
-    ? narrow.data.value
-    : kind.value === 'benchmark' && broad.data.value && narrow.data.value?.accountHistory
-      ? {
-          ...broad.data.value,
-          accountHistory: narrow.data.value.accountHistory,
-        }
-      : broad.data.value,
+  unavailableSelection.value
+    ? undefined
+    : focusedHistory.value
+      ? narrow.data.value
+      : kind.value === 'benchmark' && broad.data.value && narrow.data.value?.accountHistory
+        ? {
+            ...broad.data.value,
+            accountHistory: narrow.data.value.accountHistory,
+          }
+        : broad.data.value,
 );
 const summary = computed(() =>
   selectedPerformanceSummary(
@@ -224,7 +247,6 @@ const isPending = computed(() => (focusedHistory.value ? narrow.isPending.value 
 const isFetching = computed(() => (focusedHistory.value ? narrow.isFetching.value : broad.isFetching.value));
 const error = computed(() => (focusedHistory.value ? narrow.error.value : broad.error.value));
 const refetch = () => (focusedHistory.value ? narrow.refetch() : broad.refetch());
-const { data: portfolios } = usePortfolios();
 const settingsOpen = ref(false);
 const saving = ref(false);
 const saveError = ref('');
@@ -298,7 +320,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
 
 <template>
   <WidgetWrapper
-    :is-fetching="isFetching || isPending"
+    :is-fetching="!unavailableSelection && (isFetching || isPending)"
     :mobile-stack-header="hasDashboardPresets || pagePeriodShortcuts"
     :align-controls-right="inlinePerformanceHeader && !fullPage"
     :controls-class="pagePeriodShortcuts ? '@3xl/widget:flex-1' : undefined"
@@ -359,7 +381,9 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
         <div
           class="bg-muted/60 inline-flex shrink-0 gap-0.5 rounded-lg p-0.5"
           role="group"
-          aria-label="Portfolio performance chart mode"
+          :aria-label="
+            kind === 'portfolio-comparison' ? 'Portfolio comparison chart mode' : 'Portfolio performance chart mode'
+          "
           data-chart-controls
         >
           <Button
@@ -394,13 +418,16 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
     </template>
     <template #header-bottom>
       <PerformanceSummary
-        v-if="inlinePerformanceHeader && fullPage"
+        v-if="inlinePerformanceHeader && fullPage && !unavailableSelection"
         :summary="summary"
         :currency="data?.currencyCode ?? 'USD'"
         :loading="isFetching || isPending"
       />
     </template>
-    <div v-if="inlinePerformanceHeader && !fullPage" class="mb-2 flex min-w-0 items-center gap-x-3">
+    <div
+      v-if="inlinePerformanceHeader && !fullPage && !unavailableSelection"
+      class="mb-2 flex min-w-0 items-center gap-x-3"
+    >
       <PerformanceSummary
         :summary="summary"
         :currency="data?.currencyCode ?? 'USD'"
@@ -414,7 +441,10 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       viewport-class="pr-2 overscroll-y-auto [&>div]:!block"
       :data-investment-instance="widget.instanceId ?? widget.widgetId"
     >
-      <ErrorState v-if="chartError" message="This chart could not be displayed." @retry="chartError = false" />
+      <p v-if="unavailableSelection" class="text-muted-foreground p-4 text-sm">
+        Choose a visible portfolio in widget settings.
+      </p>
+      <ErrorState v-else-if="chartError" message="This chart could not be displayed." @retry="chartError = false" />
       <LoadingState v-else-if="isPending && !data" />
       <ErrorState v-else-if="error && !data" message="Investment analytics could not be loaded." @retry="refetch()" />
       <AnalyticsPanel

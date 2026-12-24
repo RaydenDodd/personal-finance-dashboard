@@ -18,6 +18,7 @@ export function planFundMandate(symbol: string): InvestmentClassification | unde
   const international = code === 'RTX-INTL';
   const employer = code === 'RTX-ESOP' || code === 'RTX-STOCK';
   const diversified = 'Diversified (plan mandate)';
+  // Morningstar category, RTX plan profiles P01638X032, 029 and 030 (2026-09-30).
   return {
     assetClass: 'Equity',
     country: international ? INTERNATIONAL_MANDATE : 'US',
@@ -26,7 +27,7 @@ export function planFundMandate(symbol: string): InvestmentClassification | unde
     sector: employer ? 'Industrials' : diversified,
     industry: employer ? 'Aerospace & Defense' : diversified,
     marketCap: international ? diversified : code === 'RTX-SMALL' ? 'Small cap' : 'Large cap',
-    ...(!employer && { style: diversified }),
+    ...(!employer && { style: code === 'RTX-SMALL' ? 'Growth' : 'Blend' }),
   };
 }
 

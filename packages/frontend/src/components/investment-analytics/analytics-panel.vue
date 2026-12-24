@@ -11,6 +11,7 @@ import { SettingsIcon, ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue';
 import type { InvestmentAnalytics, InvestmentHistoryPoint } from '@bt/shared/types/investment-analytics';
 import DrilldownDonut from '@/components/common/charts/drilldown-donut.vue';
 import { allocationDrilldown } from './allocation-drilldown';
+import { benchmarkComparison } from './benchmark-model';
 import ModuleBody from '@/components/widgets/components/module-body.vue';
 import { FINANCIAL_COLORS as financial } from '@bt/shared/financial-colors';
 import { CATEGORICAL_SERIES_PALETTE as colors } from '@/composable/charts/categorical-series-palette';
@@ -37,7 +38,7 @@ import {
 import { INVESTMENT_TIME_SERIES_WIDGETS, investmentRange, investmentRangeSettings } from './date-range';
 import InvestmentDateRange from './investment-date-range.vue';
 import PerformanceSummary from './performance-summary.vue';
-import { selectedPerformanceSummary } from './performance-summary';
+import { comparisonPerformance, selectedPerformanceSummary } from './performance-summary';
 
 const props = withDefaults(
   defineProps<{
@@ -269,6 +270,23 @@ const comparablePortfolioPoints = computed(() =>
             returnPercent: row.returnPercent!,
           })),
 );
+const benchmarkResult = computed(() =>
+  benchmarkComparison(
+    comparablePortfolioPoints.value,
+    props.analytics.benchmarks,
+    range.value,
+    props.analytics.accountHistory?.periodOpeningDate,
+  ),
+);
+const benchmarkPartial = computed(() => {
+  const history = props.analytics.accountHistory;
+  return history?.dates.some(
+    (date, i) =>
+      date >= range.value.from &&
+      date <= range.value.through &&
+      (history.accountsFull?.[i] ?? 0) < (history.accountsKnown?.[i] ?? 0),
+  );
+});
 const selectedIncome = computed(() =>
   props.analytics.dividends.filter(
     (row) =>
@@ -447,9 +465,15 @@ const gainView = computed(
 );
 const gainLabel = computed(() => (percent.value ? 'Portfolio return' : 'Portfolio gain / loss'));
 const performanceSummary = computed(() => selectedPerformanceSummary(props.analytics.accountHistory, range.value));
+const comparison = computed(() =>
+  props.kind === 'portfolio-comparison' ? comparisonPerformance(props.analytics.accountHistory, range.value) : [],
+);
+const comparisonSummaries = computed(() => new Map(comparison.value.map((row) => [row.key, row.summary])));
 // Retain the original dividend palette independently of the savings color.
 const dividendColors = { cash: '#EAB308', reinvested: '#FACC15', unknown: '#CA8A04' };
 const chartSeries = computed<InvestmentChartSeries[]>(() => {
+  if (comparison.value.length)
+    return comparison.value.map(({ key, label, index }) => ({ key, label, color: colors[index % colors.length]! }));
   if (gainView.value)
     return recordedAccountFallback.value || props.kind === 'portfolio-comparison'
       ? props.analytics.portfolios.map((p, i) => ({
@@ -512,7 +536,7 @@ const chartSeries = computed<InvestmentChartSeries[]>(() => {
       {
         key: 'portfolio',
         label: props.analytics.accountHistory
-          ? 'Portfolio - estimated return'
+          ? 'Portfolio · estimated return'
           : priceRiskFallback.value
             ? 'Current holdings · price only'
             : 'Selected portfolio · cash-flow adjusted',
@@ -649,41 +673,7 @@ const chartPoints = computed<InvestmentChartPoint[]>(() => {
     }
     return [...buckets.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
-  if (props.kind === 'benchmark') {
-    const series = props.analytics.benchmarks.filter((row) => row.points.length);
-    const dates = [
-      ...new Set([
-        ...comparablePortfolioPoints.value.map((row) => row.date),
-        ...series.flatMap((row) => row.points.map((point) => point.date)),
-      ]),
-    ]
-      .filter((date) => date.slice(0, 10) >= range.value.from && date.slice(0, 10) <= range.value.through)
-      .sort();
-    // Comparison starts only at an actual shared observation, with no forward-filled index values.
-    const benchmarkPoints = new Map(
-      series.map((row) => [row.id, new Map(row.points.map((point) => [point.date, point.returnPercent]))]),
-    );
-    const portfolioPoints = new Map(comparablePortfolioPoints.value.map((row) => [row.date, row.returnPercent]));
-    const common = dates.find((date) => series.every((row) => benchmarkPoints.get(row.id)?.has(date)));
-    if (!common) return [];
-    const portfolioBase = chartNumber(comparablePortfolioPoints.value.find((row) => row.date >= common)?.returnPercent);
-    const bases = new Map(series.map((row) => [row.id, Number(benchmarkPoints.get(row.id)!.get(common))]));
-    return dates
-      .filter((date) => date >= common)
-      .map((date) => ({
-        date,
-        values: {
-          portfolio: rebase(chartNumber(portfolioPoints.get(date)), portfolioBase),
-          ...Object.fromEntries(
-            series.map((row) => [
-              row.id,
-              rebase(chartNumber(benchmarkPoints.get(row.id)?.get(date)), bases.get(row.id) ?? null),
-            ]),
-          ),
-        },
-        note: 'Compared from ' + common,
-      }));
-  }
+  if (props.kind === 'benchmark') return benchmarkResult.value.points;
   if (props.kind === 'risk') {
     let peak = 0;
     return (priceRiskFallback.value ? comparablePortfolioPoints.value : allHistory.value).map((row) => {
@@ -998,7 +988,7 @@ const health = computed(() =>
       />
       <InvestmentDateRange v-model="range" :earliest="earliest" :compact="compact" widget>
         <template #actions
-          ><Popover v-if="kind === 'portfolio-comparison' || (kind === 'performance' && !inlinePerformanceHeader)"
+          ><Popover v-if="kind === 'performance' && !inlinePerformanceHeader"
             ><PopoverTrigger as-child
               ><Button size="icon" variant="ghost" class="size-7" aria-label="Investment chart settings"
                 ><SettingsIcon class="size-3.5" /></Button></PopoverTrigger
@@ -1177,7 +1167,16 @@ const health = computed(() =>
           withinRange(analytics.events, range.from, range.through).map((row) => ({ date: row.date, label: row.label }))
         "
         :label="kind === 'dividends' ? 'Recorded investment income history' : 'Consolidated investment ' + kind"
-      />
+      >
+        <template v-if="comparison.length > 1" #legend-heading>Portfolios by dollar gain / loss</template>
+        <template v-if="comparison.length > 1" #series-detail="{ series }">
+          <PerformanceSummary
+            compact
+            :summary="comparisonSummaries.get(series.key) ?? null"
+            :currency="analytics.currencyCode"
+          />
+        </template>
+      </SeriesChart>
       <p
         v-show="inlineInformation && showInformation"
         v-if="recordedAccountFallback"
@@ -1193,11 +1192,11 @@ const health = computed(() =>
         v-if="kind === 'benchmark'"
         class="text-muted-foreground text-xs"
       >
-        Series share an actual common starting observation. Benchmarks use recorded price history.
+        Only shared observation dates are shown.
         {{
           priceRiskFallback
             ? 'The holdings line is a fixed basket of current quantities, not historical account performance.'
-            : 'The portfolio line requires supported cash-flow-adjusted returns.'
+            : 'The portfolio estimate uses Modified Dietz and dated flows. Accounts without daily cash history use invested securities and net purchases.'
         }}
       </p>
       <p
@@ -1210,14 +1209,30 @@ const health = computed(() =>
         securities value · {{ analytics.priceRisk?.included }} holdings.
         {{ analytics.priceRisk?.excluded.length ? 'Excluded: ' + analytics.priceRisk.excluded.join(', ') + '.' : '' }}
       </p>
-      <p
-        v-for="benchmark in kind === 'benchmark' ? analytics.benchmarks : []"
-        :key="benchmark.id"
-        class="text-muted-foreground text-xs"
-      >
-        {{ benchmark.symbol }} · {{ benchmark.status }} ·
-        {{ benchmark.reason ?? benchmark.returnType }}
-      </p>
+      <template v-if="kind === 'benchmark'">
+        <p class="text-muted-foreground text-xs">
+          <template v-if="benchmarkResult.reason">{{ benchmarkResult.reason }}</template>
+          <template v-else>
+            {{ benchmarkResult.from }} – {{ benchmarkResult.through }}
+            <span
+              v-if="benchmarkPartial"
+              title="Statement updates can move the estimate when daily valuations are missing."
+            >
+              · Partial account history
+            </span>
+            <span v-if="analytics.benchmarks.some((b) => b.returnType === 'price-only')">
+              · Price-only benchmarks exclude dividends.
+            </span>
+          </template>
+        </p>
+        <p
+          v-for="benchmark in analytics.benchmarks.filter((b) => b.reason)"
+          :key="benchmark.id"
+          class="text-muted-foreground text-xs"
+        >
+          {{ benchmark.symbol }} · {{ benchmark.reason }}
+        </p>
+      </template>
       <p
         v-show="inlineInformation && showInformation"
         v-if="kind === 'portfolio-comparison'"
