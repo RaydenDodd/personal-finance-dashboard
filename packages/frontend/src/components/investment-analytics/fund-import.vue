@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import { computed, ref, watch } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { Button } from '@/components/lib/ui/button';
@@ -189,7 +190,7 @@ async function schedule(enabled: boolean) {
             >
               <option value="">Choose held fund</option>
               <option v-for="fund in funds" :key="fund.id" :value="fund.id">
-                {{ fund.symbol }} · {{ fund.name
+                {{ investmentLabel(fund.symbol) }} · {{ fund.name
                 }}{{ fund.excludedFromAnalytics ? ' · hidden portfolio (excluded)' : ''
                 }}{{ fund.identityConflict ? ' · identity review required' : '' }}
               </option>
@@ -270,7 +271,7 @@ async function schedule(enabled: boolean) {
           >
             <div v-for="snapshot in preview" :key="snapshot.fundId + snapshot.asOf">
               <p class="font-semibold">
-                {{ snapshot.symbol }} · {{ snapshot.asOf }} ·
+                {{ investmentLabel(snapshot.symbol) }} · {{ snapshot.asOf }} ·
                 {{ snapshot.provenance?.parsedRowCount ?? snapshot.holdings.length }} source rows ·
                 {{ Number(snapshot.coverage).toFixed(4) }}% coverage
               </p>

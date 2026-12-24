@@ -1,6 +1,15 @@
 import type { InvestmentHolding, InvestmentFundSnapshot } from '@bt/shared/types/investment-analytics';
 
-import { allocation, externalFlow, fundOverlap, lookThrough, percent, resolveFundIdentities, sum } from './math';
+import {
+  allocation,
+  applyFundBreakdowns,
+  externalFlow,
+  fundOverlap,
+  lookThrough,
+  percent,
+  resolveFundIdentities,
+  sum,
+} from './math';
 import { consolidatedReturns, normalizeComparableSeries, recordedPriceReturns } from './performance';
 
 const holding = (id: string, value: string, isFund = false): InvestmentHolding => ({
@@ -51,6 +60,42 @@ const snapshot = (id: string, holdings: InvestmentFundSnapshot['holdings']): Inv
   holdings,
 });
 describe('consolidated financial arithmetic', () => {
+  it('substitutes complete fund weights once while preserving shared issuers and unknown industry residuals', () => {
+    const plan = { ...holding('fund', '100', true), symbol: 'PLAN:RTX-SP500-0123456789abcdef' };
+    const positions = [plan, holding('shared', '20'), holding('other', '30', true)];
+    const report = snapshot('fund', [{ id: 'shared', symbol: 'shared', name: 'Stock', weight: '8' }]);
+    report.allocationWeights = {
+      sector: [
+        { label: 'Tech', weight: '40' },
+        { label: 'Energy', weight: '60' },
+      ],
+      marketCap: [
+        { label: 'Small', weight: '0.1' },
+        { label: 'Large', weight: '99.8' },
+      ],
+    };
+    const reports = [report, snapshot('other', [{ id: 'shared', symbol: 'shared', name: 'Stock', weight: '100' }])];
+    const exposure = lookThrough(positions, reports, '150');
+    const makeRows = () =>
+      allocation(
+        exposure.map((e) => ({ key: 'Tech', label: 'Tech', value: e.totalValue, id: e.id })),
+        '150',
+      );
+    const allocations = { sector: makeRows(), marketCap: makeRows(), industry: makeRows() };
+    applyFundBreakdowns(allocations, reports, positions, exposure, '150');
+    expect(allocations.sector.map((row) => [row.label, row.value])).toEqual([
+      ['Tech', '90'],
+      ['Energy', '60'],
+    ]);
+    expect(allocations.sector[0]?.sourceAmounts?.map((r) => [r.id, r.value])).toEqual([
+      ['fund', '40'],
+      ['shared', '50'],
+    ]);
+    expect(sum(allocations.marketCap.map((r) => r.value))).toBe('150');
+    expect(allocations.industry).toEqual(makeRows());
+    expect(exposure.find((e) => e.id === 'shared')?.totalValue).toBe('58');
+    expect(exposure.find((e) => e.unknown)).toMatchObject({ totalValue: '92', industry: 'Diversified (plan mandate)' });
+  });
   it('computes details for only the requested held fund pair', () => {
     const held = [holding('A', '100', true), holding('B', '200', true), holding('C', '300', true)];
     const reports = ['A', 'B', 'C'].map((id) => snapshot(id, [{ id: 'X', symbol: 'X', name: 'X', weight: '100' }]));

@@ -78,7 +78,7 @@ class Api:
     def transactions(self):
         rows=[]
         accounts=self.request('/accounts')
-        excluded={a['id'] for a in accounts if a.get('excludeFromStats')}
+        excluded={a['id'] for a in accounts if a.get('excludeFromStats') or a.get('accountCategory') == 'investment'}
         for offset in range(0,20000,500):
             result=self.request(f'/transactions?limit=500&offset={offset}&includeSplits=true&includeGroups=true&includeTags=true')
             batch=result if isinstance(result,list) else result['transactions']

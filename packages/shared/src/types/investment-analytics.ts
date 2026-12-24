@@ -124,6 +124,8 @@ export interface InvestmentHoldingAccount {
   updatedAt: string | null;
 }
 export interface InvestmentHolding extends InvestmentClassification {
+  /** Actual plan unit-price endpoints. Partial intervals never contribute to position totals. */
+  planNavReturns?: Record<string, { from: string; through: string; percent: string; partial: boolean }>;
   personalGains?: Record<string, InvestmentDecimal>;
   /** Position gains from native opening values and recorded trade/distribution cash. */
   personalReturns?: Partial<
@@ -238,6 +240,8 @@ export interface InvestmentAllocation {
   value: string;
   percent: InvestmentDecimal;
   securityIds: string[];
+  /** Amounts for a reported fund slice or a security also held outside that fund. */
+  sourceAmounts?: { id: string; label: string; value: string }[];
 }
 export interface FundHoldingInput extends InvestmentClassification {
   /** Stable UUID/ISIN/source identity; reuse the direct holding UUID to combine direct+indirect exposure. Weight is percent 0..100. */
@@ -287,6 +291,10 @@ export interface FundCompositionProvenance {
   refreshRunAt?: string;
 }
 export interface InvestmentFundSnapshot {
+  /** Independent full-fund breakdowns, separate from disclosed constituent holdings. */
+  allocationWeights?: Partial<
+    Record<'sector' | 'marketCap' | 'region' | 'assetClass' | 'usInternational', { label: string; weight: string }[]>
+  >;
   holdingsOmitted?: boolean;
   holdingCount?: number;
   /** Matches the held fund's InvestmentHolding.id; nested fund ids must match child snapshots. */

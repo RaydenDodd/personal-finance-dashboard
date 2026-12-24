@@ -48,6 +48,57 @@ const fixture = (): InvestmentAnalytics =>
     exposure: [],
   }) as unknown as InvestmentAnalytics;
 describe('portfolio heatmap grouping', () => {
+  it('shows scoped plan funds by short label and dates partial NAV changes separately from personal gains', () => {
+    const analytics = fixture();
+    const symbol = 'PLAN:RTX-SP500-0123456789abcdef';
+    Object.assign(analytics.holdings[0]!, {
+      symbol,
+      name: 'RTX Savings Plan - Equity Fund (S&P 500)',
+      planNavReturns: { custom: { from: '2025-01-03', through: '2025-01-17', percent: '5', partial: true } },
+      priceDate: '2025-01-17T00:00:00.000Z',
+      personalGains: { custom: '50' },
+    });
+    const [row] = investmentTreemapRows(analytics, { colorBy: 'monthly', from: '2025-01-01', through: '2025-01-31' });
+    expect(row).toMatchObject({
+      id: 'security',
+      symbol: 'RTX S&P 500',
+      name: 'Equity Fund (S&P 500)',
+      change: 5,
+      partial: true,
+      gain: null,
+      asOf: '2025-01-17',
+    });
+    expect(row?.description).toContain('Partial NAV return · 2025-01-03 to 2025-01-17');
+    expect(analytics.holdings[0]?.symbol).toBe(symbol);
+  });
+  it('does not carry a last known plan return into the current day', () => {
+    const analytics = fixture();
+    Object.assign(analytics.holdings[0]!, {
+      symbol: 'PLAN:RTX-SMALL-0123456789abcdef',
+      dailyChangePercent: null,
+      planNavReturns: { monthly: { from: '2025-01-03', through: '2025-01-17', percent: '5', partial: true } },
+    });
+    const [row] = investmentTreemapRows(analytics, { colorBy: 'daily' });
+    expect(row).toMatchObject({ symbol: 'RTX Small Cap', change: null, gain: null });
+    expect(row?.description).toContain('No matching plan NAVs');
+  });
+  it('labels a prior-session NAV independently and keeps it out of historical daily selections', () => {
+    const analytics = fixture();
+    Object.assign(analytics.holdings[0]!, {
+      symbol: 'PLAN:RTX-STOCK-0123456789abcdef',
+      dailyChangePercent: null,
+      planNavReturns: { priorSession: { from: '2025-01-16', through: '2025-01-17', percent: '2', partial: true } },
+    });
+    const [row] = investmentTreemapRows(analytics, { colorBy: 'daily' });
+    expect(row).toMatchObject({ symbol: 'RTX Stock', change: 2, gain: null, partial: true, priorSession: true });
+    expect(row?.description).toContain('Prior session NAV return · 2025-01-16 to 2025-01-17');
+    const [historical] = investmentTreemapRows(analytics, {
+      colorBy: 'daily',
+      from: '2024-01-12',
+      through: '2024-01-12',
+    });
+    expect(historical).toMatchObject({ change: null, gain: null, priorSession: false });
+  });
   it('splits one combined security into its actual brokerage contributions', () => {
     const rows = investmentTreemapRows(fixture(), {
       grouping: 'brokerage',

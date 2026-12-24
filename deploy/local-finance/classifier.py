@@ -30,14 +30,22 @@ def bar_name_matches(text, name):
         return ' '.join(re.findall(r'[a-z0-9]+',value))
     return (' '+clean(name)+' ') in (' '+clean(text)+' ')
 
+def card_payment_transfer(row):
+    # One leg may still be pending or outside this week's report. Never infer a ledger link here.
+    note = str(row.get('note') or '').strip()
+    return bool(re.fullmatch(r'transfer to credit card(?: -\d{4}| trf to shares)?', note, re.I))
+
 def spend(row):
     return (row.get('transactionType') == 'expense'
             and row.get('transferNature') == 'not_transfer'
             and not row.get('isPlanned') and not row.get('paymentParentId')
-            and not row.get('isBalanceAdjustment', False) and not row.get('excludedAccount', False))
+            and not row.get('isBalanceAdjustment', False) and not row.get('excludedAccount', False)
+            and not card_payment_transfer(row))
 
 def predicted_transfer(row):
     """Conservative screening, separate from category prediction; never writes links."""
+    if card_payment_transfer(row):
+        return True
     name = str(row.get('note') or '').lower()
     return bool(re.search(r'^buy .+ shares of |^dividend reinvestment purchase|^ach deposit .+ into robinhood|^deposit from .*checking|^withdrawal to .*fund|\b(?:amex epayment|capital one autopay|credit card payment)\b', name))
 

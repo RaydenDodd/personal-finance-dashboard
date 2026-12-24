@@ -127,10 +127,17 @@ describe('SimpleFIN pending settlement', () => {
     expect((await sync(fares)).createdTransactionIds).toEqual([]);
     // Still pending IDs occur later in the response and must be reserved.
     const partial = [...booked.slice(4), ...fares.slice(0, 4)];
-    expect((await sync(partial)).createdTransactionIds).toEqual([]);
+    const partialResult = await sync(partial);
+    expect(partialResult.createdTransactionIds).toEqual([]);
+    expect(partialResult.settledTransactionIds.toSorted()).toEqual(['4', '5', '6', '7']);
     expect(ledger.slice(0, 4).map((tx) => tx.originalId)).toEqual(fares.slice(0, 4).map((tx) => tx.originalId));
     expect(ledger[7].originalId).toBe('hold-7');
-    for (const batch of [booked, booked, fares]) expect((await sync(batch)).createdTransactionIds).toEqual([]);
+    const rest = await sync(booked);
+    expect(rest.createdTransactionIds).toEqual([]);
+    expect(rest.settledTransactionIds.toSorted()).toEqual(['0', '1', '2', '3']);
+    for (const batch of [booked, fares]) {
+      expect(await sync(batch)).toMatchObject({ createdTransactionIds: [], settledTransactionIds: [] });
+    }
     expect(ledger).toHaveLength(8);
     expect(new Set(ledger.map((tx) => tx.originalId))).toEqual(new Set(booked.map((tx) => tx.originalId)));
     expect(ledger.every((tx) => tx.externalData.settlementStatus === 'BOOK')).toBe(true);
@@ -215,6 +222,7 @@ describe('SimpleFIN pending settlement', () => {
     expect(update.mock.calls[0]![0]).not.toHaveProperty('tags');
     expect(createTransaction).not.toHaveBeenCalled();
     expect(result.createdTransactionIds).toEqual([]);
+    expect(result.settledTransactionIds).toEqual(['pending-row']);
   });
 
   it('matches a changed booked id to the nearest pending row and preserves the pending id for stale echoes', async () => {
@@ -255,5 +263,6 @@ describe('SimpleFIN pending settlement', () => {
     );
     expect(createTransaction).not.toHaveBeenCalled();
     expect(result.createdTransactionIds).toEqual([]);
+    expect(result.settledTransactionIds).toEqual(['pending-row']);
   });
 });

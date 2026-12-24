@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import type { FundCompositionStatus } from '@bt/shared/types/investment-analytics';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 defineProps<{ rows: FundCompositionStatus[]; compact?: boolean }>();
@@ -29,7 +30,7 @@ const age = (date: string | null) => (date ? Math.floor((Date.now() - Date.parse
         <tbody>
           <tr v-for="row in rows" :key="row.fundId" class="border-t align-top">
             <td class="max-w-64 p-2">
-              <strong>{{ row.symbol }}</strong
+              <strong>{{ investmentLabel(row.symbol) }}</strong
               ><a
                 v-if="row.sourceUrl"
                 :href="row.sourceUrl"

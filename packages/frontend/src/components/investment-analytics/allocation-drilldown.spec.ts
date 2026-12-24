@@ -3,6 +3,42 @@ import { it, expect } from 'vitest';
 
 import { allocationDrilldown } from './allocation-drilldown';
 
+it('combines Morningstar sectors without counting named plan constituents again on drilldown', () => {
+  const analytics = {
+    allocations: {
+      sector: [
+        {
+          key: 'a',
+          label: 'Morningstar · Technology',
+          value: '40',
+          securityIds: ['plan'],
+          sourceAmounts: [{ id: 'plan', label: 'RTX S&P 500 · 2026-09-30', value: '40' }],
+        },
+        {
+          key: 'b',
+          label: 'GICS · Information Technology',
+          value: '20',
+          securityIds: ['stock'],
+          sourceAmounts: [{ id: 'stock', label: 'Stock', value: '20' }],
+        },
+      ],
+    },
+    holdings: [],
+    exposure: [{ id: 'stock', symbol: 'Stock', totalValue: '28' }],
+  } as unknown as InvestmentAnalytics;
+  expect(allocationDrilldown(analytics, 'sector')).toEqual([
+    {
+      id: 'Technology',
+      name: 'Technology',
+      amount: 60,
+      children: [
+        { id: 'plan', name: 'RTX S&P 500 · 2026-09-30', amount: 40 },
+        { id: 'stock', name: 'Stock', amount: 20 },
+      ],
+    },
+  ]);
+});
+
 it('drills through investment types to the instruments actually owned', () => {
   const analytics = {
     allocations: { investmentType: [{ key: 'ETFs', label: 'ETFs', value: '1000', securityIds: ['voo'] }] },

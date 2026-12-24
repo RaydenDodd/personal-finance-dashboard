@@ -93,9 +93,11 @@ async function findPendingSettlementCandidate({
 async function upgradePendingTransaction({
   existingTx,
   row,
+  settledTransactionIds,
 }: {
   existingTx: Awaited<ReturnType<typeof findTransactions>>[number];
   row: SyncedTransactionRow;
+  settledTransactionIds: string[];
 }): Promise<boolean> {
   const existingMeta = (existingTx.externalData ?? {}) as Record<string, unknown>;
   const storedStatus = getSettlementStatus({ externalData: existingMeta });
@@ -147,6 +149,8 @@ async function upgradePendingTransaction({
 
   // Updating the existing row keeps its category, tags, splits and transaction identity/history intact.
   await existingTx.update(updates);
+  // A settlement can now link to a transfer partner. Never re-emit it as a new purchase.
+  settledTransactionIds.push(existingTx.id);
   return true;
 }
 
@@ -171,9 +175,15 @@ export const persistSyncedTransactions = async ({
   matchPlanned: boolean;
   createFromDate?: Date;
   checkpoint: () => Promise<void>;
-}): Promise<{ createdTransactionIds: string[]; mergedIntoPlannedCount: number; skippedPreLinkCount: number }> => {
+}): Promise<{
+  createdTransactionIds: string[];
+  settledTransactionIds: string[];
+  mergedIntoPlannedCount: number;
+  skippedPreLinkCount: number;
+}> => {
   const defaultCategoryId = await getUserDefaultCategory({ id: userId });
   const createdTransactionIds: string[] = [];
+  const settledTransactionIds: string[] = [];
   let mergedIntoPlannedCount = 0;
   let skippedPreLinkCount = 0;
   const canMatchPlanned = matchPlanned && (await accountHasPlannedRows({ accountId: account.id }));
@@ -193,7 +203,7 @@ export const persistSyncedTransactions = async ({
     });
 
     if (existingTx) {
-      if (await upgradePendingTransaction({ existingTx, row })) continue;
+      if (await upgradePendingTransaction({ existingTx, row, settledTransactionIds })) continue;
       if (row.externalData?.mcc && existingTx.externalData?.mcc !== row.externalData.mcc) {
         await existingTx.update({ externalData: { ...existingTx.externalData, mcc: row.externalData.mcc } });
       }
@@ -214,7 +224,8 @@ export const persistSyncedTransactions = async ({
     });
 
     if (existingByOriginalSource) {
-      if (await upgradePendingTransaction({ existingTx: existingByOriginalSource, row })) continue;
+      if (await upgradePendingTransaction({ existingTx: existingByOriginalSource, row, settledTransactionIds }))
+        continue;
       await existingByOriginalSource.update({ originalId: row.originalId });
       continue;
     }
@@ -231,7 +242,7 @@ export const persistSyncedTransactions = async ({
     });
 
     if (existingByPendingHash) {
-      if (await upgradePendingTransaction({ existingTx: existingByPendingHash, row })) continue;
+      if (await upgradePendingTransaction({ existingTx: existingByPendingHash, row, settledTransactionIds })) continue;
       if (row.externalData?.mcc && existingByPendingHash.externalData?.mcc !== row.externalData.mcc) {
         await existingByPendingHash.update({
           externalData: { ...existingByPendingHash.externalData, mcc: row.externalData.mcc },
@@ -243,7 +254,11 @@ export const persistSyncedTransactions = async ({
     const incomingStatus = getSettlementStatus({ externalData: row.externalData });
     if (incomingStatus === 'BOOK' || incomingStatus === 'OTHR') {
       const pendingCandidate = await findPendingSettlementCandidate({ account, row, batchIds });
-      if (pendingCandidate && (await upgradePendingTransaction({ existingTx: pendingCandidate, row }))) continue;
+      if (
+        pendingCandidate &&
+        (await upgradePendingTransaction({ existingTx: pendingCandidate, row, settledTransactionIds }))
+      )
+        continue;
     }
 
     // Never create rows before the link date: that history is already absorbed into the opening balance.
@@ -288,5 +303,5 @@ export const persistSyncedTransactions = async ({
 
   await notifyPlannedConfirmations({ userId, accountId: account.id, mergedCount: mergedIntoPlannedCount });
 
-  return { createdTransactionIds, mergedIntoPlannedCount, skippedPreLinkCount };
+  return { createdTransactionIds, settledTransactionIds, mergedIntoPlannedCount, skippedPreLinkCount };
 };

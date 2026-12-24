@@ -61,6 +61,8 @@ const MAX_WINDOW_MS = 44 * 24 * 60 * 60 * 1000;
  */
 const INITIAL_BACKFILL_DAYS = 90;
 
+type SimplefinSyncIds = { createdIds: string[]; settledIds: string[] };
+
 /** Per-account slice of a batched windowed `/accounts` fetch. */
 interface AccountTransactionsBucket {
   transactions: SimplefinTransaction[];
@@ -377,7 +379,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
 
         // Written under the account row lock, which unlink also takes, so rows land only
         // while the account is still linked to this connection.
-        const createdIds = await withTransaction(async () => {
+        const synced = await withTransaction(async () => {
           const linked = await lockLinkedBankAccount({
             accountId: account.id,
             connectionId,
@@ -407,8 +409,8 @@ export class SimplefinProvider extends BaseBankDataProvider {
               externalData: {
                 ...linked.externalData,
                 simplefinLastFetchedAt: to.toISOString(),
-                simplefinLastImportedCount: ids.length,
-                simplefinLastNewTransactionAt: ids.length
+                simplefinLastImportedCount: ids.createdIds.length,
+                simplefinLastNewTransactionAt: ids.createdIds.length
                   ? new Date().toISOString()
                   : linked.externalData?.simplefinLastNewTransactionAt,
               },
@@ -417,7 +419,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
           return ids;
         })();
 
-        if (!createdIds) {
+        if (!synced) {
           logger.info(
             `[SimpleFIN] Sync skipped for account ${account.id}: no longer linked to connection ${connectionId}`,
           );
@@ -428,9 +430,10 @@ export class SimplefinProvider extends BaseBankDataProvider {
         await linkAndEmitSyncedTransactions({
           userId: connection.userId,
           accountId: account.id,
-          transactionIds: createdIds,
+          transactionIds: synced.createdIds,
+          extraAutoLinkCandidateIds: synced.settledIds,
         });
-        logger.info(`[SimpleFIN] Sync: ${createdIds.length} transactions created for account ${account.id}`);
+        logger.info(`[SimpleFIN] Sync: ${synced.createdIds.length} transactions created for account ${account.id}`);
 
         if (bucket.warnings.length) throw new ServiceUnavailableError({ message: bucket.warnings.join('; ') });
         await setAccountSyncStatus({ accountId: account.id, status: SyncStatus.COMPLETED, userId });
@@ -566,7 +569,11 @@ export class SimplefinProvider extends BaseBankDataProvider {
           `[SimpleFIN] ${logLabel}: ${ingested.createdIds.length} transactions created for account ${account.id}`,
         );
 
-        return { transactionIds: ingested.createdIds, fetchedCount: ingested.fetchedCount };
+        return {
+          transactionIds: ingested.createdIds,
+          extraAutoLinkCandidateIds: ingested.settledIds,
+          fetchedCount: ingested.fetchedCount,
+        };
       },
     });
 
@@ -685,7 +692,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
   /**
    * Fetch + persist transactions for one account over [from, to]. Dedups by
    * `originalId` (primary) and the preserved `externalData.originalSource`
-   * (covers the unlink→relink flow). Returns created ids + current balance.
+   * (covers the unlink→relink flow). Returns created and newly settled ids + current balance.
    * Credentials/connection are resolved by the caller and passed in.
    */
   private async ingestTransactions({
@@ -704,7 +711,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
     from: Date;
     to: Date;
     matchPlanned?: boolean;
-  }): Promise<{ createdIds: string[]; balance: string | null; fetchedCount: number }> {
+  }): Promise<SimplefinSyncIds & { balance: string | null; fetchedCount: number }> {
     const { importPendingBankTransactions } = await getUserSettings({ userId: connection.userId });
     const fetched = await this.fetchAccountTransactions({
       connectionId,
@@ -715,7 +722,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
       includePending: importPendingBankTransactions === true,
     });
 
-    const createdIds = await this.persistAccountTransactions({
+    const synced = await this.persistAccountTransactions({
       connection,
       account,
       transactions: fetched.transactions,
@@ -723,13 +730,13 @@ export class SimplefinProvider extends BaseBankDataProvider {
       createFromDate: from,
     });
 
-    return { createdIds, balance: fetched.balance, fetchedCount: fetched.transactions.length };
+    return { ...synced, balance: fetched.balance, fetchedCount: fetched.transactions.length };
   }
 
   /**
    * Persist already-fetched SimpleFIN transactions for one account, deduping by
    * `originalId` (primary) and the preserved `externalData.originalSource`
-   * (covers the unlink→relink flow). Returns the ids created. The fetch happens
+   * (covers the unlink→relink flow). Separates new ids from settlements. The fetch happens
    * in the caller, so this is shared by the per-account path
    * ({@link ingestTransactions}) and the batched connection-level sync
    * ({@link syncConnectionAccounts}).
@@ -746,8 +753,8 @@ export class SimplefinProvider extends BaseBankDataProvider {
     transactions: SimplefinTransaction[];
     matchPlanned?: boolean;
     createFromDate: Date;
-  }): Promise<string[]> {
-    const { createdTransactionIds, mergedIntoPlannedCount } = await persistSyncedTransactions({
+  }): Promise<SimplefinSyncIds> {
+    const { createdTransactionIds, settledTransactionIds, mergedIntoPlannedCount } = await persistSyncedTransactions({
       account,
       userId: connection.userId,
       accountType: PROVIDER_TO_ACCOUNT_TYPE[this.metadata.type],
@@ -783,7 +790,7 @@ export class SimplefinProvider extends BaseBankDataProvider {
     });
     if (mergedIntoPlannedCount > 0)
       logger.info(`[SimpleFIN] ${mergedIntoPlannedCount} planned transaction(s) confirmed for account ${account.id}`);
-    return createdTransactionIds;
+    return { createdIds: createdTransactionIds, settledIds: settledTransactionIds };
   }
 
   /**

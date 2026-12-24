@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import WidgetHeaderControls from '@/components/widgets/components/widget-header-controls.vue';
 import { useDashboardPeriod } from '@/components/widgets/composables/use-dashboard-period';
 import { computed, inject, ref, watch } from 'vue';
@@ -393,7 +394,7 @@ const incomeBreakdown = computed(() => {
     const id = dividendGrouping.value === 'portfolio' ? row.portfolioId : row.securityId;
     const item = groups.get(id) ?? {
       id,
-      label: dividendGrouping.value === 'portfolio' ? row.portfolioName : row.symbol,
+      label: dividendGrouping.value === 'portfolio' ? row.portfolioName : investmentLabel(row.symbol),
       name: dividendGrouping.value === 'portfolio' ? 'Recorded investment income' : row.name,
       dividends: known('dividends') ? 0 : null,
       interest: known('interest') ? 0 : null,
@@ -1118,7 +1119,7 @@ const health = computed(() =>
             >
               <option value="">All securities</option>
               <option v-for="holding in analytics.holdings" :key="holding.id" :value="holding.securityId">
-                {{ holding.symbol }}
+                {{ investmentLabel(holding.symbol) }}
               </option>
             </select></label
           >
@@ -1413,7 +1414,7 @@ const health = computed(() =>
             @click="selectedExposure = selectedExposure === row.id ? null : row.id"
           >
             <span class="min-w-0"
-              ><strong>{{ row.symbol }}</strong> · {{ row.name
+              ><strong>{{ investmentLabel(row.symbol) }}</strong> · {{ row.name
               }}<span class="text-muted-foreground block"
                 >{{ row.sector ?? 'Unknown sector' }} · {{ row.industry ?? 'Unknown industry' }} ·
                 {{ row.country ?? 'Unknown issuer country' }}</span
@@ -1429,7 +1430,8 @@ const health = computed(() =>
           </button>
           <div v-if="selectedExposure === row.id" class="bg-muted/40 mt-2 rounded-md p-3 text-xs">
             <p v-for="(source, index) in row.contributions" :key="index" class="mb-2">
-              {{ source.fundSymbol ?? 'Direct position' }} · {{ source.portfolioName }} · {{ money(source.value)
+              {{ source.fundSymbol ? investmentLabel(source.fundSymbol) : 'Direct position' }} ·
+              {{ source.portfolioName }} · {{ money(source.value)
               }}<span class="text-muted-foreground block"
                 >Fund weight {{ source.weight == null ? 'Unknown' : pct(source.weight) }} · {{ source.source }} ·
                 {{ source.asOf ?? 'Date unavailable' }}</span
@@ -1452,7 +1454,7 @@ const health = computed(() =>
         <ModuleBody
           ><div v-for="row in nonCompany" :key="row.id" class="flex items-start justify-between gap-3 border-b py-2">
             <span class="min-w-0"
-              ><strong>{{ row.symbol }}</strong> · {{ row.name
+              ><strong>{{ investmentLabel(row.symbol) }}</strong> · {{ row.name
               }}<span class="text-muted-foreground block">{{ row.assetClass }} · {{ row.sourceDate }}</span
               ><span v-if="row.notionalWeight" class="text-muted-foreground block"
                 >Reported notional weight {{ pct(row.notionalWeight) }} of its source fund; separate from market
@@ -1474,13 +1476,13 @@ const health = computed(() =>
             <tr>
               <th class="p-2 text-left">Funds</th>
               <th v-for="fund in funds" :key="fund.id" class="p-2">
-                {{ fund.symbol }}
+                {{ investmentLabel(fund.symbol) }}
               </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="left in funds" :key="left.id">
-              <th class="p-2 text-left">{{ left.symbol }}</th>
+              <th class="p-2 text-left">{{ investmentLabel(left.symbol) }}</th>
               <td v-for="right in funds" :key="right.id" class="p-1 text-center">
                 <span v-if="left.id === right.id" class="text-muted-foreground">—</span
                 ><button
@@ -1488,7 +1490,7 @@ const health = computed(() =>
                   type="button"
                   class="hover:bg-accent w-full rounded-md border p-2"
                   :style="overlapStrength(left.securityId, right.securityId)"
-                  :aria-label="'Overlap ' + left.symbol + ' and ' + right.symbol"
+                  :aria-label="'Overlap ' + investmentLabel(left.symbol) + ' and ' + investmentLabel(right.symbol)"
                   @click="selectedOverlapKey = overlapKey(left.securityId, right.securityId)"
                 >
                   {{ pct(overlapAt(left.securityId, right.securityId)?.weightedOverlap) }}
@@ -1563,7 +1565,9 @@ const health = computed(() =>
         >
           <span
             ><time class="block font-medium">{{ row.date.slice(0, 10) }}</time
-            ><span class="text-muted-foreground">{{ row.symbol }} · {{ row.portfolioName }}</span></span
+            ><span class="text-muted-foreground"
+              >{{ investmentLabel(row.symbol) }} · {{ row.portfolioName }}</span
+            ></span
           ><span class="text-right"
             ><strong>{{ money(row.amount, row.currencyCode) }}</strong
             ><span class="text-muted-foreground block"
@@ -1586,7 +1590,9 @@ const health = computed(() =>
           >
             <span
               ><time class="block font-medium">{{ row.date.slice(0, 10) }}</time
-              ><span class="text-muted-foreground">{{ row.symbol }} · {{ row.portfolioName }}</span></span
+              ><span class="text-muted-foreground"
+                >{{ investmentLabel(row.symbol) }} · {{ row.portfolioName }}</span
+              ></span
             ><span class="text-right"
               ><strong>{{ money(row.amount, row.currencyCode) }}</strong
               ><span class="text-muted-foreground block">{{
@@ -1628,7 +1634,7 @@ const health = computed(() =>
             data-testid="investment-performer-row"
             :data-symbol="row.symbol"
           >
-            <span>{{ row.symbol }}</span
+            <span>{{ investmentLabel(row.symbol) }}</span
             ><span :class="signed(row.returnValue)">{{ pct(row.returnValue) }}</span>
           </div>
         </div>
@@ -1641,7 +1647,7 @@ const health = computed(() =>
       ><ModuleBody
         ><div v-for="row in largest" :key="row.id" class="py-2 text-xs">
           <div class="flex justify-between gap-2">
-            <span>{{ row.symbol }} · {{ row.name }}</span
+            <span>{{ investmentLabel(row.symbol) }} · {{ row.name }}</span
             ><span>{{ pct(row.weight) }}</span>
           </div>
           <div class="bg-muted mt-1 h-1.5 overflow-hidden rounded-full">

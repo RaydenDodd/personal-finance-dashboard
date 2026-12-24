@@ -1,5 +1,6 @@
 import type { DonutNode } from '@/components/common/charts/drilldown-donut.vue';
 import type { InvestmentAllocation, InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 
 const sectorNames = new Map([
   ['basic materials', 'Materials'],
@@ -24,16 +25,33 @@ const sectorNames = new Map([
 
 function sectorName(label: string) {
   const [source, sector, ...extra] = label.split(' · ');
-  if (extra.length || (sector && !['iShares sector', 'Yahoo Finance', 'GICS'].includes(source!))) return undefined;
+  if (extra.length || (sector && !['iShares sector', 'Yahoo Finance', 'GICS', 'Morningstar'].includes(source!)))
+    return undefined;
   return sectorNames.get((sector ?? label).trim().toLowerCase());
 }
 
 function sectorSlices(rows: InvestmentAllocation[]) {
-  const slices = new Map<string, { key: string; label: string; amount: number; securityIds: Set<string> }>();
+  const slices = new Map<
+    string,
+    {
+      key: string;
+      label: string;
+      amount: number;
+      securityIds: Set<string>;
+      sourceAmounts: NonNullable<InvestmentAllocation['sourceAmounts']>;
+    }
+  >();
   for (const row of rows) {
     const name = sectorName(row.label);
     const key = name ?? row.key;
-    const slice = slices.get(key) ?? { key, label: name ?? row.label, amount: 0, securityIds: new Set<string>() };
+    const slice = slices.get(key) ?? {
+      key,
+      label: name ?? row.label,
+      amount: 0,
+      securityIds: new Set<string>(),
+      sourceAmounts: [] as NonNullable<InvestmentAllocation['sourceAmounts']>,
+    };
+    slice.sourceAmounts.push(...(row.sourceAmounts ?? []));
     slice.amount += Number(row.value);
     for (const id of row.securityIds) slice.securityIds.add(id);
     slices.set(key, slice);
@@ -47,10 +65,16 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
   const rows =
     mode === 'sector'
       ? sectorSlices(allocations)
-      : allocations.map(({ key, label, value, securityIds }) => ({ key, label, amount: Number(value), securityIds }));
+      : allocations.map(({ key, label, value, securityIds, sourceAmounts }) => ({
+          key,
+          label,
+          amount: Number(value),
+          securityIds,
+          sourceAmounts,
+        }));
   const toNode = (row: (typeof rows)[number]): DonutNode => ({
     id: row.key,
-    name: row.label,
+    name: investmentLabel(row.label),
     amount: row.amount,
   });
   if (mode === 'brokerage' || mode === 'accountType') return rows.map(toNode);
@@ -84,17 +108,20 @@ export function allocationDrilldown(analytics: InvestmentAnalytics, mode: string
     } else if (holdingsById) {
       children = [...row.securityIds].flatMap((id) => {
         const holding = holdingsById.get(id);
-        return holding ? [{ id, name: holding.symbol, amount: Number(holding.marketValue) }] : [];
+        return holding ? [{ id, name: investmentLabel(holding.symbol), amount: Number(holding.marketValue) }] : [];
       });
     } else if (mode === 'underlying') {
       children =
         exposureById.get(row.key)?.contributions.map((source, index) => ({
           id: source.portfolioId + ':' + (source.fundId ?? 'direct') + ':' + index,
-          name: (source.fundSymbol ?? 'Direct') + ' / ' + source.portfolioName,
+          name: investmentLabel(source.fundSymbol ?? 'Direct') + ' / ' + source.portfolioName,
           amount: Number(source.value),
         })) ?? [];
     } else {
       children = [...row.securityIds].flatMap((id) => {
+        const sources = row.sourceAmounts?.filter((source) => source.id === id);
+        if (sources?.length)
+          return [{ id, name: sources[0]!.label, amount: sources.reduce((n, source) => n + Number(source.value), 0) }];
         const exposure = exposureById.get(id);
         if (!exposure) return [];
         const classification =

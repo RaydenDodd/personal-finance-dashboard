@@ -55,6 +55,7 @@ import Portfolios from '@models/investments/portfolios.model';
 import Securities from '@models/investments/securities.model';
 import SecurityPricing from '@models/investments/security-pricing.model';
 import { getHoldingValues } from '@services/investments/holdings/get-holding-values.service';
+import { planFundIdentity } from '@services/investments/plan-fund';
 import { getPortfolioSummary } from '@services/investments/portfolios/get-portfolio-summary.service';
 
 import { buildHistory } from './history';
@@ -138,6 +139,38 @@ describe('owner-scoped native portfolio analytics adapter', () => {
           ] as never,
       );
     jest.mocked(getPortfolioSummary).mockImplementation(async ({ portfolioId }) => summary(portfolioId) as never);
+  });
+  it('preserves plan identities and reports a dated NAV interval without inventing constituents or position gains', async () => {
+    const plan = { ...security, ...planFundIdentity('a', 'RTX-INTL') };
+    jest.mocked(getHoldingValues).mockResolvedValue([{ ...holding('a', '1', '10', '12'), security: plan }] as never);
+    jest.mocked(SecurityPricing.findAll).mockResolvedValue([
+      { securityId: 'security', source: 'plan-nav', date: new Date('2025-01-03'), priceClose: '10' },
+      { securityId: 'security', source: 'plan-nav', date: new Date('2025-01-17'), priceClose: '12' },
+    ] as never);
+    const result = await getInvestmentAnalytics({
+      userId: 1,
+      portfolioIds: ['a'],
+      performanceFrom: '2025-01-01',
+      performanceThrough: '2025-01-31',
+      compact: true,
+    });
+    expect(result.holdings[0]).toMatchObject({
+      symbol: plan.symbol,
+      isFund: true,
+      securityId: 'security',
+      market: 'Developed',
+      planNavReturns: { custom: { from: '2025-01-03', through: '2025-01-17', percent: '20.000000', partial: true } },
+    });
+    expect(result.holdings[0]?.personalGains?.custom).toBeUndefined();
+    expect(result.allocations.holdings?.[0]?.label).toBe('RTX Intl');
+    expect(result.allocations.usInternational?.[0]?.label).toBe('International');
+    expect(result.allocations.investmentType?.[0]?.label).toBe('Retirement plan funds');
+    expect(result.exposure[0]).toMatchObject({
+      unknown: true,
+      totalValue: '12',
+      industry: 'Diversified (plan mandate)',
+    });
+    expect(Number(result.coverage.lookThroughPercent)).toBe(0);
   });
   it('builds current allocation and exposure with the same values without replaying history or loading prices', async () => {
     const current = await getInvestmentAnalytics({ userId: 1, compositionOnly: true, compact: true });

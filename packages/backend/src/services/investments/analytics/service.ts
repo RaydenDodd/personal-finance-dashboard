@@ -8,11 +8,13 @@
 import {
   easternDate,
   investmentPriceDate,
+  latestUsEquitySessionDate,
   usEquityMarketOpen,
   usEquitySession,
   previousUsEquitySession,
   usEquityObservationAllowed,
 } from '@bt/shared/types/investment-market';
+import { investmentLabel, planFundCode } from '@bt/shared/types/investment-plan-funds';
 import { Money } from '@common/types/money';
 import { ValidationError } from '@js/errors';
 import { logger } from '@js/utils/logger';
@@ -41,6 +43,7 @@ import {
   getCompositionSchedule,
 } from '@services/investments/composition/service';
 import { getHoldingValues } from '@services/investments/holdings/get-holding-values.service';
+import { INTERNATIONAL_MANDATE, planFundMandate, planNavReturns } from '@services/investments/plan-fund';
 import { getPortfolioSummary } from '@services/investments/portfolios/get-portfolio-summary.service';
 import { usesUsEquitySession } from '@services/investments/securities-price/regular-session';
 import type { SecurityPriceRow } from '@services/stats/get-combined-balance-history/security-price-lookup';
@@ -59,6 +62,7 @@ import { getFundSnapshots, latestFundSnapshots } from './fund-snapshots';
 import { buildHistory, HistoryPriceIndexCache } from './history';
 import {
   allocation,
+  applyFundBreakdowns,
   fundOverlap,
   lookThrough,
   metric,
@@ -202,6 +206,7 @@ async function getAnalyticsImpl({
         : null;
     // Same stable database security id consolidates all accounts; no ticker-only merges.
     const id = security.id;
+    const mandate = planFundMandate(security.symbol ?? security.providerSymbol);
     const prior = holdingsByIdentity.get(id);
     const account = {
       portfolioId: h.portfolioId,
@@ -223,8 +228,9 @@ async function getAnalyticsImpl({
       securityId: security.id,
       symbol: security.symbol ?? security.providerSymbol,
       name: security.name ?? security.symbol ?? security.providerSymbol,
-      securityType: security.assetClass,
+      securityType: mandate ? 'Retirement plan fund' : security.assetClass,
       assetClass: security.assetClass,
+      ...mandate,
       currencyCode: security.currencyCode,
       exchange: security.exchangeMic ?? security.exchangeAcronym,
       quantity: '0',
@@ -291,8 +297,8 @@ async function getAnalyticsImpl({
       h.accounts
         .filter((a) => a.portfolioId === p.id)
         .flatMap((a) => [
-          ...(a.marketValue === null ? [`${h.symbol}: price missing`] : []),
-          ...(a.costBasis === null ? [`${h.symbol}: cost basis missing`] : []),
+          ...(a.marketValue === null ? [`${investmentLabel(h.symbol)}: price missing`] : []),
+          ...(a.costBasis === null ? [`${investmentLabel(h.symbol)}: cost basis missing`] : []),
         ]),
     );
     if (cash === null) missing.push('Cash balance: import a current account statement.');
@@ -501,7 +507,7 @@ async function getAnalyticsImpl({
           };
     const allocations: InvestmentAnalytics['allocations'] = {};
     allocations.holdings = allocation(
-      holdings.map((h) => ({ key: h.id, label: h.symbol, value: h.marketValue, id: h.id })),
+      holdings.map((h) => ({ key: h.id, label: investmentLabel(h.symbol), value: h.marketValue, id: h.id })),
       allocationValue,
     );
     allocations.investmentType = allocation(
@@ -546,7 +552,7 @@ async function getAnalyticsImpl({
             mode !== 'assetClass' && !e.unknown && !isCompanyExposure(e)
               ? 'Non-company assets'
               : mode === 'country'
-                ? (investmentIssuerCountry(e.country) ?? 'Unknown')
+                ? (investmentIssuerCountry(e.country) ?? (e.country === INTERNATIONAL_MANDATE ? e.country : 'Unknown'))
                 : mode === 'assetClass'
                   ? exposureAssetClass(e.assetClass)
                   : (e[mode] ?? 'Unknown');
@@ -559,11 +565,13 @@ async function getAnalyticsImpl({
         const label =
           !e.unknown && !isCompanyExposure(e)
             ? 'Non-company assets'
-            : !investmentIssuerCountry(e.country)
-              ? 'Unknown'
-              : investmentIssuerCountry(e.country) === 'US'
-                ? 'US'
-                : 'International';
+            : e.country === INTERNATIONAL_MANDATE
+              ? 'International'
+              : !investmentIssuerCountry(e.country)
+                ? 'Unknown'
+                : investmentIssuerCountry(e.country) === 'US'
+                  ? 'US'
+                  : 'International';
         return { key: label, label, value: e.totalValue, id: e.id };
       }),
       allocationValue,
@@ -577,6 +585,7 @@ async function getAnalyticsImpl({
       })),
       allocationValue,
     );
+    applyFundBreakdowns(allocations, fundSnapshots, holdings, exposure, allocationValue);
     if (new Big(knownCash).gt(0)) {
       for (const mode of [
         'sector',
@@ -659,7 +668,7 @@ async function getAnalyticsImpl({
       health.push({
         id: `fund:${h.id}`,
         securityId: h.id,
-        label: `${h.symbol} fund holdings`,
+        label: `${investmentLabel(h.symbol)} fund holdings`,
         status: !snap
           ? 'unavailable'
           : new Big(snap.coverage).lt(100)
@@ -676,10 +685,11 @@ async function getAnalyticsImpl({
         health.push({
           id: `fund-classification:${h.id}`,
           securityId: h.id,
-          label: `${h.symbol} instrument classification`,
+          label: `${investmentLabel(h.symbol)} instrument classification`,
           status: 'partial',
-          detail:
-            'Fund classification inferred from an explicit ETF, fund or fund-issuer name. Confirm using a dated source composition.',
+          detail: planFundCode(h.symbol)
+            ? 'RTX plan mandate only. A dated fund composition is required to measure constituent weights.'
+            : 'Fund classification inferred from an explicit ETF, fund or fund-issuer name. Confirm using a dated source composition.',
         });
     }
     return { exposure, allocations, lookThroughCoverage, fundValue };
@@ -915,39 +925,61 @@ async function getAnalyticsImpl({
   };
   const dailyCapital = new Map<string, string>();
   const dividendsBySecurity = Map.groupBy(dividends, (d) => d.securityId);
+  const standardDates = reuseBase ? {} : positionPeriodDates(today);
+  const sessionDate = latestUsEquitySessionDate(today);
+  const planDates = new Map<string, Record<string, string>>();
   for (const h of holdings) {
     h.dividends = sum((dividendsBySecurity.get(h.securityId) ?? []).map((d) => d.amount));
     const series = pricesBySecurity.get(h.securityId) ?? [];
     // Standard price returns are already in the same-revision snapshot. Only custom return is overlaid.
     const previousReturns = baseHoldings?.get(h.id)?.periodReturns;
-    h.periodReturns = previousReturns
-      ? { ...previousReturns }
-      : recordedPriceReturns(
-          series.map((p) => ({ date: new Date(p.date).toISOString(), price: decimal(p.priceClose) })),
-        );
-    if (performanceFrom && performanceThrough) {
-      const opening = series.findLast((p) => priceDate(p.date) < performanceFrom);
-      const closing = series.findLast((p) => priceDate(p.date) <= performanceThrough);
-      if (
-        opening &&
-        closing &&
-        Number(opening.priceClose) > 0 &&
-        Date.parse(performanceFrom) - +new Date(opening.date) <= 4 * 86400000 &&
-        Date.parse(performanceThrough) - +new Date(closing.date) <= 4 * 86400000
-      )
-        h.periodReturns.custom = new Big(decimal(closing.priceClose))
-          .div(decimal(opening.priceClose))
-          .minus(1)
-          .times(100)
-          .toString();
+    const plan = planFundCode(h.symbol);
+    if (plan) {
+      h.planNavReturns = planNavReturns(
+        series
+          .filter((p) => p.source === 'plan-nav')
+          .map((p) => ({ date: priceDate(p.date), price: decimal(p.priceClose) })),
+        {
+          ...standardDates,
+          daily: sessionDate,
+          ...(performanceFrom && performanceThrough && { custom: performanceFrom }),
+        },
+        today,
+        performanceThrough,
+      );
+      // Only exact NAV boundaries may be used in personal (cash-flow adjusted) results.
+      const complete = Object.entries(h.planNavReturns).filter(([, interval]) => !interval.partial);
+      planDates.set(
+        h.id,
+        Object.fromEntries(
+          complete.filter(([period]) => period !== 'daily').map(([period, interval]) => [period, interval.from]),
+        ),
+      );
+      h.periodReturns = Object.fromEntries(complete.map(([period, interval]) => [period, interval.percent]));
+    } else {
+      h.periodReturns = previousReturns
+        ? { ...previousReturns }
+        : recordedPriceReturns(
+            series.map((p) => ({ date: new Date(p.date).toISOString(), price: decimal(p.priceClose) })),
+          );
+      if (performanceFrom && performanceThrough) {
+        const opening = series.findLast((p) => priceDate(p.date) < performanceFrom);
+        const closing = series.findLast((p) => priceDate(p.date) <= performanceThrough);
+        if (
+          opening &&
+          closing &&
+          Number(opening.priceClose) > 0 &&
+          Date.parse(performanceFrom) - +new Date(opening.date) <= 4 * 86400000 &&
+          Date.parse(performanceThrough) - +new Date(closing.date) <= 4 * 86400000
+        )
+          h.periodReturns.custom = new Big(decimal(closing.priceClose))
+            .div(decimal(opening.priceClose))
+            .minus(1)
+            .times(100)
+            .toString();
+      }
     }
     const latest = series.at(-1);
-    let sessionDate = easternDate();
-    while (!usEquitySession(sessionDate).tradingDay) {
-      const prior = new Date(sessionDate + 'T12:00:00Z');
-      prior.setUTCDate(prior.getUTCDate() - 1);
-      sessionDate = prior.toISOString().slice(0, 10);
-    }
     const previous = latest
       ? series.findLast(
           (p) => investmentPriceDate(p.priceAsOf ?? p.date, p.priceAsOf ? false : undefined) < sessionDate,
@@ -968,6 +1000,7 @@ async function getAnalyticsImpl({
       latest &&
       reference &&
       freshPair &&
+      (!plan || h.planNavReturns?.daily) &&
       h.currencyCode === currencyCode &&
       h.priceDate &&
       investmentPriceDate(h.priceDate) === sessionDate &&
@@ -1021,15 +1054,17 @@ async function getAnalyticsImpl({
       const quoteDay = h.priceDate
         ? investmentPriceDate(h.priceDate, h.assetClass === 'crypto' ? false : undefined)
         : null;
-      h.dailyChangeReason = !quoteDay
-        ? `${h.symbol}: no stored quote. Refresh prices or verify its provider ticker.`
-        : quoteDay !== sessionDate
-          ? `${h.symbol}: latest quote is dated ${quoteDay}; this comparison uses the ${sessionDate} US session. Select matching dates in price history.`
-          : !reference || !freshPair
-            ? `${h.symbol}: a matching previous-session close is missing. Refresh historical prices.`
-            : h.marketValue === null
-              ? `${h.symbol}: a position value or currency conversion is missing. Check the account's dated holdings and currency records.`
-              : `${h.symbol}: opening shares do not reconcile with recorded session trades. Import missing trades or corporate-action records.`;
+      h.dailyChangeReason = plan
+        ? `${investmentLabel(h.symbol)} requires adjacent plan NAVs for the ${sessionDate} session. Latest NAV: ${quoteDay ?? 'unavailable'}.`
+        : !quoteDay
+          ? `${h.symbol}: no stored quote. Refresh prices or verify its provider ticker.`
+          : quoteDay !== sessionDate
+            ? `${h.symbol}: latest quote is dated ${quoteDay}; this comparison uses the ${sessionDate} US session. Select matching dates in price history.`
+            : !reference || !freshPair
+              ? `${h.symbol}: a matching previous-session close is missing. Refresh historical prices.`
+              : h.marketValue === null
+                ? `${h.symbol}: a position value or currency conversion is missing. Check the account's dated holdings and currency records.`
+                : `${h.symbol}: opening shares do not reconcile with recorded session trades. Import missing trades or corporate-action records.`;
     }
     h.quoteStatus = !h.priceDate
       ? 'unavailable'
@@ -1042,7 +1077,7 @@ async function getAnalyticsImpl({
     health.push({
       id: `price:${h.id}`,
       securityId: h.securityId,
-      label: `${h.symbol} price`,
+      label: `${investmentLabel(h.symbol)} price`,
       status: !h.priceDate ? 'unavailable' : stale ? 'stale' : 'verified',
       detail: `${h.accounts[0]?.source ?? 'Unknown source'} · price observation`,
       asOf: h.priceDate,
@@ -1051,7 +1086,7 @@ async function getAnalyticsImpl({
       health.push({
         id: `basis:${h.id}`,
         securityId: h.securityId,
-        label: `${h.symbol} cost basis`,
+        label: `${investmentLabel(h.symbol)} cost basis`,
         status: 'unavailable',
         detail: 'Opening lots or broker basis evidence are incomplete.',
       });
@@ -1113,12 +1148,13 @@ async function getAnalyticsImpl({
     throw new ValidationError({ message: 'Choose a date range through today or earlier.' });
   phase('holdingsAndDailyMetricsMs');
   const periodDates: Record<string, string> = {
-    ...(reuseBase ? {} : positionPeriodDates(today)),
+    ...standardDates,
     ...(performanceFrom && performanceThrough
       ? { custom: performanceFrom === performanceThrough ? previousUsEquitySession(performanceFrom) : performanceFrom }
       : {}),
   };
   const baselineDays = new Set(Object.values(periodDates));
+  for (const dates of planDates.values()) for (const day of Object.values(dates)) baselineDays.add(day);
   baselineDays.add(today);
   if (performanceThrough) baselineDays.add(performanceThrough);
   const positionBaselines = new Map<string, string>();
@@ -1213,7 +1249,7 @@ async function getAnalyticsImpl({
       onGain: (period, gain) => {
         (h.personalGains ??= {})[period] = gain;
       },
-      dates: periodDates,
+      dates: planDates.get(h.id) ?? periodDates,
       through: performanceThrough && performanceThrough < today ? performanceThrough : undefined,
       shareUnitFactor,
       positionQuantity: (portfolioId, securityId, date) => quantityAt(portfolioId, securityId, date),
@@ -1270,7 +1306,7 @@ async function getAnalyticsImpl({
           marketValue: value,
           accounts: [{ portfolioId: pair.portfolioId, quantity: qty ?? '0' }],
         } as InvestmentHolding,
-        dates: periodDates,
+        dates: planDates.get(pair.securityId) ?? periodDates,
         through: performanceThrough && performanceThrough < today ? performanceThrough : undefined,
         shareUnitFactor,
         positionQuantity: quantityAt,
@@ -1324,6 +1360,7 @@ async function getAnalyticsImpl({
         const custom = calculated.get(h.id);
         return {
           ...h,
+          ...(custom?.planNavReturns && { planNavReturns: { ...h.planNavReturns, ...custom.planNavReturns } }),
           periodReturns: {
             ...h.periodReturns,
             ...(custom?.periodReturns?.custom !== undefined ? { custom: custom.periodReturns.custom } : {}),
@@ -1431,7 +1468,7 @@ async function getAnalyticsImpl({
         id: t.id,
         date: new Date(t.date).toISOString().slice(0, 10),
         type: t.category,
-        label: `${t.category} · ${t.security?.symbol ?? ''}`,
+        label: `${t.category} · ${investmentLabel(t.security?.symbol ?? '')}`,
         amount: decimal(t.refAmount),
         portfolioId: t.portfolioId,
         securityId: t.securityId,

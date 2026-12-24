@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calendarRoles,
   fundingEntries,
+  fundingTransactionIds,
   monthBounds,
   monthCells,
   calendarMonths,
@@ -14,6 +15,32 @@ import {
 } from './finance-calendar-model';
 
 describe('monthly finance calendar', () => {
+  it('counts reinvestment activity once, omits it from income and funding, and links both records', () => {
+    const entries = fundingEntries({
+      entries: [
+        {
+          id: 'distribution',
+          pairedTransactionId: 'purchase',
+          date: '2026-12-16',
+          group: 'Investments',
+          label: 'Windsor II',
+          amount: 18.25,
+          currency: 'USD',
+          activityOnly: true,
+        },
+        { id: 'pay', date: '2026-12-16', group: 'Income', label: 'Pay', amount: 200, currency: 'USD' },
+      ],
+    });
+    expect(summarizeDayTotals(summarizeDay(entries))).toMatchObject([{ activity: 218.25 }]);
+    expect(summarizeCalendarPeriod(entries, false)).toMatchObject([
+      { group: 'Income', amount: 200 },
+      { group: 'Investments', amount: 0 },
+      { group: 'Savings', amount: 0 },
+    ]);
+    expect(calendarTransactionFilters('2026-12-16', false, fundingTransactionIds(entries)).calendarIds).toBe(
+      'distribution,purchase,pay',
+    );
+  });
   it('uses the exact dashboard dates and splits multi-month ranges without fetching future activity', () => {
     expect(calendarMonths({ from: '2026-10-28', through: '2026-12-04' }, '2026-11-25')).toEqual([
       { month: '2026-10', from: '2026-10-28', to: '2026-10-31', active: true },
@@ -123,7 +150,15 @@ describe('monthly finance calendar', () => {
         { id: 'div', date: '2026-11-01', group: 'Income', label: 'Dividend', amount: 0.85, currency: 'USD' },
         { id: 'interest', date: '2026-11-01', group: 'Income', label: 'Interest', amount: 0.12, currency: 'USD' },
         { id: 'deposit', date: '2026-11-01', group: 'Investments', label: 'Deposit', amount: 100, currency: 'USD' },
-        { id: 'trade', date: '2026-11-01', group: 'Investments', label: 'Purchase', amount: 83, currency: 'USD', activityOnly: true },
+        {
+          id: 'trade',
+          date: '2026-11-01',
+          group: 'Investments',
+          label: 'Purchase',
+          amount: 83,
+          currency: 'USD',
+          activityOnly: true,
+        },
       ],
     });
     expect(summarizeCalendarPeriod(rows, false)).toMatchObject([

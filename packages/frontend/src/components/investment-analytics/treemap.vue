@@ -23,7 +23,7 @@ const height = computed(
   () => chartHeight?.value ?? Math.max(props.compact ? 300 : 380, Math.min(900, chartWidth.value * 0.8)),
 );
 const averages = computed(() => {
-  const eligible = visible.value.filter((row) => row.change !== null);
+  const eligible = visible.value.filter((row) => row.change !== null && !row.partial);
   const gains = eligible.filter((row) => row.gain != null);
   return {
     percent: eligible.length ? eligible.reduce((n, row) => n + row.change!, 0) / eligible.length : null,
@@ -64,13 +64,15 @@ const visible = computed(() => {
   const { all, small, total } = smallRows.value;
   if (!small.length) return all;
   const size = small.reduce((sum, row) => sum + row.size, 0);
-  const priced = small.filter((row) => row.change !== null);
+  const priced = small.filter((row) => row.change !== null && !row.partial);
   const grouped = new Set(small);
   return [
     ...all.filter((row) => !grouped.has(row)),
     {
       ...small[0]!,
       id: '__other__',
+      partial: false,
+      priorSession: false,
       symbol: 'Other',
       name: small.length + ' small holdings',
       size,
@@ -220,7 +222,12 @@ function render() {
     .attr('stroke-width', 2)
     .attr('paint-order', 'stroke')
     .attr('pointer-events', 'none')
-    .text((node) => (node.data.row!.change == null ? 'No return data' : `${node.data.row!.change!.toFixed(1)}%`));
+    .text((node) => {
+      const { change, partial, priorSession } = node.data.row!;
+      return change == null
+        ? 'No return data'
+        : `${priorSession ? 'Prior ' : partial ? 'Partial ' : ''}${change.toFixed(1)}%`;
+    });
 }
 function inspect(event: PointerEvent, row: (typeof rows.value)[number]) {
   if (isChartScrolling()) return;
@@ -313,7 +320,13 @@ watch([visible, () => props.settings], () => nextTick(render), { deep: true });
               label="Selected gain / loss"
               :value="signedMoney(tooltip.row?.gain ?? null)"
             /><ChartTooltipRow
-              label="Selected return"
+              :label="
+                tooltip.row?.priorSession
+                  ? 'Prior NAV return'
+                  : tooltip.row?.partial
+                    ? 'Partial NAV return'
+                    : 'Selected return'
+              "
               :value="tooltip.row?.change == null ? 'Unavailable' : tooltip.row.change.toFixed(2) + '%'"
             />
             <p class="text-card-tooltip-muted mt-2 max-w-64 text-xs">

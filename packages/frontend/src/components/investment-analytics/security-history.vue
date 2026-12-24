@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import { investmentTypeColor } from '@bt/shared/financial-colors';
 import { computed, ref } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
@@ -77,7 +78,7 @@ const points = computed(() => {
   <Dialog v-model:open="open"
     ><DialogContent class="flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-4xl flex-col overflow-hidden p-4 sm:p-6">
       <DialogHeader
-        ><DialogTitle>{{ holding.symbol }} · price history</DialogTitle></DialogHeader
+        ><DialogTitle>{{ investmentLabel(holding.symbol) }} · price history</DialogTitle></DialogHeader
       >
       <ScrollArea class="min-h-0 min-w-0 flex-1" viewport-class="max-h-[75dvh] [&>div]:!block">
         <div class="@container/widget space-y-3 pr-1" data-testid="investment-security-history">
@@ -100,12 +101,12 @@ const points = computed(() => {
             :series="[
               {
                 key: 'price',
-                label: holding.symbol + ' · unit price',
+                label: investmentLabel(holding.symbol) + ' · unit price',
                 color: investmentTypeColor(holding.securityType),
               },
             ]"
             :currency-code="holding.currencyCode"
-            :label="holding.symbol + ' recorded price history'"
+            :label="investmentLabel(holding.symbol) + ' recorded price history'"
           />
           <p class="text-muted-foreground text-xs break-words">
             Latest stored market observation

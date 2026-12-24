@@ -137,7 +137,7 @@ async function sourceRevision(): Promise<string> {
     issuerStyleRevision(),
     issuerIndustryRevision(),
   ]);
-  return [easternDate(), row?.revision ?? '', 'allocations-v2', sectorRevision, styleRevision, industryRevision].join(
+  return [easternDate(), row?.revision ?? '', 'allocations-v3', sectorRevision, styleRevision, industryRevision].join(
     ':',
   );
 }

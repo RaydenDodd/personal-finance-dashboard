@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import { ref, computed } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { api } from '@/api/_api';
@@ -29,7 +30,7 @@ type Audit = {
 };
 const audit = (p: InvestmentAccountHistoryResponse['accounts'][number]) => p.audit as Audit | undefined;
 const symbol = (p: InvestmentAccountHistoryResponse['accounts'][number], id: string) =>
-  audit(p)?.securities?.find((s) => s.id === id)?.symbol ?? id;
+  investmentLabel(audit(p)?.securities?.find((s) => s.id === id)?.symbol ?? id);
 </script>
 <template>
   <div class="flex items-center justify-between gap-2 text-xs">

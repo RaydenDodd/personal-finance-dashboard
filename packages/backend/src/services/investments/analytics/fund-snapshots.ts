@@ -16,6 +16,21 @@ const weight = z
   .regex(/^-?\d+(\.\d+)?$/)
   .max(100)
   .refine((v) => new Big(v).abs().lte(1000));
+const breakdown = z
+  .array(
+    z
+      .object({
+        label: z.string().trim().min(1).max(100),
+        weight: weight.refine((v) => new Big(v).gte(0) && new Big(v).lte(100)),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(50)
+  .refine((rows) => {
+    const total = rows.reduce((n, row) => n.plus(row.weight), new Big(0));
+    return new Set(rows.map((r) => r.label.toLowerCase())).size === rows.length && total.minus(100).abs().lte('0.2');
+  }, 'Supply distinct full-fund categories totaling 100% within published rounding.');
 const provenance = z.object({
   sourceId: text,
   sourceUrl: z.url().max(2000),
@@ -48,6 +63,17 @@ export const fundSnapshotSchema = z
     symbol: text,
     asOf: z.iso.date(),
     provider: text,
+    allocationWeights: z
+      .object({
+        sector: breakdown,
+        marketCap: breakdown,
+        region: breakdown,
+        assetClass: breakdown,
+        usInternational: breakdown,
+      })
+      .partial()
+      .strict()
+      .optional(),
     retrievedAt: z.iso.datetime().optional(),
     classificationStandard: classification,
     provenance: provenance.optional(),

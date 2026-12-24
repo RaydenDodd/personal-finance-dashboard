@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import { computed } from 'vue';
 import type { InvestmentAnalytics } from '@bt/shared/types/investment-analytics';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/lib/ui/dialog';
@@ -263,7 +264,7 @@ function contribution(p: (typeof rows.value)[number]) {
             <div class="mt-3 divide-y">
               <div v-for="h in p.positions" :key="h.symbol" class="py-2 text-xs" :data-symbol="h.symbol">
                 <div class="flex justify-between gap-3">
-                  <strong>{{ h.symbol }}</strong
+                  <strong>{{ investmentLabel(h.symbol) }}</strong
                   ><span
                     :class="signed(metric === 'dailyChange' ? h.dailyChange : h.unrealizedGain)"
                     class="tabular-nums"

@@ -8,7 +8,9 @@ import type {
   InvestmentHolding,
   InvestmentMetric,
 } from '@bt/shared/types/investment-analytics';
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import { bridgeCompositionIdentities } from '@services/investments/composition/identities';
+import { planFundMandate } from '@services/investments/plan-fund';
 import Big from 'big.js';
 
 export const sum = (values: (string | null | undefined)[]): string | null =>
@@ -159,15 +161,21 @@ export function lookThrough(holdings: InvestmentHolding[], snapshots: Investment
       return;
     }
     if (!snapshot || path.has(id) || path.size >= 12) {
+      const mandate = !snapshot && path.size === 0 ? planFundMandate(symbol) : undefined;
       add(
         `unknown:${id}`,
-        'Unknown',
-        `Unknown holdings · ${symbol}`,
+        mandate ? investmentLabel(symbol) : 'Unknown',
+        mandate ? `${investmentLabel(symbol)} · plan mandate only` : `Unknown holdings · ${symbol}`,
         value,
         true,
         true,
-        { ...c, fundId: c.fundId ?? id, fundSymbol: c.fundSymbol ?? symbol },
-        {},
+        {
+          ...c,
+          fundId: c.fundId ?? id,
+          fundSymbol: c.fundSymbol ?? symbol,
+          ...(mandate && { source: 'RTX plan mandate', asOf: null }),
+        },
+        mandate ?? {},
       );
       return;
     }
@@ -204,11 +212,12 @@ export function lookThrough(holdings: InvestmentHolding[], snapshots: Investment
         !!holding.isFund,
       );
     }
-    if (!covered.eq(100))
+    if (!covered.eq(100)) {
+      const mandate = path.size === 0 && covered.lt(100) ? planFundMandate(symbol) : undefined;
       add(
         `unknown:${id}`,
-        'Unknown',
-        `${covered.gt(100) ? 'Unallocated net liabilities' : 'Unreported holdings / net assets'} · ${symbol}`,
+        mandate ? investmentLabel(symbol) : 'Unknown',
+        `${covered.gt(100) ? 'Unallocated net liabilities' : 'Unreported holdings / net assets'} · ${investmentLabel(symbol)}`,
         value.times(new Big(100).minus(covered)).div(100),
         true,
         true,
@@ -219,8 +228,9 @@ export function lookThrough(holdings: InvestmentHolding[], snapshots: Investment
           source: snapshot.provider,
           asOf: snapshot.asOf,
         },
-        {},
+        mandate ?? {},
       );
+    }
   };
   for (const h of holdings) {
     if (h.marketValue === null) continue;
@@ -559,16 +569,82 @@ export function fundOverlap(
   return result;
 }
 
-export function allocation(
-  rows: { key: string; label: string; value: string | null; id: string }[],
+type AllocationRow = { key: string; label: string; value: string | null; id: string; sourceLabel?: string };
+
+/** Substitute disclosed full-fund weights for this dimension only. The company
+ * ledger and its unknown residual are still derived solely from named holdings. */
+export function applyFundBreakdowns(
+  allocations: Record<string, InvestmentAllocation[]>,
+  snapshots: InvestmentFundSnapshot[],
+  holdings: InvestmentHolding[],
+  exposure: InvestmentExposure[],
   total: string | null,
-): InvestmentAllocation[] {
-  const grouped = new Map<string, { label: string; value: Big; ids: Set<string> }>();
+) {
+  const reported = snapshots.filter((s) => s.allocationWeights);
+  if (!reported.length) return;
+  const byId = new Map(exposure.map((e) => [e.id, e]));
+  const owned = new Map(holdings.map((h) => [h.id, h]));
+  for (const mode of ['sector', 'marketCap', 'region', 'assetClass', 'usInternational'] as const) {
+    const replaced = new Set<string>();
+    const rows: AllocationRow[] = [];
+    for (const snapshot of reported) {
+      const holding = owned.get(snapshot.fundId);
+      const weights = snapshot.allocationWeights?.[mode]?.filter((r) => new Big(r.weight).gt(0));
+      if (!holding?.isFund || holding.marketValue === null || !weights?.length) continue;
+      replaced.add(holding.id);
+      // Reconcile only the validated publication rounding and conserve every decimal.
+      const amount = new Big(holding.marketValue);
+      const denominator = weights.reduce((n, r) => n.plus(r.weight), new Big(0));
+      let remaining = amount;
+      for (const [i, { label, weight }] of weights.entries()) {
+        const value = i === weights.length - 1 ? remaining : amount.times(weight).div(denominator);
+        remaining = remaining.minus(value);
+        rows.push({
+          key: label,
+          label,
+          value: value.toString(),
+          id: holding.id,
+          sourceLabel: `${investmentLabel(holding.symbol)} · ${snapshot.asOf}`,
+        });
+      }
+    }
+    if (!replaced.size) continue;
+    for (const { key, label, securityIds } of allocations[mode] ?? []) {
+      for (const id of securityIds) {
+        const e = byId.get(id)!;
+        const rest = e.contributions.filter((c) => !c.fundId || !replaced.has(c.fundId));
+        if (!rest.length) continue;
+        if (rest.length === e.contributions.length) rows.push({ key, label, value: e.totalValue, id });
+        else
+          rows.push({
+            key,
+            label,
+            value: sum(rest.map((c) => c.value)),
+            id,
+            sourceLabel: e.unknown ? e.name : e.symbol,
+          });
+      }
+    }
+    allocations[mode] = allocation(rows, total);
+  }
+}
+
+export function allocation(rows: AllocationRow[], total: string | null): InvestmentAllocation[] {
+  const grouped = new Map<
+    string,
+    { label: string; value: Big; ids: Set<string>; sourceAmounts?: InvestmentAllocation['sourceAmounts'] }
+  >();
   for (const r of rows) {
     if (r.value === null) continue;
-    const bucket = grouped.get(r.key) ?? { label: r.label, value: new Big(0), ids: new Set<string>() };
+    const bucket = grouped.get(r.key) ?? {
+      label: r.label,
+      value: new Big(0),
+      ids: new Set<string>(),
+      sourceAmounts: undefined,
+    };
     bucket.value = bucket.value.plus(r.value);
     bucket.ids.add(r.id);
+    if (r.sourceLabel) (bucket.sourceAmounts ??= []).push({ id: r.id, label: r.sourceLabel, value: r.value });
     grouped.set(r.key, bucket);
   }
   return [...grouped]
@@ -578,6 +654,7 @@ export function allocation(
       value: b.value.toString(),
       percent: percent(b.value.toString(), total),
       securityIds: [...b.ids],
+      ...(b.sourceAmounts && { sourceAmounts: b.sourceAmounts }),
     }))
     .sort((a, b) => new Big(b.value).cmp(a.value));
 }

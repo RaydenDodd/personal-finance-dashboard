@@ -12,7 +12,13 @@ import { DatabaseError, Op } from 'sequelize';
 import { getCounterpartyIban, hasSettledStatus } from '../enablebanking/utils/transaction-metadata';
 import { linkCrossProviderTransfers } from '../walutomat/cross-provider-linking';
 import { buildAccountSuffixes, maskedTransferReferenceRelation } from './masked-transfer-reference';
-import { TRANSFER_DATE_WINDOW_DAYS, normalizeIban, hasExplicitTransferDescription, isLinkableRow, lockTransferLinking } from './transfer-matching';
+import {
+  TRANSFER_DATE_WINDOW_DAYS,
+  normalizeIban,
+  hasTransferPairEvidence,
+  isLinkableRow,
+  lockTransferLinking,
+} from './transfer-matching';
 
 /** Walutomat rows must not auto-link here: that provider's own FX/IBAN matchers own them. */
 const NEVER_MATCHABLE_ACCOUNT_TYPES: ACCOUNT_TYPES[] = [ACCOUNT_TYPES.walutomat];
@@ -113,10 +119,7 @@ async function pickUniqueMatch({
   if (confirmed.length > 0) return confirmed.length === 1 ? confirmed[0]!.candidate : null;
 
   const neutral = relations.filter(
-    (r) =>
-      r.relation === 'neutral' &&
-      hasExplicitTransferDescription(tx.note) &&
-      hasExplicitTransferDescription(r.candidate.note),
+    (r) => r.relation === 'neutral' && hasTransferPairEvidence({ a: tx, b: r.candidate, accountSuffixes }),
   );
   return neutral.length === 1 ? neutral[0]!.candidate : null;
 }

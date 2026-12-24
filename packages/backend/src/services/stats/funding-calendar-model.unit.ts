@@ -30,6 +30,33 @@ const run = (transactions: FundingTransaction[]) =>
     to: '2026-11-30',
   });
 describe('transaction-based funding calendar', () => {
+  it('shows a matched Vanguard distribution and repurchase once, outside income and new contributions', () => {
+    const investment = { accountId: 'broker', note: 'VANGUARD WINDSOR II INVESTOR CL', amount: 18.25 };
+    const entries = deriveFundingCalendar({
+      transactions: [
+        tx('buy', investment),
+        tx('receipt', { ...investment, type: Type.income }),
+        tx('salary', { type: Type.income }),
+      ],
+      accounts,
+      rules: [],
+      ruleDestinations: [],
+      from: '2026-11-01',
+      to: '2026-11-30',
+      reinvestments: new Map([['receipt', 'buy']]),
+    });
+    expect(entries).toMatchObject([
+      {
+        id: 'receipt',
+        pairedTransactionId: 'buy',
+        group: 'Investments',
+        amount: 18.25,
+        note: 'Likely reinvestment · M1',
+        activityOnly: true,
+      },
+      { id: 'salary', group: 'Income', amount: 200 },
+    ]);
+  });
   it('counts an outgoing M1 payment even without a native portfolio transfer', () => {
     expect(run([tx('a', { note: 'M1' }), tx('b', { note: 'M1' })])).toMatchObject([
       { id: 'a', group: 'Investments', amount: 200 },
@@ -80,10 +107,12 @@ describe('transaction-based funding calendar', () => {
     ]);
   });
   it('shows reinvestment activity without treating it as a contribution', () => {
-    expect(run([
-      tx('div', { accountId: 'broker', type: Type.income, amount: 0.85, note: 'Dividend' }),
-      tx('reinvest', { accountId: 'broker', amount: 0.85, note: 'Dividend reinvestment' }),
-    ])).toMatchObject([
+    expect(
+      run([
+        tx('div', { accountId: 'broker', type: Type.income, amount: 0.85, note: 'Dividend' }),
+        tx('reinvest', { accountId: 'broker', amount: 0.85, note: 'Dividend reinvestment' }),
+      ]),
+    ).toMatchObject([
       { id: 'div', group: 'Income', amount: 0.85 },
       { id: 'reinvest', group: 'Investments', amount: 0.85, activityOnly: true },
     ]);

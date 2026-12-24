@@ -1,4 +1,7 @@
+import { ACCOUNT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
+import { Money } from '@common/types/money';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type Transactions from '@models/transactions.model';
 import { Op, Sequelize, type WhereOptions } from 'sequelize';
 
 // The module under test only needs the boundary and the models as call targets; stubbing them
@@ -11,6 +14,7 @@ jest.mock('./category-allocation', () => ({ __esModule: true, resolveRefundPairs
 /* eslint-disable import/first */
 import { findTransactions } from '@models/transactions-query';
 
+import { matchReinvestments } from './investment-reinvestments';
 import { excludeFromStatsWhere, statsTransactions } from './stats-transactions';
 /* eslint-enable import/first */
 
@@ -33,15 +37,110 @@ beforeEach(() => {
 });
 
 describe('household spending scope', () => {
+  const receipt = {
+    id: 'credit',
+    accountId: 'broker',
+    accountType: ACCOUNT_TYPES.simplefin,
+    time: new Date('2026-12-16T12:00:00Z'),
+    amount: Money.fromDecimal(35),
+    currencyCode: 'USD',
+    transactionType: TRANSACTION_TYPES.income,
+    transferNature: TRANSACTION_TRANSFER_NATURE.not_transfer,
+    transferId: '',
+    refundLinked: false,
+    paymentParentId: null,
+    excludeFromStats: false,
+    externalData: { payee: 'Vanguard', settlementStatus: 'BOOK', syncNote: 'VANGUARD WINDSOR II INVESTOR CL' },
+  };
+  const purchase = { ...receipt, id: 'debit', transactionType: TRANSACTION_TYPES.expense };
+
+  it('excludes only reinvested receipts from household cash flow, even with a category filter', async () => {
+    const rows = [purchase, receipt, { ...receipt, id: 'cash-dividend', amount: Money.fromDecimal(4) }];
+    findTransactionsMock.mockResolvedValueOnce(rows as unknown as Transactions[]);
+    await statsTransactions({
+      access: { accessibleTo: 7 },
+      planned: 'exclude',
+      refunds: 'ignore',
+      householdSpending: true,
+      window: { from: '2026-12-01', to: '2026-12-31' },
+      where: { categoryId: 'income' },
+    });
+    expect(findTransactionsMock.mock.calls[0]![0]).toMatchObject({
+      access: { accessibleTo: 7 },
+      planned: 'exclude',
+      transfers: 'exclude',
+      include: [{ where: { accountCategory: 'investment', excludeFromStats: false } }],
+      where: { accountType: 'simplefin' },
+    });
+    const candidateWhere = findTransactionsMock.mock.calls[0]![0].where as { [Op.and]: unknown[] };
+    expect(candidateWhere[Op.and][0]).toMatchObject({ time: { [Op.gte]: new Date('2026-12-01') } });
+    expect(lastWhere()![Op.and]).toContainEqual({ id: { [Op.notIn]: ['credit'] } });
+    expect(lastWhere()![Op.and]).toContainEqual({ categoryId: 'income' });
+  });
+
+  it('keeps unrelated, ambiguous and unsettled entries separate', () => {
+    for (const patch of [
+      { accountId: 'other' },
+      { currencyCode: 'CAD' },
+      { amount: Money.fromDecimal(34.99) },
+      { time: new Date('2026-12-17T12:00:00Z') },
+      { transferId: 'transfer' },
+      { refundLinked: true },
+      { paymentParentId: 'parent' },
+      { excludeFromStats: true },
+      { externalData: { ...receipt.externalData, settlementStatus: 'PDNG' } },
+      { externalData: { ...receipt.externalData, settlementStatus: 'REVERSED' } },
+      { externalData: { ...receipt.externalData, memo: 'Reversal of purchase' } },
+      { externalData: { ...receipt.externalData, syncNote: 'VANGUARD WINDSOR II ADMIRAL CL' } },
+    ]) {
+      expect(matchReinvestments([receipt, { ...purchase, ...patch }]).size).toBe(0);
+    }
+    expect(matchReinvestments([receipt, purchase, { ...purchase, id: 'extra' }]).size).toBe(0);
+    const unrelated = { ...receipt.externalData, syncNote: 'ACME' };
+    expect(
+      matchReinvestments([
+        { ...receipt, externalData: unrelated },
+        { ...purchase, externalData: unrelated },
+      ]).size,
+    ).toBe(0);
+  });
+
+  it('matches each fund class and amount independently and regardless of row order', () => {
+    const rows = Array.from({ length: 6 }, (_, index) => {
+      const isAdmiral = index >= 3;
+      const fund = isAdmiral ? 'VANGUARD WINDSOR II ADMIRAL CL' : 'VANGUARD WINDSOR II INVESTOR CL';
+      const common = {
+        accountId: isAdmiral ? 'second' : 'first',
+        amount: Money.fromDecimal(1 + (index % 3)),
+        externalData: { ...receipt.externalData, syncNote: fund },
+      };
+      return [
+        { ...receipt, ...common, id: 'in-' + index },
+        { ...purchase, ...common, id: 'out-' + index },
+      ];
+    });
+    const pairs = matchReinvestments(rows.flat().toReversed());
+    expect(pairs.size).toBe(6);
+    for (let i = 0; i < 6; i++) expect(pairs.get('in-' + i)).toBe('out-' + i);
+  });
+
   it('generates a PostgreSQL NOT IN list, not the invalid NOT IN ARRAY syntax', async () => {
-    await statsTransactions({ access: { creator: 7 }, planned: 'exclude', refunds: 'ignore', window: {}, householdSpending: true });
+    await statsTransactions({
+      access: { creator: 7 },
+      planned: 'exclude',
+      refunds: 'ignore',
+      window: {},
+      householdSpending: true,
+    });
     const include = findTransactionsMock.mock.calls.at(-1)![0]!.include as { where: WhereOptions }[];
     // Query generation is local; no database connection is opened.
     const sequelize = new Sequelize('postgres://test:test@localhost/test', { logging: false });
     try {
-      const generator = (sequelize.getQueryInterface() as unknown as {
-        queryGenerator: { whereItemsQuery: (where: WhereOptions) => string };
-      }).queryGenerator;
+      const generator = (
+        sequelize.getQueryInterface() as unknown as {
+          queryGenerator: { whereItemsQuery: (where: WhereOptions) => string };
+        }
+      ).queryGenerator;
       const sql = generator.whereItemsQuery(include[0]!.where);
       expect(sql).toMatch(/NOT IN\s*\(\s*'m1',\s*'m1 finance'/i);
       expect(sql).not.toMatch(/NOT IN\s+ARRAY/i);
@@ -51,7 +150,13 @@ describe('household spending scope', () => {
   });
 
   it('filters asset expenses only when explicitly requested', async () => {
-    await statsTransactions({ access: { creator: 7 }, planned: 'exclude', refunds: 'ignore', window: {}, householdSpending: true });
+    await statsTransactions({
+      access: { creator: 7 },
+      planned: 'exclude',
+      refunds: 'ignore',
+      window: {},
+      householdSpending: true,
+    });
     const include = findTransactionsMock.mock.calls.at(-1)![0]!.include as { where: Record<symbol, unknown[]> }[];
     expect(include[0]!.where[Op.or]).toHaveLength(3);
     expect(include[0]!.where[Op.and]).toHaveLength(1);

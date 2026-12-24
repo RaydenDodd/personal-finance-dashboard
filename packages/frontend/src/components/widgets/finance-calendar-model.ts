@@ -3,6 +3,7 @@ import { FILTER_OPERATION, TRANSACTION_TYPES, type GetPivotReportResponse } from
 
 export interface CalendarEntry {
   id: string;
+  pairedTransactionId?: string;
   date: string;
   group: string;
   label: string;
@@ -50,6 +51,10 @@ export function fundingEntries(funding?: FundingCalendarResponse): CalendarEntry
     ...row,
     color: calendarRoles.find((role) => role.group === row.group)!.color,
   }));
+}
+
+export function fundingTransactionIds(rows: CalendarEntry[]) {
+  return rows.flatMap((row) => (row.pairedTransactionId ? [row.id, row.pairedTransactionId] : [row.id]));
 }
 
 export function spendingEntries(report?: GetPivotReportResponse): CalendarEntry[] {

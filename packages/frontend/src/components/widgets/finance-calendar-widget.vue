@@ -17,6 +17,7 @@ import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import {
   calendarRoles,
   fundingEntries,
+  fundingTransactionIds,
   monthBounds,
   monthCells,
   calendarMonths,
@@ -65,7 +66,8 @@ const query = useQuery({
         const report = (await api.get('/stats/calendar/spending', request)) as SpendingCalendarResponse;
         rows.push(...spendingEntries(report));
         Object.assign(spendingIdsByDay, report.transactionIdsByDay);
-      } else rows.push(...fundingEntries((await api.get('/stats/calendar/funding', request)) as FundingCalendarResponse));
+      } else
+        rows.push(...fundingEntries((await api.get('/stats/calendar/funding', request)) as FundingCalendarResponse));
     }
     return { rows, spendingIdsByDay };
   },
@@ -89,7 +91,7 @@ const sections = computed(() =>
       if (!cell || cell.date < range.value.from || cell.date > range.value.through) return null;
       const rows = entriesByDate.value.get(cell.date) ?? [];
       const groups = summarizeDay(rows);
-      const ids = spending.value ? (query.data.value?.spendingIdsByDay[cell.date] ?? []) : rows.map((row) => row.id);
+      const ids = spending.value ? (query.data.value?.spendingIdsByDay[cell.date] ?? []) : fundingTransactionIds(rows);
       return { ...cell, ids, rows, groups, totals: summarizeDayTotals(groups) };
     }),
   })),
@@ -301,7 +303,9 @@ const retry = () => {
                         <span class="min-w-0">
                           <span class="block break-words">{{ entry.label }}</span>
                           <span class="text-muted-foreground block text-[10px]">{{ entry.note }}</span>
-                          <span v-if="entry.activityOnly" class="text-muted-foreground block text-[10px]">Not a contribution</span>
+                          <span v-if="entry.activityOnly" class="text-muted-foreground block text-[10px]"
+                            >Not a contribution</span
+                          >
                         </span>
                         <span class="shrink-0 tabular-nums">{{ money(entry.amount, entry.currency) }}</span>
                       </div>

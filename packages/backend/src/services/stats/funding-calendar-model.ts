@@ -24,6 +24,7 @@ export interface FundingTransaction {
 }
 export interface FundingEntry {
   id: string;
+  pairedTransactionId?: string;
   date: string;
   group: Role;
   label: string;
@@ -41,6 +42,7 @@ export function deriveFundingCalendar({
   accounts,
   rules,
   ruleDestinations,
+  reinvestments = new Map<string, string>(),
   from,
   to,
 }: {
@@ -48,6 +50,7 @@ export function deriveFundingCalendar({
   accounts: FundingAccount[];
   rules: PrincipalTransferRule[];
   ruleDestinations: FundingAccount[];
+  reinvestments?: ReadonlyMap<string, string>;
   from: string;
   to: string;
 }): FundingEntry[] {
@@ -61,13 +64,38 @@ export function deriveFundingCalendar({
       pairs.set(tx.transferId, rows);
     }
   const entries: FundingEntry[] = [];
+  const purchases = new Set(reinvestments.values());
   for (const tx of transactions) {
     if (!tx.eligible || tx.date < from || tx.date > to || !(tx.amount > 0)) continue;
     const source = byId.get(tx.accountId);
     if (!source) continue;
+    if (source.role === 'Investments') {
+      if (purchases.has(tx.id)) continue;
+      const pairedTransactionId = reinvestments.get(tx.id);
+      if (pairedTransactionId) {
+        entries.push({
+          id: tx.id,
+          pairedTransactionId,
+          date: tx.date,
+          group: 'Investments',
+          label: tx.note || source.name,
+          amount: tx.amount,
+          currency: tx.currency,
+          note: 'Likely reinvestment · ' + source.name,
+          activityOnly: true,
+        });
+        continue;
+      }
+    }
     const emit = (group: Role, label: string, amount: number, note: string, activityOnly = false) =>
       entries.push({
-        id: tx.id, date: tx.date, group, label, amount, currency: tx.currency, note,
+        id: tx.id,
+        date: tx.date,
+        group,
+        label,
+        amount,
+        currency: tx.currency,
+        note,
         ...(activityOnly ? { activityOnly } : {}),
       });
     if (tx.type === Type.income) {
@@ -86,7 +114,8 @@ export function deriveFundingCalendar({
     if (
       isReturnOrAwardDescription(tx.note) &&
       !(source.role === 'Investments' && tx.nature === Nature.not_transfer && !tx.transferId)
-    ) continue;
+    )
+      continue;
     if (tx.nature === Nature.transfer_to_portfolio && !tx.transferId) {
       if (source.role !== 'Investments')
         emit(

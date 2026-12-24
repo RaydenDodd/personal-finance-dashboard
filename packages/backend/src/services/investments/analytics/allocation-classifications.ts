@@ -1,3 +1,4 @@
+import { planFundCode } from '@bt/shared/types/investment-plan-funds';
 import { ASSET_CLASS } from '@bt/shared/types/investments';
 
 import { definitionFor } from '../composition/registry';
@@ -46,6 +47,7 @@ export function geographyForCountry(country: string | null) {
 
 export function investmentType(holding: { isFund: boolean; symbol: string; name: string; assetClass?: string }) {
   if (holding.isFund) {
+    if (planFundCode(holding.symbol)) return 'Retirement plan funds';
     if (['FSKAX', 'VWNAX', 'VWNFX'].includes(holding.symbol) || /\bmutual fund\b/i.test(holding.name))
       return 'Mutual funds';
     if (/\betf\b|exchange.traded fund/i.test(holding.name) || definitionFor(holding.symbol))

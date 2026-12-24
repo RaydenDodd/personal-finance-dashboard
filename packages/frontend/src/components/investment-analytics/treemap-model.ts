@@ -1,4 +1,6 @@
 import type { InvestmentAnalytics, InvestmentHolding } from '@bt/shared/types/investment-analytics';
+import { easternDate } from '@bt/shared/types/investment-market';
+import { investmentLabel, PLAN_FUNDS, planFundCode } from '@bt/shared/types/investment-plan-funds';
 
 import { chartNumber } from './chart-model';
 import { usesCustomPositionPeriod } from './performers-model';
@@ -10,6 +12,8 @@ export interface InvestmentTreemapRow {
   value: number | null;
   size: number;
   change: number | null;
+  partial?: boolean;
+  priorSession?: boolean;
   gain?: number | null;
   group: string;
   weight: number | null;
@@ -48,7 +52,7 @@ export function investmentTreemapRows(
           {
             id: row.id,
             name: row.name,
-            symbol: row.symbol,
+            symbol: investmentLabel(row.symbol),
             value: Number(row.totalValue),
             size: Number(row.totalValue),
             change: null,
@@ -61,13 +65,13 @@ export function investmentTreemapRows(
       return row.contributions.map((source, index) => ({
         id: `${row.id}:${source.portfolioId}:${index}`,
         name: row.name,
-        symbol: row.symbol,
+        symbol: investmentLabel(row.symbol),
         value: Number(source.value),
         size: Number(source.value),
         change: null,
         group: portfolioGroup(source.portfolioId),
         weight: weight(Number(source.value)),
-        description: `${source.portfolioName} · ${source.fundSymbol ? `Indirect through ${source.fundSymbol}` : 'Direct position'} · ${money(Number(source.value))}`,
+        description: `${source.portfolioName} · ${source.fundSymbol ? `Indirect through ${investmentLabel(source.fundSymbol)}` : 'Direct position'} · ${money(Number(source.value))}`,
         asOf: source.asOf,
       }));
     });
@@ -106,9 +110,27 @@ export function investmentTreemapRows(
       const periodKey = usesCustomPositionPeriod(settings, String(settings.colorBy))
         ? 'custom'
         : String(settings.colorBy);
+      const change = securityReturn(row, position.costBasis, position.unrealizedGain);
+      const plan = planFundCode(row.symbol);
+      const prior =
+        periodKey === 'daily' && change == null && (!settings.through || settings.through === easternDate())
+          ? row.planNavReturns?.priorSession
+          : undefined;
+      const nav = prior ?? row.planNavReturns?.[periodKey];
       const priceOnly =
-        row.personalReturns?.[periodKey as keyof NonNullable<InvestmentHolding['personalReturns']>] == null &&
-        row.periodReturns?.[periodKey as keyof NonNullable<InvestmentHolding['periodReturns']>] != null;
+        periodKey === 'daily'
+          ? row.dailyChangePercent == null && !!nav
+          : row.personalReturns?.[periodKey as keyof NonNullable<InvestmentHolding['personalReturns']>] == null &&
+            (!!nav || row.periodReturns?.[periodKey as keyof NonNullable<InvestmentHolding['periodReturns']>] != null);
+
+      const coverage =
+        nav && (nav.partial || priceOnly)
+          ? `${prior ? 'Prior session ' : nav.partial ? 'Partial ' : ''}NAV return · ${nav.from} to ${nav.through}. `
+          : plan && change == null && settings.colorBy && !['unrealized', 'all'].includes(periodKey)
+            ? 'No matching plan NAVs for this period. '
+            : priceOnly
+              ? 'Price-only return (position history incomplete). '
+              : '';
 
       const value = chartNumber(position.marketValue);
       const size =
@@ -119,15 +141,18 @@ export function investmentTreemapRows(
             : value;
       return {
         id: split ? `${row.id}:${position.portfolioId}` : row.id,
-        name: row.name,
-        symbol: row.symbol,
+        name: plan ? PLAN_FUNDS[plan].name : row.name,
+        symbol: investmentLabel(row.symbol),
         value,
         size: size ?? 0,
-        change: securityReturn(row, position.costBasis, position.unrealizedGain),
-        gain:
-          !settings.colorBy || ['unrealized', 'all'].includes(String(settings.colorBy))
+        change: nav?.partial ? chartNumber(nav.percent) : (change ?? chartNumber(nav?.percent)),
+        partial: nav?.partial,
+        priorSession: !!prior,
+        gain: nav?.partial
+          ? null
+          : !settings.colorBy || ['unrealized', 'all'].includes(String(settings.colorBy))
             ? chartNumber(position.unrealizedGain)
-            : settings.colorBy === 'daily'
+            : periodKey === 'daily'
               ? chartNumber(position.dailyChange)
               : split
                 ? null
@@ -140,8 +165,8 @@ export function investmentTreemapRows(
           ? portfolioGroup(position.portfolioId)
           : String((row as unknown as Record<string, unknown>)[String(settings.grouping)] ?? 'Unknown'),
         weight: split ? weight(value) : chartNumber(row.weight),
-        description: `${priceOnly ? 'Price-only return (position history incomplete). ' : ''}${split ? position.portfolioName + ' · ' : ''}Direct holding · price ${money(chartNumber(row.price), row.currencyCode)} · average cost ${money(chartNumber(position.averageCost), row.currencyCode)}`,
-        asOf: row.priceDate,
+        description: `${coverage}${split ? position.portfolioName + ' · ' : ''}${plan ? 'Retirement plan · latest NAV' : 'Direct holding · price'} ${money(chartNumber(row.price), row.currencyCode)} · average cost ${money(chartNumber(position.averageCost), row.currencyCode)}`,
+        asOf: plan ? (row.priceDate?.slice(0, 10) ?? null) : row.priceDate,
       };
     });
   });

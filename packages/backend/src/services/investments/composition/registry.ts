@@ -1,3 +1,5 @@
+import { planFundCode } from '@bt/shared/types/investment-plan-funds';
+
 /** Source access policy and SEC identities, separate from native position/security records. */
 export type CompositionAdapter =
   | 'sec-nport'
@@ -201,6 +203,7 @@ export const isCompositionIdentityConflict = (security: {
   security.cusip !== '19423L672' &&
   security.isin !== 'US19423L6728';
 export const isFundSecurity = (s: { symbol: string | null; name: string | null }) =>
+  !!planFundCode(s.symbol) ||
   !!definitionFor(s.symbol ?? '') ||
   /\b(etf|mutual fund|index fund|total market index|stock market index|ishares|vanguard|spdr)\b|\binvesco\b.*\b(fund|trust|index|portfolio)\b/i.test(
     s.name ?? '',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { investmentLabel } from '@bt/shared/types/investment-plan-funds';
 import { computed, ref } from 'vue';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import SecurityHistory from './security-history.vue';
@@ -39,13 +40,15 @@ const rows = computed(() =>
     .filter(
       (row) =>
         (!props.securityId || row.securityId === props.securityId || row.symbol === props.securityId) &&
-        `${row.symbol} ${row.name} ${row.securityType}`.toLowerCase().includes(query.value.toLowerCase()),
+        `${row.symbol} ${investmentLabel(row.symbol)} ${row.name} ${row.securityType}`
+          .toLowerCase()
+          .includes(query.value.toLowerCase()),
     )
     .sort((a, b) => {
       const key = sort.value as keyof InvestmentHolding;
       return (
         (key === 'symbol'
-          ? a.symbol.localeCompare(b.symbol)
+          ? investmentLabel(a.symbol).localeCompare(investmentLabel(b.symbol))
           : (chartNumber(a[key]) ?? -Infinity) - (chartNumber(b[key]) ?? -Infinity)) * direction.value
       );
     }),
@@ -59,13 +62,13 @@ const percent = (value: string | null) => (value == null ? 'Unknown' : `${Number
 const signed = (value: string | null) =>
   value == null ? 'text-muted-foreground' : Number(value) >= 0 ? 'text-app-income-color' : 'text-app-expense-color';
 const basisReason = (row: InvestmentHolding) =>
-  `${row.symbol}: verified opening lots or reported tax basis are missing. Import a brokerage cost-basis or tax-lot export.`;
+  `${investmentLabel(row.symbol)}: verified opening lots or reported tax basis are missing. Import a brokerage cost-basis or tax-lot export.`;
 const quoteReason = (row: InvestmentHolding) =>
-  `${row.symbol}: a supported quote is missing. Refresh prices or verify its provider ticker in Securities.`;
+  `${investmentLabel(row.symbol)}: a supported quote is missing. Refresh prices or verify its provider ticker in Securities.`;
 const gainReason = (row: InvestmentHolding) => (row.marketValue === null ? quoteReason(row) : basisReason(row));
 const dailyReason = (row: InvestmentHolding) =>
   row.dailyChangeReason ??
-  `${row.symbol}: paired session closes or same-day trades are missing. Refresh price history and import any missing trade records.`;
+  `${investmentLabel(row.symbol)}: paired session closes or same-day trades are missing. Refresh price history and import any missing trade records.`;
 const quoteLabel = (row: InvestmentHolding) =>
   !row.priceDate
     ? 'No quote timestamp'
@@ -103,7 +106,7 @@ function sortBy(key: string) {
         <article v-for="row in shown" :key="row.id" class="rounded-md border p-3 text-xs">
           <div class="flex min-w-0 items-start justify-between gap-2">
             <div class="min-w-0">
-              <strong>{{ row.symbol }}</strong>
+              <strong>{{ investmentLabel(row.symbol) }}</strong>
               <p class="text-muted-foreground mt-0.5 truncate">{{ row.name }}</p>
             </div>
             <strong class="shrink-0"
@@ -175,12 +178,12 @@ function sortBy(key: string) {
             <button
               class="text-primary-text underline"
               @click="showHistory(row)"
-              :aria-label="'Price history for ' + row.symbol"
+              :aria-label="'Price history for ' + investmentLabel(row.symbol)"
             >
               Price history</button
             ><button
               class="text-primary-text underline"
-              :aria-label="'Accounts holding ' + row.symbol"
+              :aria-label="'Accounts holding ' + investmentLabel(row.symbol)"
               @click="
                 expanded = expanded.includes(row.id) ? expanded.filter((id) => id !== row.id) : [...expanded, row.id]
               "
@@ -226,14 +229,15 @@ function sortBy(key: string) {
                   type="button"
                   class="min-w-30 text-left"
                   :aria-expanded="expanded.includes(row.id)"
-                  :aria-label="'Accounts holding ' + row.symbol"
+                  :aria-label="'Accounts holding ' + investmentLabel(row.symbol)"
                   @click="
                     expanded = expanded.includes(row.id)
                       ? expanded.filter((id) => id !== row.id)
                       : [...expanded, row.id]
                   "
                 >
-                  <span class="font-semibold">{{ expanded.includes(row.id) ? '▾' : '▸' }} {{ row.symbol }}</span
+                  <span class="font-semibold"
+                    >{{ expanded.includes(row.id) ? '▾' : '▸' }} {{ investmentLabel(row.symbol) }}</span
                   ><span class="text-muted-foreground mt-0.5 block max-w-44 truncate">{{ row.name }}</span
                   ><span class="text-muted-foreground block text-[10px]"
                     >{{ row.securityType }} · {{ row.currencyCode }} · {{ row.exchange ?? 'Exchange unknown' }} ·
@@ -273,7 +277,7 @@ function sortBy(key: string) {
                 <UnavailableValue
                   v-if="row.realizedGain === null"
                   :reason="
-                    row.symbol +
+                    investmentLabel(row.symbol) +
                     ': sales or opening tax lots are incomplete. Import the full transaction and lot history.'
                   "
                 /><template v-else>{{ money(row.realizedGain) }}</template>
@@ -291,10 +295,10 @@ function sortBy(key: string) {
               <td colspan="11" class="bg-muted/25 px-5 py-3">
                 <button
                   class="text-primary-text mb-3 underline"
-                  :aria-label="'Price history for ' + row.symbol"
+                  :aria-label="'Price history for ' + investmentLabel(row.symbol)"
                   @click="showHistory(row)"
                 >
-                  View {{ row.symbol }} price history
+                  View {{ investmentLabel(row.symbol) }} price history
                 </button>
                 <div
                   v-for="account in row.accounts"

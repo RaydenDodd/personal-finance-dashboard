@@ -1,12 +1,23 @@
-import { ACCOUNT_CATEGORIES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, ACCOUNT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
 import Accounts from '@models/accounts.model';
 import { AccessPolicy, PlannedPolicy, findTransactions } from '@models/transactions-query';
 import Transactions from '@models/transactions.model';
 import { endOfDay } from 'date-fns';
-import { FindAttributeOptions, Includeable, Op, Order, WhereOptions, col, fn, literal, where as sqlWhere } from 'sequelize';
+import {
+  FindAttributeOptions,
+  Includeable,
+  Op,
+  Order,
+  WhereOptions,
+  col,
+  fn,
+  literal,
+  where as sqlWhere,
+} from 'sequelize';
 
 import { CategoryRefundPair, resolveRefundPairs } from './category-allocation';
 import { BROKERAGE_PAYMENT_DESCRIPTIONS, SPENDABLE_ACCOUNT_CATEGORIES } from './household-spending-policy';
+import { WINDSOR_FUNDS, matchReinvestments, reinvestmentFields } from './investment-reinvestments';
 
 export const HOUSEHOLD_SPENDING_EXCLUDED_ACCOUNT_CATEGORIES = [
   ACCOUNT_CATEGORIES.investment,
@@ -53,7 +64,7 @@ interface StatsTransactionsOptions {
   include?: Includeable[];
   /** Excludes asset-account activity when a report measures household spending. */
   excludedAccountCategories?: string[];
-  /** Exclude asset account expenses without removing income. */
+  /** Exclude asset account expenses and paired reinvestments, retaining cash income. */
   householdSpending?: boolean;
   order?: Order;
 }
@@ -155,6 +166,37 @@ export const statsTransactions = async ({
     excludeFromStatsWhere,
   ];
 
+  if (householdSpending) {
+    // The regular household query removes brokerage expenses and may filter by category.
+    // Match both legs within the caller's scope before those filters hide the purchase.
+    const candidates = await findTransactions({
+      access,
+      planned: 'exclude',
+      balanceAdjustments: 'exclude',
+      transfers: 'exclude',
+      completeness: 'all',
+      attributes: [...reinvestmentFields],
+      include: [
+        {
+          model: Accounts,
+          attributes: [],
+          where: { accountCategory: ACCOUNT_CATEGORIES.investment, excludeFromStats: false },
+        },
+      ],
+      where: {
+        accountType: ACCOUNT_TYPES.simplefin,
+        [Op.and]: [
+          ...(timeWhere ? [timeWhere] : []),
+          sqlWhere(fn('jsonb_extract_path_text', col('Transactions.externalData'), 'syncNote'), {
+            [Op.in]: WINDSOR_FUNDS,
+          }),
+        ],
+      },
+    });
+    const pairs = matchReinvestments(candidates);
+    if (pairs.size) fragments.push({ id: { [Op.notIn]: [...pairs.keys()] } });
+  }
+
   const rows = await findTransactions({
     access,
     planned,
@@ -191,10 +233,10 @@ export const statsTransactions = async ({
                 ],
               }
             : excludedAccountCategories?.length
-            ? {
-                [Op.or]: [{ accountCategory: { [Op.notIn]: excludedAccountCategories } }, { accountCategory: null }],
-              }
-            : {}),
+              ? {
+                  [Op.or]: [{ accountCategory: { [Op.notIn]: excludedAccountCategories } }, { accountCategory: null }],
+                }
+              : {}),
         },
         attributes: [],
       },

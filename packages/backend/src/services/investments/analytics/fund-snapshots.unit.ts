@@ -23,6 +23,24 @@ describe('dated composition validation and provenance', () => {
   it('accepts partial coverage as partial instead of normalizing', () => {
     expect(fundSnapshotSchema.parse(input).holdings[0]?.weight).toBe('40');
   });
+  it('keeps complete, independently rounded allocation summaries separate from partial holdings', () => {
+    const sector = [
+      { label: 'Industrials', weight: '12.34' },
+      { label: 'Other', weight: '87.65' },
+    ];
+    const parsed = fundSnapshotSchema.parse({ ...input, allocationWeights: { sector } });
+    expect(parsed.allocationWeights?.sector).toEqual(sector);
+    expect(parsed.holdings).toEqual(input.holdings);
+    for (const allocationWeights of [
+      { invented: sector },
+      { sector: [] },
+      { sector: [sector[0]] },
+      { sector: [...sector, { label: 'other', weight: '0.01' }] },
+      { marketCap: [...sector, { label: 'Negative', weight: '-0.01' }] },
+      { region: [...sector, { label: 'Over', weight: '5' }] },
+    ])
+      expect(fundSnapshotSchema.safeParse({ ...input, allocationWeights }).success).toBe(false);
+  });
   it('rejects duplicate identities, excess weights, negative and future weights/dates', () => {
     expect(fundSnapshotSchema.safeParse({ ...input, holdings: [...input.holdings, ...input.holdings] }).success).toBe(
       false,
