@@ -1,4 +1,4 @@
-import { TRANSACTION_TYPES } from '@bt/shared/types';
+import { type RecordId, TRANSACTION_TYPES } from '@bt/shared/types';
 import { describe, expect, it } from '@jest/globals';
 
 import { hasExplicitTransferDescription, hasTransferPairEvidence } from './transfer-matching';
@@ -6,10 +6,14 @@ import { hasExplicitTransferDescription, hasTransferPairEvidence } from './trans
 describe('card payment pairs', () => {
   const debit = {
     transactionType: TRANSACTION_TYPES.expense,
-    accountId: 'bank',
+    accountId: 'bank' as RecordId,
     note: 'Transfer To Credit Card -1234',
   };
-  const credit = { transactionType: TRANSACTION_TYPES.income, accountId: 'card', note: 'NFO PAYMENT RECEIVED' };
+  const credit = {
+    transactionType: TRANSACTION_TYPES.income,
+    accountId: 'card' as RecordId,
+    note: 'NFO PAYMENT RECEIVED',
+  };
   const accountSuffixes = new Map([['card', '1234']]);
 
   it('accepts either arrival order with a matching, unique destination', () => {

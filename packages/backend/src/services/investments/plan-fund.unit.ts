@@ -1,4 +1,4 @@
-import { investmentLabel, planFundCode } from '@bt/shared/types/investment-plan-funds';
+import { investmentLabel, planFundCode, type PlanFundCode } from '@bt/shared/types/investment-plan-funds';
 import { INVESTMENT_TRANSACTION_CATEGORY as Category } from '@bt/shared/types/investments';
 import { describe, expect, it } from '@jest/globals';
 
@@ -6,13 +6,13 @@ import { isPlanFund, planFundIdentity, planFundMandate, planNavReturns, planNavS
 import { resolveSettlement } from './transactions/settlement-utils';
 
 describe('Plan NAV imports', () => {
-  it.each([
+  it.each<[PlanFundCode, string, string, string]>([
     ['RTX-SP500', 'RTX S&P 500', 'Large cap', 'US'],
     ['RTX-SMALL', 'RTX Small Cap', 'Small cap', 'US'],
     ['RTX-INTL', 'RTX Intl', 'Diversified (plan mandate)', 'Developed ex-US'],
     ['RTX-ESOP', 'RTX ESOP', 'Large cap', 'US'],
     ['RTX-STOCK', 'RTX Stock', 'Large cap', 'US'],
-  ] as const)('keeps %s scoped while classifying its mandate', (code, label, marketCap, country) => {
+  ])('keeps %s scoped while classifying its mandate', (code, label, marketCap, country) => {
     const { symbol } = planFundIdentity('a', code);
     expect(planFundCode(symbol)).toBe(code);
     expect(investmentLabel(symbol)).toBe(label);
