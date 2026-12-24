@@ -1,5 +1,5 @@
 import type { PayrollDashboard } from '@bt/shared/types/payroll';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive, ref } from 'vue';
 
@@ -170,13 +170,38 @@ describe('actual payroll components', () => {
     expect(wrapper.text()).toContain('Unavailable');
     expect(wrapper.text()).not.toContain('$2,250.00');
   });
-  it('shows all salary presets directly, including MAX, and keeps custom ranges available', () => {
+  it('offers salary presets and applies a custom range from the date picker', async () => {
     const wrapper = mount(DateRange, {
       props: { modelValue: { preset: 'all', from: '2024-01-01', through: '2026-11-19' }, earliest: '2024-01-01' },
+      attachTo: document.body,
     });
-    const labels = wrapper.findAll('button').map((button) => button.text());
-    for (const preset of ['1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', 'MAX']) expect(labels).toContain(preset);
-    expect(wrapper.find('[aria-label="Custom payroll date range"]').exists()).toBe(true);
+    try {
+      await wrapper.get('[aria-label="Choose payroll date range"]').trigger('click');
+      await flushPromises();
+      const picker = new DOMWrapper(document.body).get('[role="dialog"]');
+      const presets = picker.get('[aria-label="Date presets"]');
+      expect(presets.findAll('button').map((button) => button.text())).toEqual([
+        '1W',
+        '1M',
+        '3M',
+        '6M',
+        'YTD',
+        '1Y',
+        '2Y',
+        '5Y',
+        'MAX',
+      ]);
+      expect(presets.get('[aria-pressed="true"]').text()).toBe('MAX');
+      const [from, through] = picker.findAll('input[type="date"]');
+      await from!.setValue('2024-04-01');
+      await through!.setValue('2024-06-30');
+      await picker.get('form').trigger('submit');
+      expect(wrapper.emitted('update:modelValue')).toEqual([
+        [{ preset: 'custom', from: '2024-04-01', through: '2024-06-30' }],
+      ]);
+    } finally {
+      wrapper.unmount();
+    }
   });
   it('edits a private clone and closes payroll settings after a successful save', async () => {
     const original = reactive(data());

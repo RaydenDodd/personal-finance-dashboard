@@ -18,6 +18,20 @@ describe('aggregateBalanceTrendData', () => {
       ],
     ],
     [
+      'keeps statement dates and carries a zero balance through the daylight saving transition',
+      [
+        { date: '2024-03-12T00:00:00.000Z', amount: 60, accountId: '1' },
+        { date: '2024-03-09', amount: 100, accountId: '1' },
+        { date: '2024-03-10T00:00:00.000Z', amount: 0, accountId: '1' },
+      ],
+      [
+        { date: '2024-03-09', amount: 100 },
+        { date: '2024-03-10', amount: 0 },
+        { date: '2024-03-11', amount: 0 },
+        { date: '2024-03-12', amount: 60 },
+      ],
+    ],
+    [
       'handle simple dataset',
       [
         { date: '2021-01-01', amount: 100, accountId: '1' },
