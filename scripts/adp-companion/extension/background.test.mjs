@@ -28,10 +28,10 @@ globalThis.chrome = {
   },
 };
 const { trustedSender } = await import('./background.js');
-const sender = { url: 'https://raydenfinance.duckdns.org/income', tab: { id: 4 }, frameId: 0 };
-test('only the two pinned finance origins and top-level frames can start native messaging', async () => {
+const sender = { url: 'https://moneymatter.raydendodd.com/income', tab: { id: 4 }, frameId: 0 };
+test('only the current top-level MoneyMatter origin can start native messaging', async () => {
   assert.ok(trustedSender(sender));
-  assert.ok(trustedSender({ ...sender, url: 'https://moneymatter.raydendodd.com/income' }));
+  assert.ok(!trustedSender({ ...sender, url: 'https://raydenfinance.duckdns.org/income' }));
   for (const value of [
     { ...sender, url: 'https://travel.raydendodd.com' },
     { ...sender, url: 'https://moneymatter.raydendodd.com.evil.example' },
@@ -46,7 +46,7 @@ test('only the two pinned finance origins and top-level frames can start native 
   const manifest = JSON.parse(await fs.readFile(new URL('./manifest.json', import.meta.url), 'utf8'));
   assert.deepEqual(manifest.permissions, ['nativeMessaging']);
   assert.equal(manifest.host_permissions, undefined);
-  const origins = ['https://raydenfinance.duckdns.org', 'https://moneymatter.raydendodd.com'];
+  const origins = ['https://moneymatter.raydendodd.com'];
   assert.deepEqual(
     manifest.externally_connectable.matches,
     origins.map((origin) => origin + '/*'),

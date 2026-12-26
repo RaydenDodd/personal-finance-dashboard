@@ -7,7 +7,7 @@ const { wipe, mark, assign } = vi.hoisted(() => ({
 vi.mock('@/lib/query-client', () => ({ queryClient: {} }));
 vi.mock('@/lib/query-persister', () => ({ resetQueryCaches: wipe }));
 vi.mock('@/lib/connection-status', () => ({ markConnectionUnavailable: mark }));
-const origin = 'https://raydenfinance.duckdns.org';
+const origin = 'https://moneymatter.raydendodd.com';
 const response = () => new Response(null, { status: 401, headers: { 'X-Finance-Authentication': 'required' } });
 
 describe('expired MFA response handling', () => {

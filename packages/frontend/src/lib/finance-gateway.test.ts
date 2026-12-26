@@ -8,19 +8,17 @@ import {
 } from './finance-gateway';
 
 describe('finance gateway boundary', () => {
-  it.each(['https://moneymatter.raydendodd.com', 'https://raydenfinance.duckdns.org'])(
-    'keeps login and logout on %s',
-    (origin) => {
-      const target = `${origin}/personal-finance?to=2026-11-01#history`;
-      const login = new URL(financeGatewayLoginUrl(target)!);
-      expect(login.origin).toBe(origin);
-      expect(financeGatewayLogoutUrl(origin)).toBe(origin + '/authelia/logout');
-      expect(login.pathname).toBe('/authelia/');
-      expect(login.searchParams.get('rd')).toBe(target);
-    },
-  );
+  it.each(['https://moneymatter.raydendodd.com'])('keeps login and logout on %s', (origin) => {
+    const target = `${origin}/personal-finance?to=2026-11-01#history`;
+    const login = new URL(financeGatewayLoginUrl(target)!);
+    expect(login.origin).toBe(origin);
+    expect(financeGatewayLogoutUrl(origin)).toBe(origin + '/authelia/logout');
+    expect(login.pathname).toBe('/authelia/');
+    expect(login.searchParams.get('rd')).toBe(target);
+  });
 
   it.each([
+    'https://raydenfinance.duckdns.org',
     'http://localhost:8095',
     'http://192.168.0.32:8095',
     'https://raydenfinance.duckdns.org.attacker.example',

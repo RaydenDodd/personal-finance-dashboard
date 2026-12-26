@@ -18,8 +18,8 @@ describe('retiring private offline storage', () => {
     vi.stubGlobal('navigator', {
       serviceWorker: {
         getRegistrations: vi.fn().mockResolvedValue([
-          { scope: 'https://raydenfinance.duckdns.org/', unregister },
-          { scope: 'https://raydenfinance.duckdns.org/authelia/', unregister: portalUnregister },
+          { scope: 'https://moneymatter.raydendodd.com/', unregister },
+          { scope: 'https://moneymatter.raydendodd.com/authelia/', unregister: portalUnregister },
         ]),
       },
     });

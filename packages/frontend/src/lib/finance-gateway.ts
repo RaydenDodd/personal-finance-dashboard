@@ -1,9 +1,7 @@
 /** The public gateway is deliberately independent of private LAN/SSH authentication. */
 export const FINANCE_PUBLIC_ORIGIN = 'https://moneymatter.raydendodd.com';
 
-// Both installations must return to their own portal during the issuer migration.
-export const isFinanceGatewayOrigin = (origin: string): boolean =>
-  origin === FINANCE_PUBLIC_ORIGIN || origin === 'https://raydenfinance.duckdns.org';
+export const isFinanceGatewayOrigin = (origin: string): boolean => origin === FINANCE_PUBLIC_ORIGIN;
 
 export const financeGatewayLoginUrl = (href: string): string | null => {
   const current = new URL(href);
