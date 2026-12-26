@@ -110,7 +110,6 @@ const selectedRow = computed(() =>
 
 const gridRef = ref<HTMLElement | null>(null);
 const handleRef = ref<HTMLElement | null>(null);
-const panelRef = ref<HTMLElement | null>(null);
 const viewportRef = ref<HTMLElement | null>(null);
 
 useSwipe(viewportRef, {
@@ -146,7 +145,7 @@ const {
   isSwiping,
   direction: swipeDirection,
   distanceY,
-} = usePointerSwipe(panelRef, {
+} = usePointerSwipe(handleRef, {
   threshold: SWIPE_THRESHOLD,
   onSwipeStart: () => {
     isSwiped = false;
@@ -200,13 +199,12 @@ const isPanelRaised = computed(() => !weekOnly.value || isDragging.value);
 
 <template>
   <div :class="cn('flex flex-col', compact && 'relative')" :style="footprintStyle">
-    <!-- The whole panel is the drag target; touch-none! beats the pan-y that usePointerSwipe sets inline, so the page doesn't take the drag. -->
+    <!-- Only the handle owns vertical drags. The dates allow native scrolling and horizontal period swipes. -->
     <div
-      ref="panelRef"
       :class="
         cn(
           'flex flex-1 flex-col',
-          compact && 'bg-card touch-none! px-2 select-none',
+          compact && 'calendar-strip bg-card touch-pan-y px-2 select-none',
           isCollapsing && 'absolute inset-x-0 top-0 z-10',
           isPanelRaised && compact && 'border-border rounded-b-xl border-b shadow-lg',
         )
@@ -231,7 +229,15 @@ const isPanelRaised = computed(() => !weekOnly.value || isDragging.value);
       </div>
 
       <div
-        :class="cn('flex flex-col', compact ? ['overflow-hidden transition-[height]', motionClass] : 'flex-1')"
+        :class="
+          cn(
+            'flex flex-col',
+            compact ? ['overflow-hidden transition-[height]', motionClass] : 'flex-1',
+            compact &&
+              !weekOnly &&
+              'max-h-[calc(var(--app-viewport-height,100dvh)-var(--header-height)-var(--calendar-pinned-header)-4.5rem)] overflow-y-auto overscroll-contain',
+          )
+        "
         ref="viewportRef"
         :style="viewportStyle"
       >
@@ -322,7 +328,7 @@ const isPanelRaised = computed(() => !weekOnly.value || isDragging.value);
         </div>
       </div>
 
-      <div v-if="compact" ref="handleRef" class="flex justify-center pb-1">
+      <div v-if="compact" ref="handleRef" class="calendar-handle flex touch-none! justify-center pb-1">
         <Button
           variant="ghost"
           size="sm"
@@ -337,3 +343,24 @@ const isPanelRaised = computed(() => !weekOnly.value || isDragging.value);
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Keep the dates and feed visible together on a rotated phone. */
+@media (max-height: 500px) and (pointer: coarse) and (max-width: 1000px) {
+  .calendar-strip {
+    padding-right: 3.25rem;
+  }
+
+  .calendar-handle {
+    position: absolute;
+    top: 0.625rem;
+    right: 0.25rem;
+    height: 0;
+    padding-bottom: 0;
+  }
+
+  .calendar-handle button {
+    width: 44px;
+  }
+}
+</style>

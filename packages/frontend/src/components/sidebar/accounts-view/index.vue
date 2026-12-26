@@ -28,6 +28,8 @@ import PortfoliosList from './portfolios-list.vue';
 import SidebarCollapsibleSection from './sidebar-collapsible-section.vue';
 import VenturesList from './ventures-list.vue';
 
+const props = defineProps<{ mobileView?: boolean }>();
+
 const {
   accountGroups,
   isLoading,
@@ -118,13 +120,14 @@ const scrollSectionIntoView = async (sectionEl: HTMLElement | undefined) => {
 
 // When a section expands, wait for its open animation to settle, then bring its header into view.
 const onSectionExpand = async ({ headerEl, wrapperEl }: { headerEl?: HTMLElement; wrapperEl?: HTMLElement }) => {
+  if (props.mobileView) return;
   await waitForAnimationEnd(wrapperEl, 'collapsible-down');
   await scrollSectionIntoView(headerEl);
 };
 </script>
 
 <template>
-  <div class="flex min-h-25 flex-1 flex-col gap-1.5 overflow-y-hidden">
+  <div class="flex flex-col gap-1.5" :class="!mobileView && 'min-h-25 flex-1 overflow-y-hidden'">
     <div v-if="orderedVisibleSections.length" class="flex items-center justify-between px-1">
       <button
         type="button"
@@ -170,7 +173,11 @@ const onSectionExpand = async ({ headerEl, wrapperEl }: { headerEl?: HTMLElement
       </Popover.Popover>
     </div>
 
-    <ScrollArea ref="scrollAreaRef" :scroll-area-id="SCROLL_AREA_IDS.sidebarAccounts" class="flex-1">
+    <component
+      :is="mobileView ? 'div' : ScrollArea"
+      ref="scrollAreaRef"
+      v-bind="mobileView ? {} : { scrollAreaId: SCROLL_AREA_IDS.sidebarAccounts, class: 'flex-1' }"
+    >
       <template v-if="isLoading">
         <AccountsSkeleton />
       </template>
@@ -187,7 +194,7 @@ const onSectionExpand = async ({ headerEl, wrapperEl }: { headerEl?: HTMLElement
           v-model:open="isBankAccountsOpen"
           :icon="LayersIcon"
           :label="$t('sidebar.accountsView.bankAccounts')"
-          top-class="top-0"
+          :top-class="mobileView ? undefined : 'top-0'"
           @expand="onSectionExpand"
         >
           <template v-if="baseCurrencyCode" #trailing>
@@ -210,8 +217,8 @@ const onSectionExpand = async ({ headerEl, wrapperEl }: { headerEl?: HTMLElement
           :icon="SIDEBAR_SECTION_META[section].icon"
           :label="$t(SIDEBAR_SECTION_META[section].labelKey)"
           :count="sectionSummaries[section].count"
-          :top-class="stickyOffsets[section].top"
-          :bottom-class="stickyOffsets[section].bottom"
+          :top-class="mobileView ? undefined : stickyOffsets[section].top"
+          :bottom-class="mobileView ? undefined : stickyOffsets[section].bottom"
           @expand="onSectionExpand"
         >
           <template v-if="baseCurrencyCode && sectionSummaries[section].total" #trailing>
@@ -231,6 +238,6 @@ const onSectionExpand = async ({ headerEl, wrapperEl }: { headerEl?: HTMLElement
           <LoansList v-else-if="section === 'loans'" />
         </SidebarCollapsibleSection>
       </template>
-    </ScrollArea>
+    </component>
   </div>
 </template>

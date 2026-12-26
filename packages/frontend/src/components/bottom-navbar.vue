@@ -1,7 +1,7 @@
 <template>
   <div
     ref="navbarRef"
-    class="finance-bottom-bar bg-background border-border relative z-40 w-full shrink-0 border-t pt-1"
+    class="finance-bottom-bar bg-card border-border relative z-40 w-full shrink-0 border-t pt-1"
     data-testid="mobile-bottom-bar"
   >
     <nav
@@ -33,7 +33,10 @@
             <span>More</span>
           </button>
         </SheetTrigger>
-        <SheetContent side="bottom" class="h-[85dvh] overflow-y-auto p-0 pb-[env(safe-area-inset-bottom)]">
+        <SheetContent
+          side="bottom"
+          class="finance-mobile-menu h-[min(94dvh,calc(100dvh-env(safe-area-inset-top)))] overflow-hidden p-0 pb-[env(safe-area-inset-bottom)]"
+        >
           <SheetTitle class="sr-only">More navigation</SheetTitle>
           <SheetDescription class="sr-only"
             >Dashboard, recurring payments, settings and all MoneyMatter features.</SheetDescription

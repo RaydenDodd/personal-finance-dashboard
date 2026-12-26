@@ -36,8 +36,9 @@ const onHeaderClick = () => {
   <button
     ref="headerRef"
     type="button"
-    class="bg-background dark:bg-card sticky z-(--z-over-default) flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-semibold hover:bg-[linear-gradient(var(--color-hover),var(--color-hover))]"
-    :class="[topClass, bottomClass]"
+    class="bg-background dark:bg-card flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-semibold hover:bg-[linear-gradient(var(--color-hover),var(--color-hover))]"
+    :class="[(topClass || bottomClass) && 'sticky z-(--z-over-default)', topClass, bottomClass]"
+    :aria-expanded="open"
     @click="onHeaderClick"
   >
     <ChevronRightIcon :class="['size-4 shrink-0 transition-transform duration-200', { 'rotate-90': open }]" />

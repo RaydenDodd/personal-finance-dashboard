@@ -28,8 +28,12 @@ const isRealCommit = /^[0-9a-f]{40}$/.test(commitHash);
 </script>
 
 <template>
-  <div :class="cn('flex flex-col gap-1', elevated && 'bg-card border-border rounded-md border pt-1.5')">
-    <div v-if="$slots.actions" class="flex items-center gap-1 px-3">
+  <div
+    :class="
+      cn('flex gap-1', elevated ? 'bg-card border-border shrink-0 items-center rounded-md border p-1' : 'flex-col')
+    "
+  >
+    <div v-if="$slots.actions" :class="cn('flex items-center', elevated ? 'order-last shrink-0' : 'gap-1 px-3')">
       <slot name="actions" />
     </div>
 
@@ -40,6 +44,7 @@ const isRealCommit = /^[0-9a-f]{40}$/.test(commitHash);
             cn(
               'hover:bg-hover flex items-center rounded-md transition-colors',
               compact ? 'size-10 justify-center' : 'w-full gap-2 px-3 py-2 text-left',
+              elevated && 'min-w-0 flex-1 gap-1.5 px-1.5 py-1',
             )
           "
           :aria-label="compact ? (user?.email ?? undefined) : undefined"

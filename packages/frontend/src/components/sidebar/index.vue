@@ -42,23 +42,34 @@ const { isSupportButtonVisible, openSupport } = useSupportButton();
       @start="startResize"
       @reset="resetWidth"
     />
-    <CardHeader class="h-14 px-4 py-3">
+    <CardHeader class="h-14 shrink-0 px-4 py-3">
       <div class="flex items-center gap-2 text-lg font-semibold tracking-tight">
         <img src="/img/logo.svg" alt="" class="size-6 shrink-0" />
         MoneyMatter
       </div>
     </CardHeader>
     <CardContent class="flex max-h-[calc(100%-56px)] grow flex-col gap-3 px-3 pt-0 pb-3 sm:p-3 sm:pt-0">
-      <!-- Scrolls when many pages sit at the top level, so the footer never leaves the screen. -->
-      <ScrollArea class="-mx-1 flex min-h-0 flex-col" viewport-class="min-h-0 px-1">
-        <nav class="relative isolate grid gap-0.5">
-          <NavigationLinks />
-        </nav>
-      </ScrollArea>
+      <!-- The phone menu scrolls as one list, keeping the profile and close control in reach. -->
+      <div
+        :class="
+          mobileView
+            ? 'finance-mobile-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain'
+            : 'contents'
+        "
+      >
+        <component
+          :is="mobileView ? 'div' : ScrollArea"
+          v-bind="mobileView ? {} : { class: '-mx-1 flex min-h-0 flex-col', viewportClass: 'min-h-0 px-1' }"
+        >
+          <nav class="relative isolate grid gap-0.5">
+            <NavigationLinks />
+          </nav>
+        </component>
 
-      <div class="bg-border/50 mx-1 h-px shrink-0" />
+        <div class="bg-border/50 mx-1 h-px shrink-0" :class="mobileView && 'my-3'" />
 
-      <AccountsView />
+        <AccountsView :mobile-view="mobileView" />
+      </div>
 
       <div v-if="!mobileView" class="bg-border/50 mx-1 h-px shrink-0" />
 

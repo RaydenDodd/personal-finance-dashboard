@@ -59,6 +59,7 @@ import {
   until,
   useElementBounding,
   useElementSize,
+  useResizeObserver,
   useEventListener,
   useLocalStorage,
   useNow,
@@ -132,7 +133,7 @@ const {
   isPanelAttached,
   isPanelFloating,
   isPanelTab,
-} = useFrameLayout({ frameRef, storageKey: 'calendar' });
+} = useFrameLayout({ frameRef, storageKey: 'calendar', forceNarrow: isMobile });
 // The frame measures 0 while it is not rendered (error or empty state), which would read as narrow.
 const isNarrow = computed(() => isFrameNarrow.value && frameRef.value !== null);
 
@@ -249,14 +250,26 @@ const stuckStickyBottom = () => {
 };
 // Explicit navigation puts the anchor day under the strip on the first render that has it.
 let isAnchorScrollPending = false;
+let anchoredScrollTop: number | undefined;
 const settleAnchorScroll = () => {
-  if (!isAnchorScrollPending || !feedRef.value) return;
+  // The first mobile render can still have an unmeasured header and month strip.
+  if (!isAnchorScrollPending || !feedRef.value || !pinnedHeaderHeight.value || !stickyHeight.value) return;
   const anchor = feedDayElement({ dayKey: feedAnchorKey.value });
   if (!anchor) return;
   isAnchorScrollPending = false;
   const gap = parseFloat(getComputedStyle(feedRef.value).paddingTop);
   scrollElement.value?.scrollBy({ top: anchor.getBoundingClientRect().top - gap - stuckStickyBottom() });
+  anchoredScrollTop = scrollElement.value?.scrollTop;
 };
+
+// Font loading and the first collapse to a week can resize the strip after the day was positioned.
+// Re-align only while the user is still at that exact anchor. Never pull a scrolled feed back.
+useResizeObserver([feedRef, stickyRef, pageHeaderRef], () => {
+  if (anchoredScrollTop !== undefined && scrollElement.value?.scrollTop === anchoredScrollTop) {
+    isAnchorScrollPending = true;
+  }
+  settleAnchorScroll();
+});
 
 // A load that adds no days stops the auto-loading, so a quiet stretch can't load every month up to the limit.
 const feedDaysAtLastLoad = ref(-1);
@@ -270,6 +283,7 @@ watch(layers, resetFeedStall);
 const restartFeed = () => {
   resetFeedStall();
   feedAnchorKey.value = selectedDayKey.value;
+  anchoredScrollTop = undefined;
   isAnchorScrollPending = isNarrow.value;
   nextTick(settleAnchorScroll);
 };
@@ -519,7 +533,8 @@ const FEED_SCROLL_THROTTLE_MS = 100;
 /** In week view the strip and summary follow the feed's topmost day, without moving the feed itself. */
 const followFeedScroll = useThrottleFn(
   () => {
-    if (isMonthOpen.value) return;
+    if (isMonthOpen.value || isAnchorScrollPending) return;
+    if (scrollElement.value?.scrollTop !== anchoredScrollTop) anchoredScrollTop = undefined;
     const topDayKey = topVisibleFeedDay()?.dayKey;
     if (!topDayKey || topDayKey === selectedDayKey.value) return;
     selectedDayKey.value = topDayKey;
@@ -912,8 +927,9 @@ const addTransactionOnDay = () => {
       >
         <div v-if="isNarrow" class="flex min-w-0 flex-1 items-center gap-0.5">
           <h1 class="min-w-0 flex-1 truncate text-lg font-bold tracking-tight first-letter:uppercase">
-            {{ monthName }}
-            <span v-if="!isCurrentYear" class="text-muted-foreground font-semibold">{{ yearLabel }}</span>
+            <span class="max-[380px]:hidden">{{ monthName }}</span>
+            <span class="min-[381px]:hidden">{{ format(visibleMonth, 'LLL') }}</span>
+            <span v-if="!isCurrentYear" class="text-muted-foreground font-semibold"> {{ yearLabel }}</span>
           </h1>
           <DesktopOnlyTooltip
             v-if="attentionCount > 0"
@@ -1141,7 +1157,8 @@ const addTransactionOnDay = () => {
             ref="stickyRef"
             :class="
               cn(
-                'flex flex-1 flex-col',
+                'flex flex-col',
+                !isNarrow && 'flex-1',
                 isNarrow &&
                   'bg-card border-border sticky top-[calc(var(--header-height)+var(--calendar-pinned-header))] z-10 border-b',
               )
@@ -1164,8 +1181,9 @@ const addTransactionOnDay = () => {
               />
             </div>
 
+            <!-- WebKit collapses a flex-1 grid to zero when its mobile panel is positioned absolutely. -->
             <MonthGrid
-              class="flex-1"
+              :class="isNarrow ? 'flex-none' : 'flex-1'"
               :days="gridDays"
               :month="visibleMonth"
               :items-by-day="itemsByDay"
@@ -1185,9 +1203,13 @@ const addTransactionOnDay = () => {
               @select="(dayKey) => goToDay({ dayKey })"
             />
 
-            <dl v-if="isNarrow" class="border-border grid grid-cols-3 gap-3 border-t px-4 py-1">
-              <div v-for="stat in compactSummaryStats" :key="stat.key" class="flex min-w-0 items-baseline gap-1">
-                <dt class="text-muted-foreground min-w-0 truncate text-xs font-medium">{{ stat.label }}</dt>
+            <dl v-if="isNarrow" class="border-border grid grid-cols-3 gap-2 border-t px-3 py-1">
+              <div
+                v-for="stat in compactSummaryStats"
+                :key="stat.key"
+                class="flex min-w-0 items-baseline gap-1 max-[480px]:flex-col max-[480px]:gap-0"
+              >
+                <dt class="text-muted-foreground max-w-full min-w-0 truncate text-xs font-medium">{{ stat.label }}</dt>
                 <dd
                   v-if="isItemsLoading"
                   class="bg-muted h-4 w-12 max-w-full shrink-0 animate-pulse self-center rounded"
