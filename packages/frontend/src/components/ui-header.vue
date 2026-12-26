@@ -102,24 +102,6 @@
       <div :class="cn('ml-auto flex shrink-0 items-center', isMobileView ? 'gap-1' : 'gap-2')">
         <HolidayMode v-if="holidayModeLayout !== 'hidden'" :compact="isHolidayModeCompact" />
 
-        <DesktopOnlyTooltip v-if="!isMobileView" :content="$t('header.feedback')" :disabled="!isHeaderBarCompact">
-          <span class="inline-flex">
-            <FeedbackDialog>
-              <Button
-                variant="secondary"
-                :size="isHeaderBarCompact ? 'icon' : 'sm'"
-                :class="['flex items-center gap-1.5', { 'feedback-pulse': isFeedbackPulsing }]"
-                :aria-label="$t('header.feedback')"
-                @mouseenter="onFeedbackEnter"
-                @click="onFeedbackClick"
-              >
-                <FeedbackIcon class="text-primary-text size-4" />
-                <span class="hidden @[890px]/header-bar:inline">{{ $t('header.feedback') }}</span>
-              </Button>
-            </FeedbackDialog>
-          </span>
-        </DesktopOnlyTooltip>
-
         <DesktopOnlyTooltip
           v-if="isSupportButtonVisible && !isMobileView"
           :content="$t('header.support')"
@@ -218,9 +200,6 @@ import { config } from '@/common/config';
 import AccountsRelinkWarning from '@/components/accounts-relink-warning.vue';
 import TrialBanner from '@/components/billing/trial-banner.vue';
 import CountBadge from '@/components/common/count-badge.vue';
-import { useFeedbackAttention } from '@/composable/use-feedback-attention';
-import FeedbackIcon from '@/components/common/icons/feedback-icon.vue';
-import FeedbackDialog from '@/components/dialogs/feedback-dialog.vue';
 import DemoBanner from '@/components/demo/demo-banner.vue';
 import ManageTransactionDialog from '@/components/dialogs/manage-transaction/index.vue';
 import { getHeaderLayout } from '@/components/holiday-mode/get-header-layout';
@@ -392,5 +371,4 @@ const confirmSync = async () => {
 watch(route, () => {
   isMobileSheetOpen.value = false;
 });
-const { isPulsing: isFeedbackPulsing, onEnter: onFeedbackEnter, onClick: onFeedbackClick } = useFeedbackAttention();
 </script>
