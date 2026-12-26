@@ -3,16 +3,18 @@ import { connection } from '@models/index';
 import { getAccountVisibility } from '@services/account-visibility';
 import type { NetWorthHistoryPointMinor } from '@services/stats/get-net-worth-history/types';
 import { generatePeriodBuckets } from '@services/stats/utils';
-import { format } from 'date-fns';
+import { format, parseISO, subMonths } from 'date-fns';
 import { QueryTypes } from 'sequelize';
 
 import type { BankHistoryMapping } from './bank-history';
 import { FINANCE_AUTOMATION_CUTOFF, cents } from './calculations';
+import { cardHistory, loadCardDays, type CardDay } from './card-history';
 import { getFinanceDashboard } from './index';
 import type { FinanceAccount, FinanceSnapshot, HistoryPoint } from './types';
 
 export interface NativeValuation {
   id: string;
+  verified?: boolean;
   nativeAccountId: string;
   date: string;
   balanceCents: number;
@@ -38,6 +40,7 @@ export function assembleRecordedHistory({
   mappings,
   nativeAccounts,
   nativeSnapshots,
+  cardDays = [],
 }: {
   accounts: FinanceAccount[];
   snapshots: FinanceSnapshot[];
@@ -45,6 +48,7 @@ export function assembleRecordedHistory({
   mappings: BankHistoryMapping[];
   nativeAccounts: NativeIdentity[];
   nativeSnapshots: NativeValuation[];
+  cardDays?: CardDay[];
 }): RecordedNetWorthPoint[] {
   const included = accounts.filter((a) => a.included),
     activeNative = nativeAccounts.filter((a) => !a.excludeFromStats && a.currencyCode === 'USD');
@@ -97,26 +101,58 @@ export function assembleRecordedHistory({
     p.netWorth = p.complete && p.liabilitiesTotal !== null ? asMinorUnits(p.assetsTotal + p.liabilitiesTotal) : null;
     return p;
   };
+  const cards = cardHistory(activeNative, nativeSnapshots, cardDays);
+  const addEstimatedCards = (p: RecordedNetWorthPoint, used = new Set<string>()) => {
+    let total = 0;
+    let estimated = false;
+    for (const card of cards) {
+      if (used.has(card.id) || p.valuationDates[card.id] || (card.first && card.first > p.date)) continue;
+      const value = card.estimate(p.date);
+      if (value === undefined) return false;
+      total += value;
+      estimated = true;
+    }
+    if (estimated) {
+      add(p, total, ACCOUNT_CATEGORIES.creditCard, ACCOUNT_CATEGORIES.creditCard);
+      p.liabilitiesEstimated = true;
+    }
+    return true;
+  };
+  // A retirement mark can arrive daily while the rest of the sheet is monthly.
+  // Preserve the real observation dates, never borrowing from a later month.
+  const lastAssets = new Map<string, { value: number; date: string }>();
   const historical = history
     .filter((h) => h.date < FINANCE_AUTOMATION_CUTOFF)
+    .sort((a, b) => a.date.localeCompare(b.date))
     .map((h) => {
       const p = point(h.date, 'imported');
       p.complete = h.complete;
+      const priorMonth = format(subMonths(parseISO(h.date), 1), 'yyyy-MM');
       for (const a of included) {
         const value = h.balances[a.id];
-        if (typeof value !== 'number') continue;
+        const observed = typeof value === 'number' ? { value, date: h.valuationDates[a.id] ?? h.date } : undefined;
+        if (observed && a.balanceKind === 'asset') lastAssets.set(a.id, observed);
+        const mark = observed ?? lastAssets.get(a.id);
+        if (!mark || mark.date.slice(0, 7) < priorMonth || a.currencyCode !== 'USD') continue;
         add(
           p,
-          a.balanceKind === 'liability' ? -Math.abs(cents(value)) : cents(value),
+          a.balanceKind === 'liability' ? -Math.abs(cents(mark.value)) : cents(mark.value),
           a.categoryId,
           a.balanceKind === 'liability' ? ACCOUNT_CATEGORIES.creditCard : undefined,
         );
-        p.valuationDates[a.id] = h.valuationDates[a.id] ?? h.date;
+        p.valuationDates[a.id] = mark.date;
       }
-      // Assets-only source sheets contain no evidence of the debt level, even if it happened to be zero.
+      if (h.missingAccountIds.length) p.complete = h.missingAccountIds.every((id) => !!p.valuationDates[id]);
       p.liabilitiesAvailable = included.some(
         (a) => a.balanceKind === 'liability' && typeof h.balances[a.id] === 'number',
       );
+      // Never layer estimates on top of an imported debt total or treat untracked loans as zero.
+      if (
+        !included.some((a) => a.balanceKind === 'liability') &&
+        !activeNative.some((a) => ['loan', 'overdraft'].includes(a.accountCategory))
+      ) {
+        p.liabilitiesAvailable = addEstimatedCards(p) && p.liabilitiesEstimated === true;
+      }
       return finish(p);
     });
   const latestReporting = (id: string, date: string) =>
@@ -198,11 +234,14 @@ export function assembleRecordedHistory({
       if (s) {
         add(p, Number(s.balanceCents), a.accountCategory, a.accountCategory);
         p.valuationDates[a.id] = s.date;
-      } else p.complete = false;
+      } else if (a.accountCategory !== ACCOUNT_CATEGORIES.creditCard) p.complete = false;
     }
-    p.liabilitiesAvailable = activeNative
-      .filter((a) => ['credit-card', 'loan', 'overdraft'].includes(a.accountCategory))
-      .every((a) => Boolean(latestNative(a.id, date)));
+    p.liabilitiesAvailable =
+      addEstimatedCards(p, usedNative) &&
+      activeNative
+        .filter((a) => ['loan', 'overdraft'].includes(a.accountCategory))
+        .every((a) => Boolean(latestNative(a.id, date)));
+    if (!p.liabilitiesAvailable) p.complete = false;
     return finish(p);
   });
   return [...historical, ...live].sort((a, b) => a.date.localeCompare(b.date));
@@ -255,7 +294,10 @@ export function recordedCombinedHistory(
       };
     });
 }
-export async function getRecordedNativeHistory(userId: number): Promise<RecordedNetWorthPoint[] | null> {
+export async function getRecordedNativeHistory(
+  userId: number,
+  { estimateCards = false } = {},
+): Promise<RecordedNetWorthPoint[] | null> {
   const query = <T>(sql: string): Promise<T[]> =>
     connection.sequelize.query(sql, { replacements: { userId }, type: QueryTypes.SELECT, logging: false });
   const settings = await query<{ bankHistoryMappings: BankHistoryMapping[] }>(
@@ -268,10 +310,22 @@ export async function getRecordedNativeHistory(userId: number): Promise<Recorded
       'SELECT id,name,"accountCategory","currencyCode","excludeFromStats" FROM "Accounts" WHERE "userId"=:userId',
     ),
     query<NativeValuation>(
-      'SELECT id,"nativeAccountId",date::text,"balanceCents","createdAt"::text FROM "PersonalFinanceSnapshots" WHERE "userId"=:userId AND "nativeAccountId" IS NOT NULL ORDER BY date,"createdAt",id',
+      'SELECT id,"nativeAccountId",date::text,"balanceCents","createdAt"::text,verified FROM "PersonalFinanceSnapshots" WHERE "userId"=:userId AND "nativeAccountId" IS NOT NULL ORDER BY date,"createdAt",id',
     ),
     getAccountVisibility(userId),
   ]);
+  const visible = nativeAccounts.filter((a) => !visibility.hiddenAccountIds.includes(a.id));
+  const cardDays = estimateCards
+    ? await loadCardDays(
+        userId,
+        visible
+          .filter(
+            (a) =>
+              !a.excludeFromStats && a.currencyCode === 'USD' && a.accountCategory === ACCOUNT_CATEGORIES.creditCard,
+          )
+          .map((a) => a.id),
+      )
+    : [];
   return assembleRecordedHistory({
     accounts: dashboard.accounts,
     snapshots: dashboard.snapshots,
@@ -281,7 +335,8 @@ export async function getRecordedNativeHistory(userId: number): Promise<Recorded
         !m.sourceAccountIds.some((id) => visibility.hiddenFinanceAccountIds.includes(id)) &&
         !m.nativeAccountIds.some((id) => visibility.hiddenAccountIds.includes(id)),
     ),
-    nativeAccounts: nativeAccounts.filter((a) => !visibility.hiddenAccountIds.includes(a.id)),
+    nativeAccounts: visible,
+    cardDays,
     nativeSnapshots,
   });
 }

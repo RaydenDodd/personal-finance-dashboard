@@ -4,6 +4,12 @@ The original twenty optional investment widgets are registered in MoneyMatter's 
 Add Widget interface. Registration does not change a saved or default dashboard.
 Adapters use the shared `AnalyticsPanel` and either `useInvestmentAnalytics` or the focused `useInvestmentHistory` hook (benchmark uses both). No widget independently replays the financial ledger. See the current routing below.
 
+### Income and gains
+
+The dividend calendar uses compact amounts in narrow cells. Select a day to see the exact total. A distribution is marked reinvested when a broker-labeled purchase matches the portfolio, security, day, currency and settlement and reporting amounts. Each purchase can match once. Other distributions retain an unspecified payout method unless the source identifies it.
+
+Investment interest includes explicitly identified income and incoming securities-lending interest adjustments. These stay separate from dividend totals, margin expenses and funding. If complete gains are unavailable, the covered-portfolio subtotal combines realized and unrealized gains only for portfolios with complete history and both figures.
+
 ### RTX retirement funds
 
 The short labels **RTX S&P 500**, **RTX Small Cap**, **RTX Intl**, **RTX ESOP** and **RTX Stock** map to the existing plan units. Prices and holdings stay scoped to their original retirement portfolio. The plan's [fund disclosure](https://cache.hacontent.com/ybr/R516/01638_ybr_ybrfndt/downloads/RAYSIP_AFDS.pdf#page=12) and [Form 11-K](https://www.sec.gov/Archives/edgar/data/101829/000010182926000020/rtx-20260618.htm) describe the investment mandates. The two employer funds reflect [RTX's principal industry](https://stockanalysis.com/stocks/rtx/company/). Where constituent weights are unavailable, the allocation views show the mandate and keep company coverage incomplete. Imported dated compositions take precedence over mandate labels.

@@ -27,14 +27,22 @@ export const creditScoreSources = [
   },
 ] satisfies { value: CreditScoreSource; label: string; model: string; bureau: string; url: string }[];
 
+const reports = { value: 'reports', label: 'Official reports' } as const;
+export const scoreViews = [...creditScoreSources, reports];
+
 export function useCreditScoreHistory({ userId }: { userId: () => number | undefined }) {
   const queryKey = computed(() => ['credit-score-history', userId()] as const);
   const query = useQuery({ queryKey, queryFn: loadCreditScores, enabled: () => userId() !== undefined });
   const selected = ref<CreditScoreSource>();
+  const showingReports = ref(false);
   const providers = computed(() =>
     (query.data.value ?? []).filter((item): item is CreditScoreObservation => !('issuer' in item)),
   );
-  const lenderScores = computed(() => (query.data.value ?? []).filter((item) => 'issuer' in item).reverse());
+  const lenderScores = computed(() =>
+    (query.data.value ?? [])
+      .filter((item) => 'issuer' in item)
+      .sort((a, b) => (b.scoreDate ?? b.date).localeCompare(a.scoreDate ?? a.date) || b.date.localeCompare(a.date)),
+  );
   const activeSource = computed(
     () =>
       creditScoreSources.find(({ value }) => value === (selected.value ?? providers.value.at(-1)?.source)) ??
@@ -46,5 +54,13 @@ export function useCreditScoreHistory({ userId }: { userId: () => number | undef
     const previous = history.value.at(-2);
     return previous && latest.value ? latest.value.score - previous.score : undefined;
   });
-  return { ...query, queryKey, selected, activeSource, history, lenderScores, latest, change };
+  const view = computed<(typeof scoreViews)[number]>({
+    get: () => (showingReports.value ? reports : activeSource.value),
+    set: (next) => {
+      if (!next) return;
+      showingReports.value = next.value === 'reports';
+      if (next.value !== 'reports') selected.value = next.value;
+    },
+  });
+  return { ...query, queryKey, selected, activeSource, history, lenderScores, latest, change, view, showingReports };
 }

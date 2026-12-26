@@ -28,6 +28,7 @@ export interface NetWorthHistoryPointMinor {
   liabilities: Record<NetWorthLiabilityKind, MinorUnits>;
   /** Sum of the `liabilities` values. */
   liabilitiesTotal: MinorUnits | null;
+  liabilitiesEstimated?: boolean;
   historySource?: 'imported' | 'recorded';
   liabilitiesAvailable?: boolean;
   valuationDates?: Record<string, string>;

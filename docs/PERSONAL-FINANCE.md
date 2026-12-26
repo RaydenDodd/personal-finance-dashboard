@@ -58,6 +58,10 @@ Financial totals, category cards, charts and account/principal balances now prec
 
 ## Accounting conventions
 
+**Net worth history** combines daily investment observations with each account's latest asset balance from the same or preceding calendar month before the November 5, 2026 transition to bank snapshots. Each balance keeps its original date. An observed zero replaces an older balance.
+
+Where no imported debt total exists, the chart can estimate earlier card debt by reversing posted transactions from each card's first verified balance. It stops at the earliest recorded activity or a conflicting balance. Pending charges are excluded. The estimate is labeled and never saved as a bank balance. Dates without sufficient evidence for both assets and liabilities omit the net worth line.
+
 Net worth is the sum of included asset balances minus included liability balances in one reporting currency. Cross-currency totals require a supported dated conversion; never interpret a raw EUR value as USD. Missing balances are displayed as missing, not zero. Each valuation retains its actual date. Prior observations may be displayed with their dates, but must not be presented as newly verified balances on a later snapshot date.
 
 Principal is tracked from explicit verified contributions, withdrawals, principal adjustments and paired account transfers. Purchases/sales inside an account, dividends, reinvested dividends and interest are returns rather than new external principal. Stable source-cell identities and transaction references make repeated imports idempotent. Corrections append a replacement ledger entry and retain the original audit evidence. Employee and employer contributions are separated only where explicitly supported; an unspecified amount is not allocated by guess.

@@ -215,7 +215,7 @@ export const getNetWorthHistory = async ({
 
   // Holdings are valued on these days only (the boundary-dates optimization) —
   // never per calendar day, which is what keeps an all-time range affordable.
-  const recorded = baseCurrencyCode === 'USD' ? await getRecordedNativeHistory(userId) : null;
+  const recorded = baseCurrencyCode === 'USD' ? await getRecordedNativeHistory(userId, { estimateCards: true }) : null;
   const authoritative = recorded ? selectRecordedPeriods(recorded, from, to, granularity) : null;
   const snapshotDates = authoritative
     ? authoritative.filter((p) => p.historySource === 'recorded').map((p) => p.date)

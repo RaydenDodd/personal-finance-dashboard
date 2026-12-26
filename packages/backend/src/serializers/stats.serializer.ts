@@ -473,6 +473,7 @@ export function serializeNetWorthHistory({
         ? {}
         : {
             liabilitiesAvailable: point.liabilitiesAvailable,
+            ...(point.liabilitiesEstimated && { liabilitiesEstimated: true }),
             complete: point.complete,
             historySource: point.historySource,
             valuationDates: point.valuationDates,

@@ -31,6 +31,17 @@ const rows = computed(() =>
   })),
 );
 function contribution(p: (typeof rows.value)[number]) {
+  if (props.metric === 'combinedGain') {
+    if (!p.historyComplete || p.realizedGain == null || p.unrealizedGain == null) return null;
+    return String(Number(p.realizedGain) + Number(p.unrealizedGain));
+  }
+  if (props.metric === 'interest' || props.metric === 'dividends') {
+    const type = props.metric === 'interest' ? 'interest' : 'dividend';
+    const records = props.analytics.dividends.filter(
+      (d) => d.portfolioId === p.id && d.status === 'recorded' && d.type === type,
+    );
+    return records.length ? String(records.reduce((total, d) => total + Number(d.amount), 0)) : null;
+  }
   if (props.metric === 'accountGain') return p.calculation?.accountGain;
   if (props.metric === 'unrealizedGain') return p.calculation?.unrealizedGain;
   if (props.metric === 'costBasis') return p.calculation?.gainBasis;
@@ -211,13 +222,13 @@ function contribution(p: (typeof rows.value)[number]) {
               </div>
             </details>
             <details v-if="p.calculation?.brokerReconciliation" class="mt-3 text-xs">
-              <summary class="cursor-pointer">Recorded dividend transactions</summary>
+              <summary class="cursor-pointer">Recorded investment income</summary>
               <div
-                v-for="r in analytics.dividends.filter((d) => d.portfolioId === p.id)"
+                v-for="r in analytics.dividends.filter((d) => d.portfolioId === p.id && d.status === 'recorded')"
                 :key="r.id"
                 class="flex justify-between gap-2 border-b py-2"
               >
-                <span>{{ r.date }} · {{ r.symbol }}</span
+                <span>{{ r.date }} · {{ r.symbol || r.name }}</span
                 ><span>{{ money(r.amount) }}</span>
               </div>
             </details>
