@@ -27,7 +27,6 @@ export const computeHoldingsValueByDate = ({
   securitiesById,
   findPriceForDate,
   getExchangeRate,
-  floorValues = true,
   onMissingPrice,
   positionAnchorsByPortfolio,
   onHoldingValue,
@@ -44,8 +43,6 @@ export const computeHoldingsValueByDate = ({
   securitiesById: Map<string, SecurityRow>;
   findPriceForDate: (securityId: string, targetDate: string) => number | null;
   getExchangeRate: (currencyCode: string, dateStr: string) => number;
-  /** Truncates each holding's base value to a whole currency unit; pass false to keep the decimals. */
-  floorValues?: boolean;
   onMissingPrice?: ({ securityId, dateStr }: { securityId: string; dateStr: string }) => void;
   /** Read-only analytics hook; quantity and valuation still come from this native replay. */
   onHoldingValue?: (row: {
@@ -280,16 +277,7 @@ export const computeHoldingsValueByDate = ({
         if (currentPrice !== null) {
           const marketValueInSecurityCurrency = effectiveQuantity * currentPrice;
           const exchangeRate = getExchangeRate(holding.currencyCode, dateStr);
-          const unfloored = marketValueInSecurityCurrency * exchangeRate;
-          const marketValueInBaseCurrency = floorValues ? Math.floor(unfloored) : unfloored;
-          totalValueForDate += marketValueInBaseCurrency;
-          onHoldingValue?.({
-            portfolioId,
-            securityId,
-            date: dateStr,
-            value: marketValueInBaseCurrency,
-            quantity: effectiveQuantity,
-          });
+          totalValueForDate += marketValueInSecurityCurrency * exchangeRate;
         } else {
           // No price for this day — value the holding at cost basis so the line
           // stays continuous instead of collapsing to zero. It is only an

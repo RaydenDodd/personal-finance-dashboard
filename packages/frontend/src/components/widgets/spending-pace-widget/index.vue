@@ -121,7 +121,10 @@ const saveConfig = async ({ patch }: { patch: typeof pendingConfig.value }): Pro
   const saveId = ++latestSaveId;
   pendingConfig.value = { ...pendingConfig.value, ...patch };
   try {
-    await saveWidgetConfig({ widgetId: widgetConfigRef.value.widgetId, config: { ...pendingConfig.value } });
+    await saveWidgetConfig({
+      widgetId: widgetConfigRef.value.id ?? widgetConfigRef.value.widgetId,
+      config: { ...pendingConfig.value },
+    });
     return true;
   } catch (error) {
     captureException({ error, context: { scope: `${SENTRY_SCOPE}:persist-settings` } });

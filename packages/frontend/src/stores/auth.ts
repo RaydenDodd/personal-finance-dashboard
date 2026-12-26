@@ -2,9 +2,11 @@ import { loadUserData } from '@/api';
 import { analyticsPlan } from '@/common/const/billing';
 import type { DemoEndReason } from '@/common/const/demo';
 import { getDeviceName } from '@/common/utils/device-name';
+import { removeThisDevice } from '@/common/utils/web-push-device';
 import { dismissPersistentNotifications } from '@/components/notification-center';
 import { isMobileSheetOpen } from '@/composable/global-state/mobile-sheet';
 import { OAuthProviderNotConfiguredError, UnexpectedError, isApiErrorWithCode } from '@/js/errors';
+import { resetCurrencyDecimals } from '@/js/helpers/currency-decimals';
 import { authClient, getSession, signIn, signOut, signUp } from '@/lib/auth-client';
 import {
   consumeDemoOriginProperties,
@@ -51,7 +53,6 @@ function identifyUserForTracking(user: UserInfoResponse) {
   identifyUser({
     userId: user.id,
     email: user.email ?? undefined,
-    username: user.username,
     properties: {
       is_demo: isDemo,
       user_role: user.role,
@@ -62,11 +63,7 @@ function identifyUserForTracking(user: UserInfoResponse) {
   });
 
   // Sentry error tracking
-  setSentryUser({
-    userId: user.id,
-    email: user.email ?? undefined,
-    username: user.username,
-  });
+  setSentryUser({ userId: user.id });
 }
 
 const HAS_EVER_LOGGED_IN_KEY = 'has-ever-logged-in';
@@ -284,14 +281,28 @@ export const useAuthStore = defineStore('auth', () => {
     // The register page will redirect to verify-email page
   };
 
-  /** `demoEndReason` only matters for a demo account; it labels the demo funnel's terminal event. */
-  const logout = async ({ demoEndReason = 'logout' }: { demoEndReason?: DemoEndReason } = {}) => {
+  /**
+   * `demoEndReason` only matters for a demo account; it labels the demo funnel's terminal event.
+   *
+   * `disablePush` removes this device's push subscription first. Only an explicit sign-out passes it
+   * (the user menu, account deletion): the automatic paths (a 401 from the API client, the demo
+   * banner's expiry) leave the subscription alone, so push keeps arriving after a session expires.
+   */
+  const logout = async ({
+    demoEndReason = 'logout',
+    disablePush = false,
+  }: { demoEndReason?: DemoEndReason; disablePush?: boolean } = {}) => {
     const wasDemo = userStore.isDemo;
     const gatewayLogoutUrl = financeGatewayLogoutUrl(window.location.origin);
     if (gatewayLogoutUrl) beginFinanceGatewayLogout();
 
     // Set only when the server ends the IdP session too (OIDC_PROVIDER_LOGOUT=true).
     let providerLogoutUrl: string | undefined;
+
+    if (disablePush) {
+      // Needs the session cookie for the server row, so it runs before `signOut`.
+      await removeThisDevice({ userId: userStore.user?.id }).catch(() => undefined);
+    }
 
     try {
       // disableRedirect: the client would otherwise navigate to the IdP right here,
@@ -325,6 +336,7 @@ export const useAuthStore = defineStore('auth', () => {
     await resetQueryCaches(queryClient);
     resetAllDefinedStores();
     window.sessionStorage?.removeItem('session-id');
+    resetCurrencyDecimals();
 
     // The IdP ends its session and sends the user back to the sign-in page.
     if (gatewayLogoutUrl || providerLogoutUrl) {

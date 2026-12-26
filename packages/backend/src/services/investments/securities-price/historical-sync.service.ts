@@ -1,4 +1,4 @@
-import { ASSET_CLASS } from '@bt/shared/types/investments';
+import { ASSET_CLASS, SECURITY_PROVIDER } from '@bt/shared/types/investments';
 import { NotFoundError } from '@js/errors';
 import { logger } from '@js/utils';
 import InvestmentTransaction from '@models/investments/investment-transaction.model';
@@ -18,8 +18,8 @@ import { bucketByUtcDay, startOfDayUtc, uniquePriceObservations } from './pricin
 // CoinGecko Demo tier only serves up to 1 year of history. Stocks (Yahoo etc.)
 // happily go back further, so keep the longer backfill for them. Extending the
 // crypto window beyond 1y requires a second data source or a paid plan.
-const STOCK_BACKFILL_YEARS = 5;
-const CRYPTO_BACKFILL_YEARS = 1;
+export const STOCK_BACKFILL_YEARS = 5;
+export const CRYPTO_BACKFILL_YEARS = 1;
 
 const syncHistoricalPricesImpl = async (
   securityId: string,
@@ -34,6 +34,8 @@ const syncHistoricalPricesImpl = async (
   }
 
   if (isPlanFund(security)) return { count: 0 };
+  // The owner enters the prices; a provider would answer with another security of the same ticker.
+  if (security.providerName === SECURITY_PROVIDER.custom) return { count: 0 };
 
   const endDate = new Date();
   const yearsBack = security.assetClass === ASSET_CLASS.crypto ? CRYPTO_BACKFILL_YEARS : STOCK_BACKFILL_YEARS;

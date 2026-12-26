@@ -1,4 +1,4 @@
-import { CATEGORY_TYPES, CategoryModel } from '@bt/shared/types';
+import { CATEGORY_TYPES, CategoryModel, SUBSCRIPTION_FREQUENCIES } from '@bt/shared/types';
 import { NONEXISTENT_ID } from '@common/lib/record-id-helpers';
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { ERROR_CODES } from '@js/errors';
@@ -227,6 +227,45 @@ describe('Edit custom categories', () => {
     });
 
     expect(res.statusCode).toEqual(ERROR_CODES.NotFoundError);
+  });
+
+  it('archives and unarchives a category, but never a system one or the default one', async () => {
+    const parent = await helpers.addCustomCategory({ name: 'Studies', color: CATEGORY_COLOR, raw: true });
+    const child = await helpers.addCustomCategory({ name: 'Books', parentId: parent.id, raw: true });
+    expect(parent.isArchived).toBe(false);
+
+    const [archived] = await helpers.editCustomCategory({ categoryId: parent.id, isArchived: true, raw: true });
+    expect(archived!.isArchived).toBe(true);
+    const listed = await helpers.getCategoriesList();
+    expect(listed.filter((i) => i.isArchived).map((i) => i.id)).toEqual([parent.id]);
+
+    const internal = listed.find((i) => i.type === CATEGORY_TYPES.internal)!;
+    const { defaultCategoryId } = await helpers.getUserInfo({ raw: true });
+    const defaultUnderArchived = await helpers.updateUser({ payload: { defaultCategoryId: child.id } });
+    expect(defaultUnderArchived.statusCode).toBe(ERROR_CODES.ValidationError);
+    expect((await helpers.getUserInfo({ raw: true })).defaultCategoryId).toBe(defaultCategoryId);
+
+    await helpers.editCustomCategory({ categoryId: parent.id, isArchived: false, raw: true });
+    expect((await helpers.getCategoriesList()).some((i) => i.isArchived)).toBe(false);
+
+    await helpers.updateUser({ payload: { defaultCategoryId: child.id }, raw: true });
+    const archivedRoot = await helpers.addCustomCategory({ name: 'Old', color: CATEGORY_COLOR, raw: true });
+    await helpers.editCustomCategory({ categoryId: archivedRoot.id, isArchived: true, raw: true });
+
+    const refused = [
+      { case: 'system', categoryId: internal.id, isArchived: true },
+      { case: 'default', categoryId: child.id, isArchived: true },
+      { case: 'parent of default', categoryId: parent.id, isArchived: true },
+      { case: 'default moved under archived', categoryId: child.id, parentId: archivedRoot.id },
+    ];
+    for (const { case: name, ...payload } of refused) {
+      const res = await helpers.editCustomCategory({ ...payload, raw: false });
+      expect({ case: name, status: res.statusCode }).toEqual({ case: name, status: ERROR_CODES.ValidationError });
+    }
+
+    const after = await helpers.getCategoriesList();
+    expect(after.filter((i) => i.isArchived).map((i) => i.id)).toEqual([archivedRoot.id]);
+    expect(after.find((i) => i.id === child.id)!.parentId).toBe(parent.id);
   });
 
   describe('Re-parenting', () => {
@@ -488,6 +527,32 @@ describe('Delete custom categories', () => {
     const categories = await helpers.getCategoriesList();
     expect(categories.find((c) => c.id === defaultCategoryId)).toBeDefined();
     expect((await helpers.getUserInfo({ raw: true })).defaultCategoryId).toBe(defaultCategoryId);
+  });
+
+  it('should move recurring payments on the deleted category to the replacement', async () => {
+    const [doomed, replacement] = await Promise.all([
+      helpers.addCustomCategory({ name: 'Doomed', color: '#FF0000', raw: true }),
+      helpers.addCustomCategory({ name: 'Replacement', color: '#00FF00', raw: true }),
+    ]);
+    const subscription = await helpers.createSubscription({
+      name: 'Gym',
+      expectedAmount: 50,
+      expectedCurrencyCode: global.BASE_CURRENCY_CODE,
+      frequency: SUBSCRIPTION_FREQUENCIES.monthly,
+      startDate: '2025-01-01',
+      categoryId: doomed.id,
+      raw: true,
+    });
+
+    const res = await helpers.deleteCustomCategory({
+      categoryId: doomed.id,
+      replaceWithCategoryId: replacement.id,
+      raw: false,
+    });
+    expect(res.status).toBe(200);
+
+    const after = await helpers.getSubscriptionById({ id: subscription.id, raw: true });
+    expect(after.categoryId).toBe(replacement.id);
   });
 
   it('should return not found error for a non-existent category and validation error for an invalid category id', async () => {

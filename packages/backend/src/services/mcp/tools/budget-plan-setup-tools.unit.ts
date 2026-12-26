@@ -1,4 +1,5 @@
 import { FEATURES, USER_ROLES } from '@bt/shared/types';
+import { t } from '@i18n/index';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { NotFoundError } from '@js/errors';
 import { createPlan } from '@services/budget-plans/create-plan';
@@ -90,6 +91,7 @@ const makePlanRow = (patch: Record<string, unknown> = {}) => ({
   carryPolicy: 'floor',
   autoAttachAccounts: true,
   poolFrom: null,
+  includeExpectedRecurringIncome: false,
   zeroSum: false,
   expectedIncome: 3_500.25,
   createdAt: new Date('2026-01-01T08:00:00.000Z'),
@@ -129,6 +131,7 @@ const presentedDetails = (planPatch: Record<string, unknown> = {}) => ({
     carryPolicy: 'floor',
     autoAttachAccounts: true,
     poolFrom: null,
+    includeExpectedRecurringIncome: false,
     zeroSum: false,
     expectedIncome: 3_500.25,
     deletedAt: null,
@@ -175,6 +178,7 @@ describe('create_budget_plan', () => {
         autoAttachAccounts: false,
         carryPolicy: 'signed',
         poolEnabled: true,
+        includeExpectedRecurringIncome: true,
         withSuggestedLines: true,
         suggestionAnswers: { detail: 'compact', focusCategoryIds: [LINE_ID] },
       }).success,
@@ -199,6 +203,7 @@ describe('create_budget_plan', () => {
       { accountIds: [ACCOUNT_ID, ACCOUNT_ID] },
       { carryPolicy: 'hoard' },
       { poolEnabled: 'yes' },
+      { includeExpectedRecurringIncome: 'yes' },
       { suggestionAnswers: { detail: 'whatever' } },
       { suggestionAnswers: { unknownKey: 1 } },
     ];
@@ -272,6 +277,8 @@ describe('update_budget_plan', () => {
       'autoAttachAccounts',
       'carryPolicy',
       'expectedIncome',
+      'ignoredCategoryIds',
+      'includeExpectedRecurringIncome',
       'name',
       'poolEnabled',
       'zeroSum',
@@ -287,6 +294,7 @@ describe('update_budget_plan', () => {
         autoAttachAccounts: false,
         carryPolicy: 'none',
         poolEnabled: true,
+        includeExpectedRecurringIncome: true,
         zeroSum: true,
         expectedIncome: 4_000.5,
       }).success,
@@ -694,7 +702,7 @@ describe.each(SETUP_TOOLS)('$name write guards', ({ register, name, args, servic
   it('is refused while the base-currency lock is set, with the service not called', async () => {
     lockCheck.mockResolvedValueOnce(true);
 
-    await expect(tool.handler(args, ok)).rejects.toThrow(/currencies.baseCurrencyChangeInProgress/);
+    await expect(tool.handler(args, ok)).rejects.toThrow(t({ key: 'currencies.baseCurrencyChangeInProgress' }));
     expect(service).not.toHaveBeenCalled();
   });
 

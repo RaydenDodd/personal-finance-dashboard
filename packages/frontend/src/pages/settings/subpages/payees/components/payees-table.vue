@@ -1,12 +1,11 @@
 <template>
   <div ref="wrapperRef" class="@container/payees-table">
-    <div class="rounded-md border">
+    <div class="bg-card rounded-md border">
       <PayeesBulkActions class="hidden @3xl/payees-table:flex" :selected-ids="selectedIds" @clear="clearSelection" />
 
       <!-- Compact-only toolbar: select mode + sort (column headers handle sorting on wide layouts) -->
-      <!-- Sticks below the app header plus the settings BackLink (py-2 + text-sm line = 2.25rem) -->
       <div
-        class="bg-card sticky top-[calc(var(--header-height)+2.25rem)] z-(--z-navbar) flex min-h-11 items-center justify-between gap-2 rounded-t-md border-b px-3 py-1.5 text-xs @3xl/payees-table:hidden"
+        class="bg-card sticky top-[var(--header-height)] z-(--z-navbar) flex min-h-11 items-center justify-between gap-2 rounded-t-md border-b px-3 py-1.5 text-xs @3xl/payees-table:hidden"
       >
         <template v-if="selecting">
           <label class="flex cursor-pointer items-center gap-3">
@@ -160,7 +159,7 @@
                     ? undefined
                     : { name: ROUTES_NAMES.settingsPayeeDetail, params: { id: list[virtualRow.index]!.id } }
                 "
-                class="focus-visible:bg-hover focus-visible:ring-ring block min-w-0 flex-1 px-3 py-2 focus-visible:ring-2 focus-visible:outline-none"
+                class="focus-visible:bg-hover focus-visible:ring-ring/25 block min-w-0 flex-1 px-3 py-2 focus-visible:ring-[3px] focus-visible:outline-none"
               >
                 <!-- Compact (two-line row) -->
                 <div class="flex items-center gap-2.5 @3xl/payees-table:hidden">
@@ -174,6 +173,7 @@
                       <span class="text-foreground truncate text-sm font-medium">
                         {{ list[virtualRow.index]!.name }}
                       </span>
+                      <ReviewWaitingIcon v-if="reviewSubjectIds?.has(list[virtualRow.index]!.id)" />
                       <span class="ml-auto flex shrink-0 flex-col items-end leading-tight">
                         <span
                           class="text-base font-medium tabular-nums"
@@ -208,6 +208,7 @@
                       class="size-7 shrink-0"
                     />
                     <span class="truncate font-medium">{{ list[virtualRow.index]!.name }}</span>
+                    <ReviewWaitingIcon v-if="reviewSubjectIds?.has(list[virtualRow.index]!.id)" />
                   </div>
                   <span class="text-right tabular-nums">
                     {{ list[virtualRow.index]!.stats?.transactionCount ?? 0 }}
@@ -263,6 +264,7 @@ import {
 } from '@/components/common/dropdown-menu';
 import { useBaseCurrency } from '@/composable/data-queries/currencies';
 import { useInfinitePayees } from '@/composable/data-queries/payees';
+import { useReviewSubjectIds } from '@/composable/data-queries/review';
 import { useShiftMultiSelect } from '@/composable/shift-multi-select';
 import { useScrollAreaContainer } from '@/composable/scroll-area-container';
 import { useVirtualizerScrollMemory } from '@/composable/use-virtualizer-scroll-memory';
@@ -278,12 +280,14 @@ import { ArrowDownIcon, ArrowUpIcon, InfoIcon, PackageOpenIcon } from '@lucide/v
 import { useElementSize, useLocalStorage } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, ref, shallowReactive, watch } from 'vue';
+import { maskAmountText } from '@/js/helpers/formatters';
 import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
 import CategoryDisplay from './category-display.vue';
 import BrandLogo from '@/components/common/brand-logo.vue';
 import { toEntityLogoDisplayProps } from '@/components/common/logo-selection';
+import ReviewWaitingIcon from '@/components/common/review-waiting-icon.vue';
 import TagsIndicator from '@/components/common/tags-indicator.vue';
 import PayeeRowSkeleton from './payee-row-skeleton.vue';
 import PayeesBulkActions from './payees-bulk-actions.vue';
@@ -345,6 +349,8 @@ const { list, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useI
   sortBy,
   sortDir,
 });
+
+const { data: reviewSubjectIds } = useReviewSubjectIds();
 
 const wrapperRef = ref<HTMLElement | null>(null);
 const { width: wrapperWidth } = useElementSize(wrapperRef);
@@ -420,12 +426,14 @@ const getRowKey = (index: number) => list.value[index]?.id ?? `pending-${index}`
 const { data: baseCurrency } = useBaseCurrency();
 const refCurrencyCode = computed(() => baseCurrency.value?.currencyCode ?? NET_FLOW_FALLBACK_CURRENCY);
 const formatNetFlow = (val: number) =>
-  new Intl.NumberFormat(locale.value, {
-    style: 'currency',
-    currency: refCurrencyCode.value,
-    signDisplay: 'always',
-    maximumFractionDigits: 0,
-  }).format(val);
+  maskAmountText({
+    text: new Intl.NumberFormat(locale.value, {
+      style: 'currency',
+      currency: refCurrencyCode.value,
+      signDisplay: 'always',
+      maximumFractionDigits: 0,
+    }).format(val),
+  });
 
 const netFlowClass = (val: number) => {
   if (val > 0) return 'text-app-income-color';

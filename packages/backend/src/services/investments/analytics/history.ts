@@ -302,7 +302,6 @@ export function buildHistory({
       onUnknownQuantity: ({ securityId, dateStr }) => mark(unknown, dateStr, securityId),
       onHoldingQuantity,
       onAnchorDifference,
-      floorValues: false,
       dateKey: sampleTimes ? (date) => new Date(date).toISOString() : investmentPriceDate,
       shareUnitFactor,
       mergePositionAnchors: true,

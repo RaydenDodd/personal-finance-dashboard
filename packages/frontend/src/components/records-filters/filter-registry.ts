@@ -51,7 +51,15 @@ export type ExtraFilterKey = (typeof EXTRA_FILTER_KEYS)[number];
 /** Always-visible filters plus query-param-only ones (`categorizationSource`
  * and `batchId` come from dashboard/import-history deep links) – present in
  * every view, so the picker menu doesn't offer them. */
-const BUILTIN_FILTER_KEYS = ['search', 'date', 'accounts', 'categories', 'categorizationSource', 'batchId', 'calendarIds'] as const;
+const BUILTIN_FILTER_KEYS = [
+  'search',
+  'date',
+  'accounts',
+  'categories',
+  'categorizationSource',
+  'batchId',
+  'calendarIds',
+] as const;
 
 type BuiltinFilterKey = (typeof BUILTIN_FILTER_KEYS)[number];
 
@@ -66,8 +74,8 @@ export const EXTRA_FILTERS: Record<ExtraFilterKey, ExtraFilterDefinition> = {
   },
   tags: {
     menuLabelKey: 'transactions.filters.menu.tags',
-    defaultSlice: () => ({ tagIds: [] }),
-    isActive: (filters) => filters.tagIds.length > 0,
+    defaultSlice: () => ({ tagIds: [], excludedTagIds: [] }),
+    isActive: (filters) => filters.tagIds.length > 0 || filters.excludedTagIds.length > 0,
     dissolvesGroups: true,
   },
   payees: {
@@ -84,7 +92,11 @@ export const EXTRA_FILTERS: Record<ExtraFilterKey, ExtraFilterDefinition> = {
   },
   amount: {
     menuLabelKey: 'transactions.filters.menu.amount',
-    defaultSlice: () => ({ amountGte: DEFAULT_FILTERS.amountGte, amountLte: DEFAULT_FILTERS.amountLte }),
+    defaultSlice: () => ({
+      amountGte: DEFAULT_FILTERS.amountGte,
+      amountLte: DEFAULT_FILTERS.amountLte,
+      amountCurrency: DEFAULT_FILTERS.amountCurrency,
+    }),
     isActive: (filters) => filters.amountGte != null || filters.amountLte != null,
     dissolvesGroups: true,
   },

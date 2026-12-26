@@ -3,7 +3,7 @@
     <div class="hover:bg-hover flex items-center gap-3 px-4 py-3 transition-colors">
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <CollapsibleTrigger
-          class="focus-visible:ring-ring/40 flex min-w-0 cursor-pointer items-center gap-3 rounded text-left focus-visible:ring-2 focus-visible:outline-none"
+          class="focus-visible:ring-ring/25 flex min-w-0 cursor-pointer items-center gap-3 rounded text-left focus-visible:ring-[3px] focus-visible:outline-none"
         >
           <ChevronRightIcon
             class="text-muted-foreground size-4 shrink-0 transition-transform"
@@ -19,6 +19,16 @@
 
           <span class="min-w-0 truncate text-sm font-semibold">{{ connectionName }}</span>
         </CollapsibleTrigger>
+
+        <ResponsiveTooltip v-if="connection.isManaged" :content="$t('accounts.managedHint')">
+          <button
+            type="button"
+            class="bg-primary/15 text-primary-text inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold"
+          >
+            <ShieldCheckIcon class="size-3" aria-hidden="true" />
+            <span class="sr-only @[36rem]/accounts-page:not-sr-only">{{ $t('accounts.managedBadge') }}</span>
+          </button>
+        </ResponsiveTooltip>
 
         <AccountConnectionStatusBadge :connection-id="connection.id" :kind="connectionStatus" />
       </div>
@@ -60,6 +70,7 @@
 <script setup lang="ts">
 import type { BankConnection } from '@/api/bank-data-providers';
 import BankConnectionLogo from '@/components/common/bank-connection-logo.vue';
+import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
 import UiButton from '@/components/lib/ui/button/Button.vue';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/lib/ui/collapsible';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
@@ -68,7 +79,7 @@ import { useBaseBalanceTotals } from '@/composable/use-base-balance-totals';
 import { useSyncStatus } from '@/composable/use-sync-status';
 import { goToConnectionDetails } from '@/routes/navigation';
 import type { AccountModel } from '@bt/shared/types';
-import { ChevronRightIcon, LandmarkIcon, Settings2Icon } from '@lucide/vue';
+import { ChevronRightIcon, LandmarkIcon, Settings2Icon, ShieldCheckIcon } from '@lucide/vue';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';

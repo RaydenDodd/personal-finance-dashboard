@@ -50,7 +50,7 @@ async function changeAllocationView(view: 'donut' | 'flow') {
   allocationSaveError.value = '';
   try {
     await persistConfig?.({
-      widgetId: config.value.instanceId ?? config.value.widgetId,
+      widgetId: config.value.id ?? config.value.instanceId ?? config.value.widgetId,
       config: { ...config.value.config, view },
     });
   } catch {
@@ -62,7 +62,7 @@ provide(
   'income-chart-height',
   computed(() => 312 + Math.max(0, (config.value.rowSpan ?? 1) - 1) * 400),
 );
-const key = computed(() => 'dashboard-payroll-' + (config.value.instanceId ?? id.value));
+const key = computed(() => 'dashboard-payroll-' + (config.value.id ?? config.value.instanceId ?? id.value));
 const projected = computed(() => id.value.startsWith('projected-income'));
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 const year = computed(() => {

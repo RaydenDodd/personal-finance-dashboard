@@ -7,6 +7,7 @@ import {
 } from '@/api/subscriptions';
 import { VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const';
 import { getAccountDisplayLabel } from '@/common/utils/account-display';
+import CurrencyChip from '@/components/common/currency-chip.vue';
 import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
 import { isBankAccount } from '@/common/utils/bank-row-permissions';
 import AccountSelectField from '@/components/fields/account-select-field.vue';
@@ -19,16 +20,21 @@ import { useNotificationCenter } from '@/components/notification-center';
 import { useInvalidateSubscriptionQueries } from '@/composable/data-queries/subscriptions';
 import { useFormatCurrency } from '@/composable/formatters';
 import { useAccountDropdownPrefs } from '@/composable/use-account-dropdown-prefs';
+import { useCurrencyDecimalRule } from '@/composable/use-currency-decimal-rule';
 import { useDateLocale } from '@/composable/use-date-locale';
 import { ApiErrorResponseError } from '@/js/errors';
 import { captureException } from '@/lib/sentry';
 import { cn } from '@/lib/utils';
+import { getCurrencyDecimals } from '@/js/helpers/currency-decimals';
+import { toLocalCurrencyNumber } from '@/js/helpers/formatters';
 import { useAccountsStore } from '@/stores';
 import type { AccountModel } from '@bt/shared/types';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+
+import { type RecordMode, resolvePayAction } from './resolve-pay-action';
 
 /**
  * Minimal subscription shape the pay flow needs. Accepts both list items and
@@ -43,9 +49,6 @@ interface PayableSubscription {
   /** Account the generated expense is booked against. null = no account yet. */
   accountId: string | null;
 }
-
-/** How the payment is recorded: link an already-linked transaction, status-only, or book a new expense. */
-type RecordMode = 'existing' | 'mark' | 'transaction';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -110,8 +113,8 @@ const isAccountBankLinked = computed(() => {
 /** Recording choices offered for the active subscription; the radio is shown only when there is more than one. */
 const modeOptions = computed<RecordMode[]>(() => {
   const options: RecordMode[] = linkedPayments.value.length > 0 ? ['existing'] : [];
-  if (!hasAccount.value) return [...options, 'mark', 'transaction'];
-  return [...options, isAccountBankLinked.value ? 'mark' : 'transaction'];
+  if (!hasAccount.value || isAccountBankLinked.value) return [...options, 'mark', 'transaction'];
+  return [...options, 'transaction'];
 });
 
 const modeLabels = computed<Record<RecordMode, { title: string; description: string }>>(() => ({
@@ -181,13 +184,24 @@ const dialogAmountCurrency = computed(() => {
   return accountCurrencyFor(sub) ?? sub.expectedCurrencyCode ?? null;
 });
 
+const amountDecimals = computed(() => {
+  const sub = activeSubscription.value;
+  const accountId = sub ? (sub.accountId ?? selectedAccountId.value) : null;
+  const account = accountId ? accountsRecord.value[accountId] : undefined;
+  return getCurrencyDecimals({ code: dialogAmountCurrency.value, meta: account?.currencyMeta });
+});
+const currencyDecimal = useCurrencyDecimalRule({ decimals: amountDecimals });
+const amountDecimalError = computed(() =>
+  isBooking.value && !currencyDecimal.isValid(amount.value) ? currencyDecimal.message.value : undefined,
+);
+
 const isConfirmDisabled = computed(() => {
   if (isPending.value) return true;
   if (recordMode.value === 'existing') return !selectedLinkedPaymentId.value;
   if (!isBooking.value) return false;
   // Booking against a not-yet-linked account requires picking one.
   if (!hasAccount.value && !selectedAccountId.value) return true;
-  return !amount.value || Number(amount.value) <= 0;
+  return !amount.value || Number(amount.value) <= 0 || !!amountDecimalError.value;
 });
 
 const confirmLabel = computed(() => {
@@ -202,13 +216,21 @@ const confirmLabel = computed(() => {
  * the subscription inside this period opens the dialog so the user chooses between
  * reusing it and the regular flow. Without one:
  *  - No account: dialog to choose between a plain mark-paid and booking a transaction.
- *  - Bank-connected account: status-only mark-paid; its rows come from the bank sync.
- *  - Fixed same-currency amount: book in one click, no dialog.
+ *  - Bank-connected account: the same dialog, on a plain mark-paid, since the bank sync usually brings the row.
+ *  - Fixed same-currency amount: book in one click, no dialog, unless `alwaysConfirm` asks for the booking fields.
  *  - Variable / cross-currency amount: dialog to capture the amount.
  * A failed preview cannot rule out a linked payment, so it never books in one click:
  * the dialog opens on the booking fields instead.
  */
-async function triggerPay({ subscription, periodId }: { subscription: PayableSubscription; periodId: string }) {
+async function triggerPay({
+  subscription,
+  periodId,
+  alwaysConfirm = false,
+}: {
+  subscription: PayableSubscription;
+  periodId: string;
+  alwaysConfirm?: boolean;
+}) {
   // A second call during the preview request would overwrite the active subscription mid-flight.
   if (isPreviewLoading.value) return;
 
@@ -241,30 +263,20 @@ async function triggerPay({ subscription, periodId }: { subscription: PayableSub
     amount.value = String(preview.convertedAmount);
   }
 
-  if (linkedPayments.value.length > 0) {
-    recordMode.value = 'existing';
-    isDialogOpen.value = true;
-    return;
-  }
-
-  if (subscription.accountId == null) {
-    recordMode.value = 'mark';
-    isDialogOpen.value = true;
-    return;
-  }
-
-  const account = accountsRecord.value[subscription.accountId];
-  if (account && isBankAccount({ account })) {
-    markPaid({ id: subscription.id, periodId });
-    return;
-  }
-
-  if (preview && subscription.expectedAmount != null && !crossCurrency) {
+  const action = resolvePayAction({
+    hasLinkedPayment: linkedPayments.value.length > 0,
+    hasAccount: subscription.accountId != null,
+    isOnBankAccount: isAccountBankLinked.value,
+    hasPreview: !!preview,
+    hasFixedSameCurrencyAmount: subscription.expectedAmount != null && !crossCurrency,
+    alwaysConfirm,
+  });
+  if (action === 'book') {
     markPaid({ id: subscription.id, periodId, createTransaction: true, time: new Date() });
     return;
   }
 
-  recordMode.value = 'transaction';
+  recordMode.value = action;
   isDialogOpen.value = true;
 }
 
@@ -308,7 +320,7 @@ defineExpose({ triggerPay, isPending });
       <template v-if="linkedPayments.length > 0">
         {{ $t('dialogs.subscriptionMarkPaid.linkedPaymentDescription', { name: activeSubscription?.name }) }}
       </template>
-      <template v-else-if="!hasAccount">
+      <template v-else-if="modeOptions.length > 1">
         {{ $t('dialogs.subscriptionMarkPaid.chooseDescription', { name: activeSubscription?.name }) }}
       </template>
       <template v-else>
@@ -367,7 +379,7 @@ defineExpose({ triggerPay, isPending });
             </span>
           </div>
           <span class="font-medium whitespace-nowrap">
-            {{ formatAmountByCurrencyCode(candidate.amount, candidate.currencyCode) }}
+            {{ formatAmountByCurrencyCode({ amount: candidate.amount, currencyCode: candidate.currencyCode }) }}
           </span>
         </Label>
       </RadioGroup>
@@ -386,21 +398,24 @@ defineExpose({ triggerPay, isPending });
         <InputField
           v-model="amount"
           type="number"
-          step="0.01"
-          min="0.01"
+          :decimals="amountDecimals"
           only-positive
           :label="$t('dialogs.subscriptionMarkPaid.amountLabel')"
           :placeholder="$t('dialogs.subscriptionMarkPaid.amountPlaceholder')"
+          :error-message="amountDecimalError"
+          trailing-icon-css-class="px-2"
         >
           <template v-if="dialogAmountCurrency" #iconTrailing>
-            <span>{{ dialogAmountCurrency }}</span>
+            <CurrencyChip :code="dialogAmountCurrency" />
           </template>
         </InputField>
 
         <p v-if="estimate?.isCrossCurrency && estimate.expectedAmount != null" class="text-muted-foreground text-xs">
           {{
             $t('dialogs.subscriptionMarkPaid.crossCurrencyEstimate', {
-              sourceAmount: estimate.expectedAmount,
+              sourceAmount: toLocalCurrencyNumber(estimate.expectedAmount, {
+                currency: estimate.subscriptionCurrencyCode ?? undefined,
+              }),
               sourceCurrency: estimate.subscriptionCurrencyCode,
               accountCurrency: estimate.accountCurrencyCode,
             })

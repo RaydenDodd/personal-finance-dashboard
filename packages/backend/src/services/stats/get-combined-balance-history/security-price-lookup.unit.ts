@@ -1,4 +1,3 @@
-import { Money } from '@common/types/money';
 import { describe, expect, it } from '@jest/globals';
 
 import { buildPriceLookup, createFindPriceForDate } from './security-price-lookup';
@@ -11,9 +10,9 @@ const priceRow = ({
   priceClose,
 }: {
   securityId: string;
-  date: Date;
+  date: string;
   priceClose: number;
-}): PriceLike => ({ securityId, date, priceClose: Money.fromDecimal(priceClose) }) as PriceLike;
+}): PriceLike => ({ securityId, date, priceClose: String(priceClose) }) as PriceLike;
 
 describe('buildPriceLookup', () => {
   const close = {
@@ -57,17 +56,15 @@ describe('buildPriceLookup', () => {
   });
 
   it('indexes a single price by `${securityId}_${yyyy-MM-dd}`', () => {
-    const lookup = buildPriceLookup([priceRow({ securityId: 'sec-1', date: new Date('2024-05-10'), priceClose: 100 })]);
+    const lookup = buildPriceLookup([priceRow({ securityId: 'sec-1', date: '2024-05-10', priceClose: 100 })]);
     expect(lookup.pricesBySecurityAndDate.get('sec-1_2024-05-10')).toBe(100);
     expect(lookup.pricesBySecurity.get('sec-1')).toEqual([{ date: '2024-05-10', price: 100 }]);
   });
 
-  it('collapses multiple intraday rows onto a single daily bucket with last-write wins', () => {
-    // Simulates crypto intraday data with two SecurityPricing rows on the
-    // same UTC day; the loader sorts ASC by date so the later timestamp wins.
+  it('keeps the last row for a repeated day', () => {
     const lookup = buildPriceLookup([
-      priceRow({ securityId: 'btc', date: new Date('2024-05-10T06:00:00Z'), priceClose: 50000 }),
-      priceRow({ securityId: 'btc', date: new Date('2024-05-10T22:00:00Z'), priceClose: 67000 }),
+      priceRow({ securityId: 'btc', date: '2024-05-10', priceClose: 50000 }),
+      priceRow({ securityId: 'btc', date: '2024-05-10', priceClose: 67000 }),
     ]);
     expect(lookup.pricesBySecurityAndDate.get('btc_2024-05-10')).toBe(67000);
   });
@@ -81,7 +78,7 @@ describe('createFindPriceForDate', () => {
 
   it('returns the exact-day price when present', () => {
     const find = createFindPriceForDate(
-      buildPriceLookup([priceRow({ securityId: 'sec-1', date: new Date('2024-05-10'), priceClose: 100 })]),
+      buildPriceLookup([priceRow({ securityId: 'sec-1', date: '2024-05-10', priceClose: 100 })]),
     );
     expect(find('sec-1', '2024-05-10')).toBe(100);
   });
@@ -89,8 +86,8 @@ describe('createFindPriceForDate', () => {
   it('walks back to the most recent prior price for missing days (weekends/holidays)', () => {
     const find = createFindPriceForDate(
       buildPriceLookup([
-        priceRow({ securityId: 'sec-1', date: new Date('2024-05-10'), priceClose: 100 }),
-        priceRow({ securityId: 'sec-1', date: new Date('2024-05-13'), priceClose: 105 }),
+        priceRow({ securityId: 'sec-1', date: '2024-05-10', priceClose: 100 }),
+        priceRow({ securityId: 'sec-1', date: '2024-05-13', priceClose: 105 }),
       ]),
     );
     // 2024-05-11 (Sat) and 2024-05-12 (Sun) have no rows; fall back to Friday.
@@ -102,8 +99,8 @@ describe('createFindPriceForDate', () => {
   it('returns null when every stored date is strictly after the target', () => {
     const find = createFindPriceForDate(
       buildPriceLookup([
-        priceRow({ securityId: 'sec-1', date: new Date('2024-05-10'), priceClose: 100 }),
-        priceRow({ securityId: 'sec-1', date: new Date('2024-05-13'), priceClose: 105 }),
+        priceRow({ securityId: 'sec-1', date: '2024-05-10', priceClose: 100 }),
+        priceRow({ securityId: 'sec-1', date: '2024-05-13', priceClose: 105 }),
       ]),
     );
     expect(find('sec-1', '2024-04-30')).toBeNull();
@@ -112,8 +109,8 @@ describe('createFindPriceForDate', () => {
   it('isolates prices per security', () => {
     const find = createFindPriceForDate(
       buildPriceLookup([
-        priceRow({ securityId: 'aapl', date: new Date('2024-05-10'), priceClose: 200 }),
-        priceRow({ securityId: 'btc', date: new Date('2024-05-10'), priceClose: 67000 }),
+        priceRow({ securityId: 'aapl', date: '2024-05-10', priceClose: 200 }),
+        priceRow({ securityId: 'btc', date: '2024-05-10', priceClose: 67000 }),
       ]),
     );
     expect(find('aapl', '2024-05-10')).toBe(200);

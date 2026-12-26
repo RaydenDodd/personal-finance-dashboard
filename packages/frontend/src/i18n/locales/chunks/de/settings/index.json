@@ -1,25 +1,43 @@
 {
   "settings": {
     "navigation": {
+      "accountGroup": "Konto",
+      "preferencesGroup": "Einstellungen",
+      "moneySetupGroup": "Finanzeinrichtung",
+      "connectionsGroup": "Verbindungen",
+      "dataGroup": "Daten",
+      "adminGroup": "Verwaltung",
       "currencies": "Währungen",
       "categories": "Kategorien",
       "tags": "Tags",
       "accountsGroups": "Kontengruppen",
-      "importData": "Import/Export",
+      "importData": "Import & Export",
       "ai": "KI",
       "security": "Sicherheit",
       "admin": "Admin",
-      "sharedWithMe": "Mit mir geteilt",
-      "household": "Haushalt",
-      "personalGroup": "Profil",
-      "workspaceGroup": "Arbeitsbereich",
       "appearance": "Erscheinungsbild",
-      "language": "Sprache",
-      "general": "Allgemein",
+      "language": "Sprache & Region",
       "payees": "Zahlungsempfänger",
+      "customInvestments": "Eigene Investments",
       "planBilling": "Tarif & Abrechnung",
-      "collapse": "Einklappen",
-      "resize": "Navigation anpassen"
+      "notifications": "Benachrichtigungen",
+      "transactions": "Transaktionen & Budgets",
+      "bankSync": "Banksynchronisierung",
+      "sharing": "Freigabe",
+      "backup": "Backup",
+      "resize": "Navigation anpassen",
+      "label": "Einstellungsbereiche"
+    },
+    "search": {
+      "placeholder": "Einstellungen durchsuchen",
+      "resultsCount": "1 Ergebnis für \"{query}\" | {count} Ergebnisse für \"{query}\"",
+      "keyboardHint": "↑↓ zum Navigieren · Enter zum Öffnen · Esc zum Leeren",
+      "empty": {
+        "title": "Keine Einstellungen passen zu \"{query}\"",
+        "description": "Überprüfe die Schreibweise oder versuche ein kürzeres Wort. Die Suche durchsucht Einstellungsnamen und -beschreibungen.",
+        "clear": "Suche leeren",
+        "openDocs": "Hilfedokumentation öffnen"
+      }
     },
     "backToSettings": "Zurück zu den Einstellungen"
   }

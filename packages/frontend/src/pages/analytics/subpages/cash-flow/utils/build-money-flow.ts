@@ -10,6 +10,7 @@ import type {
 export const OTHER_NODE_ID = 'other';
 export const CASH_NODE_ID = 'cash';
 export const DEFICIT_NODE_ID = 'deficit';
+export const DEBT_PAYDOWN_NODE_ID = 'debt-paydown';
 
 export interface MoneyFlowNode {
   id: string;
@@ -142,7 +143,17 @@ const rollUp = ({
 
   const rest = nodes.slice(kept.length);
   const restValue = rest.reduce((sum, n) => sum + n.value, 0);
-  return [...kept, { id: OTHER_NODE_ID, name: '', value: restValue, share: restValue / total, children: rest, transactionCategoryIds: rest.flatMap((node) => node.transactionCategoryIds ?? []) }];
+  return [
+    ...kept,
+    {
+      id: OTHER_NODE_ID,
+      name: '',
+      value: restValue,
+      share: restValue / total,
+      children: rest,
+      transactionCategoryIds: rest.flatMap((node) => node.transactionCategoryIds ?? []),
+    },
+  ];
 };
 
 const groupExpenses = ({
@@ -203,6 +214,7 @@ export const buildMoneyFlow = ({
   categories,
   contributions,
   ventures,
+  debtPaydown = 0,
   sourceLevel,
   expenseLevel,
   topN,
@@ -213,6 +225,8 @@ export const buildMoneyFlow = ({
   categories: CategoryModel[];
   contributions?: GetInvestmentContributionsResponse;
   ventures?: GetVentureContributionsResponse;
+  /** Loan principal the spending data leaves out: it left the period's cash as a savings destination. */
+  debtPaydown?: number;
   sourceLevel: number;
   expenseLevel: number;
   topN: number;
@@ -243,7 +257,10 @@ export const buildMoneyFlow = ({
       const saved = entry.expense - entry.income;
       if (saved > 0) {
         savedByCategory.set(savingsTarget, (savedByCategory.get(savingsTarget) ?? 0) + saved);
-        savingsTransactionCategories.set(savingsTarget, [...(savingsTransactionCategories.get(savingsTarget) ?? []), id]);
+        savingsTransactionCategories.set(savingsTarget, [
+          ...(savingsTransactionCategories.get(savingsTarget) ?? []),
+          id,
+        ]);
       }
       continue;
     }
@@ -290,6 +307,7 @@ export const buildMoneyFlow = ({
       value,
       transactionCategoryIds: savingsTransactionCategories.get(id),
     })),
+    ...(debtPaydown > 0 ? [{ id: DEBT_PAYDOWN_NODE_ID, name: '', value: debtPaydown }] : []),
   ].sort((a, b) => b.value - a.value);
   const destinationsTotal = destinations.reduce((sum, n) => sum + n.value, 0);
   const savings = Math.max(net, destinationsTotal, 0);
@@ -336,6 +354,7 @@ const SYNTHETIC_LABEL_KEYS: Record<string, string> = {
   [OTHER_NODE_ID]: 'analytics.cashFlow.composition.other',
   [CASH_NODE_ID]: 'analytics.cashFlow.composition.keptAsCash',
   [DEFICIT_NODE_ID]: 'analytics.cashFlow.composition.deficit',
+  [DEBT_PAYDOWN_NODE_ID]: 'analytics.cashFlow.composition.debtPaydown',
 };
 
 export const nodeLabel = ({ node, t }: { node: MoneyFlowNode; t: (key: string) => string }) => {

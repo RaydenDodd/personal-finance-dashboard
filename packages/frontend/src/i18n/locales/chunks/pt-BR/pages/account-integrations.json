@@ -5,7 +5,12 @@
         "titleSelect": "Adicionar integração",
         "titleConnect": "Conectar {provider}",
         "selectProviderHint": "Onde fica seu banco? Escolha uma região para ver o que funciona lá.",
-        "betaBadge": "Beta"
+        "betaBadge": "Beta",
+        "notConnectedTitle": "No bank was connected",
+        "notConnectedDescription": "You left before finishing. You can start again any time.",
+        "trialStartedTitle": "Your free trial has started",
+        "trialStartedDescription": "One step left: connect your bank.",
+        "loadFailed": "We couldn't load the list of banks."
       },
       "providers": {
         "monobank": {
@@ -24,6 +29,10 @@
           "name": "SimpleFIN",
           "description": "Sincronize transações de bancos dos EUA e do Canadá via SimpleFIN Bridge"
         },
+        "synci": {
+          "name": "Synci",
+          "description": "Sync transactions from EU and UK banks via Synci"
+        },
         "walutomat": {
           "name": "Walutomat",
           "description": "Plataforma polonesa de câmbio com 23 moedas"
@@ -31,6 +40,10 @@
         "akahu": {
           "name": "Akahu",
           "description": "Sincronize transações de bancos da Nova Zelândia de graça com um app pessoal da Akahu"
+        },
+        "plaid": {
+          "name": "Plaid",
+          "description": "Connect supported banks through Plaid Link"
         }
       },
       "monobank": {
@@ -213,8 +226,8 @@
       },
       "common": {
         "selectAll": "Selecionar tudo",
-        "availableLabel": "Disponíveis",
-        "clearAll": "Limpar tudo",
+        "accountsToAdd": "Accounts to add",
+        "selectedCount": "{selected} of {total}",
         "noCurrencyBadge": "Sem moeda",
         "currencyPicker": {
           "placeholder": "Escolha uma moeda",
@@ -251,6 +264,83 @@
         "errors": {
           "connectFailed": "Não foi possível conectar ao SimpleFIN. Confira seu token de configuração e tente de novo.",
           "importFailed": "Não foi possível importar as contas. Tente de novo."
+        }
+      },
+      "synci": {
+        "apiKeyLabel": "API token",
+        "apiKeyPlaceholder": "Paste your Synci API token",
+        "help": {
+          "trigger": "Where do I find my API token?",
+          "title": "How to get a Synci API token",
+          "step1": "Create a Synci account at {link} and connect your banks there.",
+          "step2": "Open Developers → API tokens.",
+          "step3": "Create a token and copy it. It's shown only once and is valid for 1 year.",
+          "step4": "Paste the token here."
+        },
+        "errors": {
+          "connectFailed": "Failed to connect to Synci"
+        },
+        "renewConsentButton": "Renew in Synci",
+        "consentExpired": "A bank's consent has expired. Renew it in Synci to resume syncing."
+      },
+      "managed": {
+        "title": "We set up the connection for you",
+        "description": "Works with banks in the EU and UK only",
+        "tabManaged": "EU & UK banks",
+        "tabOwn": "Other banks & services",
+        "premiumBadge": "Premium",
+        "trialBadge": "Free for {days} days, {count} bank | Free for {days} days, {count} banks",
+        "openFailed": "Couldn't open the bank page. Try again.",
+        "connectFailed": "Your bank wasn't connected. Try again.",
+        "manageBanks": "Add or manage banks",
+        "trialEnds": {
+          "month": "Your free trial ends on {date}. After that, Premium continues at {price} a month and your bank stays connected.",
+          "year": "Your free trial ends on {date}. After that, Premium continues at {price} a year and your bank stays connected."
+        },
+        "trialCanceled": "Your bank sync trial ends on {date}. After that, syncing stops and the bank connection is removed. Your accounts and transactions stay.",
+        "planEnded": "Syncing stopped because your plan no longer includes bank sync. Upgrade before {date} to keep your banks connected. Your accounts and transactions stay either way.",
+        "planEndedSoon": "Syncing stopped because your access to bank sync ended. The bank connection will be removed soon. Your accounts and transactions stay.",
+        "restored": "This bank sync needs to be set up again. Reconnect your banks to continue syncing.",
+        "includedBadge": "Included in your plan",
+        "connectButton": "Connect your bank",
+        "startTrialButton": "Start free trial",
+        "trialNote": {
+          "month": "Card required. {price} a month after the trial, cancel any time.",
+          "year": "Card required. {price} a year after the trial, cancel any time."
+        },
+        "cycle": {
+          "month": "Monthly",
+          "year": "Yearly"
+        },
+        "yearlySavings": "Save {amount} with yearly",
+        "trialStarting": "Starting your trial…",
+        "trialDelayed": "This is taking longer than usual. Refresh the page in a minute.",
+        "checkoutFailed": "Couldn't open the checkout page. Try again.",
+        "bankLimit": "Up to {count} bank | Up to {count} banks",
+        "premiumNote": "Included in Premium, up to {count} bank | Included in Premium, up to {count} banks",
+        "finishTitle": "Finish connecting your bank",
+        "steps": {
+          "card": {
+            "title": "Add your card",
+            "description": "You pay nothing for {days} day. | You pay nothing for {days} days."
+          },
+          "pick": {
+            "title": "Pick your bank on Synci",
+            "description": "Synci is our bank connection partner. You don't need an account there."
+          },
+          "approve": {
+            "title": "Approve access at your bank",
+            "description": "You log in on your bank's own page."
+          },
+          "choose": {
+            "title": "Choose which accounts to add",
+            "description": "You come back to MoneyMatter for this step."
+          }
+        },
+        "elsewhere": {
+          "title": "Bank in another country?",
+          "description": "Connect it through a service like Lunch Flow or SimpleFIN.",
+          "action": "See other options"
         }
       },
       "walutomat": {
@@ -326,6 +416,14 @@
           "importFailed": "Não foi possível importar as contas"
         }
       },
+      "plaid": {
+        "connectDescription": "Sign in to your bank through Plaid. Then choose which accounts MoneyMatter should sync.",
+        "continueButton": "Continue with Plaid",
+        "flowFailed": "Couldn't complete the Plaid connection. Try again.",
+        "restoredDescription": "This connection needs Plaid authorization again. Disconnect it without deleting your local accounts, then create a new Plaid connection without importing duplicate accounts. In each existing account's Data Connection settings, link the corresponding new bank account. When relinking a fresh Plaid Item on the same day as existing imported transactions, Plaid may assign new transaction IDs. Review same-day postings for duplicates.",
+        "resuming": "Resuming Plaid Link",
+        "resumeUnavailable": "There’s no Plaid session to resume in this tab. Return to Accounts and start again."
+      },
       "notifications": {
         "disconnectSuccess": "Integração desconectada",
         "disconnectFailed": "Não foi possível desconectar a integração",
@@ -372,6 +470,7 @@
           "syncFailed": "Não foi possível iniciar a sincronização"
         },
         "actions": {
+          "openExternalUrl": "Open external link",
           "renameButton": "Renomear conexão",
           "disconnectButton": "Desconectar integração",
           "manage": "Gerenciar"
@@ -401,7 +500,6 @@
           "accountsCount": "nenhuma conta | {count} conta | {count} contas",
           "lastSync": "Última sincronização",
           "consent": "Consentimento",
-          "every": "A cada {hours} h",
           "autoSyncOff": "Desativada",
           "connectedOf": "{connected} de {total}",
           "connectedSub": "conectadas",
@@ -431,6 +529,8 @@
           "title": "Editar nome da conexão",
           "description": "Dê um nome personalizado à sua conexão para identificá-la com facilidade.",
           "label": "Nome da conexão",
+          "externalUrlLabel": "External URL (optional)",
+          "externalUrlPlaceholder": "https://bridge.example.com",
           "saving": "Salvando...",
           "save": "Salvar"
         },
@@ -457,10 +557,11 @@
       },
       "labels": {
         "free": "Grátis",
-        "paid": "Pago",
         "easySetup": "Fácil de configurar",
         "mediumSetup": "Configuração média",
-        "veryDifficultSetup": "Muito difícil de configurar"
+        "veryDifficultSetup": "Muito difícil de configurar",
+        "priceFrom": "from {price}/mo",
+        "priceCheckedAt": "checked {date}"
       },
       "regions": {
         "ukraine": "Ucrânia",
@@ -482,8 +583,10 @@
         "enableBanking": "Como uma integração direta custaria vários milhares de $ por mês, a única forma de conectar é criar sua própria conta de desenvolvedor no Enable Banking e configurar um aplicativo de teste com conexão real aos seus bancos, guardando certificados e chaves e enviando tudo para cá. Exige conhecimento técnico moderado",
         "lunchflow": "É só conectar seus bancos no Lunch Flow e depois criar e colar sua chave de API do Lunch Flow",
         "simplefin": "O SimpleFIN Bridge é um serviço pago. Você cria uma conta no Bridge, vincula seu banco e cola um token de configuração — sem precisar de configuração de desenvolvedor.",
+        "synci": "Create a personal access token in Synci and paste it here.",
         "walutomat": "Exige gerar um par de chaves RSA e enviar a chave pública para o painel do Walutomat",
-        "akahu": "De graça para suas próprias contas: crie um app pessoal da Akahu em my.akahu.nz, conecte lá seus bancos da Nova Zelândia e cole os dois tokens"
+        "akahu": "De graça para suas próprias contas: crie um app pessoal da Akahu em my.akahu.nz, conecte lá seus bancos da Nova Zelândia e cole os dois tokens",
+        "plaid": "No API key or setup token required."
       }
     },
     "connectionName": {

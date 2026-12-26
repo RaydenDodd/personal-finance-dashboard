@@ -1,7 +1,7 @@
-import { ACCOUNT_CATEGORIES, asCents, type NetWorthHistoryGranularity } from '@bt/shared/types';
+import { ACCOUNT_CATEGORIES, asMinorUnits, type NetWorthHistoryGranularity } from '@bt/shared/types';
 import { connection } from '@models/index';
 import { getAccountVisibility } from '@services/account-visibility';
-import type { NetWorthHistoryPointCents } from '@services/stats/get-net-worth-history/types';
+import type { NetWorthHistoryPointMinor } from '@services/stats/get-net-worth-history/types';
 import { generatePeriodBuckets } from '@services/stats/utils';
 import { format } from 'date-fns';
 import { QueryTypes } from 'sequelize';
@@ -25,7 +25,7 @@ export interface NativeIdentity {
   currencyCode: string;
   excludeFromStats: boolean;
 }
-export type RecordedNetWorthPoint = NetWorthHistoryPointCents & {
+export type RecordedNetWorthPoint = NetWorthHistoryPointMinor & {
   complete: boolean;
   liabilitiesAvailable: boolean;
   historySource: 'imported' | 'recorded';
@@ -52,18 +52,20 @@ export function assembleRecordedHistory({
     ({
       date,
       assets: {
-        cash: asCents(0),
-        savings: asCents(0),
-        investments: asCents(0),
-        vehicles: asCents(0),
-        ventures: asCents(0),
+        realAssets: asMinorUnits(0),
+        cash: asMinorUnits(0),
+        savings: asMinorUnits(0),
+        investments: asMinorUnits(0),
+        vehicles: asMinorUnits(0),
+        ventures: asMinorUnits(0),
       },
-      assetsTotal: asCents(0),
+      assetsTotal: asMinorUnits(0),
       liabilities: {
-        [ACCOUNT_CATEGORIES.creditCard]: asCents(0),
-        [ACCOUNT_CATEGORIES.loan]: asCents(0),
-        [ACCOUNT_CATEGORIES.overdraft]: asCents(0),
+        [ACCOUNT_CATEGORIES.creditCard]: asMinorUnits(0),
+        [ACCOUNT_CATEGORIES.loan]: asMinorUnits(0),
+        [ACCOUNT_CATEGORIES.overdraft]: asMinorUnits(0),
       },
+      loanSecuredBy: { realAssets: asMinorUnits(0), vehicles: asMinorUnits(0) },
       liabilitiesTotal: null,
       netWorth: null,
       complete: true,
@@ -72,25 +74,27 @@ export function assembleRecordedHistory({
       valuationDates: {},
     }) as RecordedNetWorthPoint;
   const add = (p: RecordedNetWorthPoint, value: number, category: string, liabilityKind?: string) => {
-    if (liabilityKind === ACCOUNT_CATEGORIES.loan) p.liabilities.loan = asCents(p.liabilities.loan + value);
+    if (liabilityKind === ACCOUNT_CATEGORIES.loan) p.liabilities.loan = asMinorUnits(p.liabilities.loan + value);
     else if (value < 0) {
       const kind = liabilityKind === ACCOUNT_CATEGORIES.creditCard ? 'credit-card' : 'overdraft';
-      p.liabilities[kind] = asCents(p.liabilities[kind] + value);
+      p.liabilities[kind] = asMinorUnits(p.liabilities[kind] + value);
     } else {
       const kind = ['saving', 'savings'].includes(category)
         ? 'savings'
         : ['investments', 'retirement', 'investment', 'crypto'].includes(category)
           ? 'investments'
-          : 'cash';
-      p.assets[kind] = asCents(p.assets[kind] + value);
+          : category === ACCOUNT_CATEGORIES.asset
+            ? 'realAssets'
+            : 'cash';
+      p.assets[kind] = asMinorUnits(p.assets[kind] + value);
     }
   };
   const finish = (p: RecordedNetWorthPoint) => {
-    p.assetsTotal = asCents(Object.values(p.assets).reduce((a, b) => a + b, 0));
+    p.assetsTotal = asMinorUnits(Object.values(p.assets).reduce((a, b) => a + b, 0));
     p.liabilitiesTotal = p.liabilitiesAvailable
-      ? asCents(Object.values(p.liabilities).reduce((a, b) => a + b, 0))
+      ? asMinorUnits(Object.values(p.liabilities).reduce((a, b) => a + b, 0))
       : null;
-    p.netWorth = p.complete && p.liabilitiesTotal !== null ? asCents(p.assetsTotal + p.liabilitiesTotal) : null;
+    p.netWorth = p.complete && p.liabilitiesTotal !== null ? asMinorUnits(p.assetsTotal + p.liabilitiesTotal) : null;
     return p;
   };
   const historical = history
@@ -237,6 +241,8 @@ export function recordedCombinedHistory(
       return {
         date: p.date,
         accountsBalance,
+        cashBalance: accountsBalance - p.assets.realAssets,
+        realAssetsBalance: p.assets.realAssets,
         portfoliosBalance,
         venturesBalance,
         vehiclesBalance,

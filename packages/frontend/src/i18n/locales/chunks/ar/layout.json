@@ -12,6 +12,7 @@
     "analytics": "التحليلات",
     "optimizations": "Optimizations",
     "automations": "الأتمتة",
+    "calendar": "Calendar",
     "accountDetails": "تفاصيل الحساب",
     "helpAndDocs": "المساعدة و الوثائق",
     "community": "Community",
@@ -32,29 +33,42 @@
   "sidebar": {
     "collapse": "إخفاء الشريط الجانبي",
     "expand": "توسيع الشريط الجانبي",
+    "hideAmounts": "Hide amounts",
     "resize": "Resize sidebar",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "الإعدادات",
-      "sections": {
-        "label": "الأقسام الجانبية",
-        "description": "اختر الأقسام التي تظهر في الشريط الجانبي.",
-        "alwaysVisibleTooltip": "هذا القسم مرئي دائما."
-      },
       "hideZeroBalances": {
         "label": "إخفاء الأرصدة الصفرية",
         "description": "إخفاء الحسابات والمجموعات برصيد صفري"
+      },
+      "includeSharedInTotal": {
+        "label": "Include shared accounts in total",
+        "description": "Count accounts shared with you in the Bank accounts total"
       }
     },
     "accountsView": {
       "title": "الحسابات",
       "bankAccounts": "الحسابات البنكية",
       "newAccount": "حساب جديد",
+      "addAccounts": "Add accounts",
       "newAccountsGroup": "مجموعة حسابات جديدة",
       "portfolios": "المحافظ",
       "newPortfolio": "محفظة جديدة",
       "noPortfolios": "لا توجد محافظ حتى الآن",
       "ventures": "المشاريع",
       "cars": "السيارات",
+      "assets": "Assets",
       "loans": "Loans",
       "collapseNavigation": "إغلاق التنقل",
       "viaHousehold": "Shared via {handle}'s household",
@@ -94,6 +108,11 @@
       "allSkipped": "لا يستطيع الذكاء الصناعي تصنيف المعاملة بدقة | لا يستطيع الذكاء الصناعي تصنيف أي من هذه الـ {count} معاملة",
       "queued": "في انتظار البدء...",
       "transactions": "المعاملات"
+    },
+    "holidayMode": {
+      "toggle": "Holiday mode",
+      "playMusic": "Play music",
+      "pauseMusic": "Pause music"
     }
   },
   "themeSelector": {
@@ -326,7 +345,7 @@
           },
           "share-account": {
             "title": "Share an account",
-            "description": "Open any account and use the Share action to grant a single user read or write access."
+            "description": "Open any account and use the Share action to grant a single user view or edit access."
           }
         },
         "ui": {

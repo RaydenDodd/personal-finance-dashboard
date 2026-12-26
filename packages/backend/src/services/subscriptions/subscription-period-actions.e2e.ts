@@ -239,55 +239,61 @@ describe('POST /subscriptions/:id/periods/:periodId/revert (create-mode)', () =>
     expect(await helpers.getTrash({ raw: true })).toEqual([]);
   });
 
-  it.each([
-    ['with a seam, the row dated on or after the link day', false],
-    ['without a seam', true],
-  ])('keeps the auto-created transaction, detached, when its account is bank-linked %s', async (_label, dropSeam) => {
+  it('deletes the auto-created transaction without moving the balance when its account is bank-linked, with a seam (the row dated on or after the link day) and without one', async () => {
     const { account } = await helpers.createAccountWithNewCurrency({ currency: 'USD' });
     const dueDate = futureDate({ monthsAhead: 1, day: 15 });
-    const sub = await helpers.createSubscription({
-      name: 'Bank-linked Sub',
-      frequency: SUBSCRIPTION_FREQUENCIES.monthly,
-      startDate: dueDate,
-      dueDate,
-      accountId: account.id,
-      categoryId: global.DEFAULT_CATEGORY_ID,
-      expectedAmount: 20,
-      expectedCurrencyCode: 'USD',
-      raw: true,
-    });
-    const detail = await helpers.getSubscriptionById({ id: sub.id, raw: true });
-    const period = detail.periods.find((p) => p.status === SUBSCRIPTION_PERIOD_STATUSES.upcoming)!;
+    const payNewSub = async ({ name }: { name: string }) => {
+      const sub = await helpers.createSubscription({
+        name: `Bank-linked Sub ${name}`,
+        frequency: SUBSCRIPTION_FREQUENCIES.monthly,
+        startDate: dueDate,
+        dueDate,
+        accountId: account.id,
+        categoryId: global.DEFAULT_CATEGORY_ID,
+        expectedAmount: 20,
+        expectedCurrencyCode: 'USD',
+        raw: true,
+      });
+      const detail = await helpers.getSubscriptionById({ id: sub.id, raw: true });
+      const period = detail.periods.find((p) => p.status === SUBSCRIPTION_PERIOD_STATUSES.upcoming)!;
 
-    const paid = await helpers.markSubscriptionPeriodPaid({
-      id: sub.id,
-      periodId: period.id,
-      createTransaction: true,
-      raw: true,
-    });
-    const generatedTxId = paid.transactionId!;
+      const paid = await helpers.markSubscriptionPeriodPaid({
+        id: sub.id,
+        periodId: period.id,
+        createTransaction: true,
+        raw: true,
+      });
+      return { name, subId: sub.id, periodId: period.id, generatedTxId: paid.transactionId! };
+    };
+    const cases = [
+      { ...(await payNewSub({ name: 'with a seam' })), dropSeam: false },
+      { ...(await payNewSub({ name: 'without a seam' })), dropSeam: true },
+    ];
 
     await helpers.lunchflow.linkManualAccount({ accountId: account.id });
-    if (dropSeam) await helpers.dropSeam({ accountId: account.id });
-    const accountBefore = await helpers.getAccount({ id: account.id, raw: true });
-    const txBefore = await helpers.getTransactionById({ id: generatedTxId, raw: true });
 
-    const revertRes = await helpers.revertSubscriptionPeriod({
-      id: sub.id,
-      periodId: period.id,
-      raw: false,
-    });
+    for (const { name, dropSeam, subId, periodId, generatedTxId } of cases) {
+      if (dropSeam) await helpers.dropSeam({ accountId: account.id });
+      const accountBefore = await helpers.getAccount({ id: account.id, raw: true });
 
-    expect(revertRes.statusCode).toBe(200);
-    expect(revertRes.body.response.transactionId).toBeNull();
-    expect(revertRes.body.response.transactionAutoCreated).toBe(false);
+      const revertRes = await helpers.revertSubscriptionPeriod({ id: subId, periodId, raw: false });
 
-    const txAfter = await helpers.getTransactionById({ id: generatedTxId, raw: true });
-    expect(txAfter!.accountId).toBe(account.id);
-    expect(txAfter!.amount).toBe(txBefore!.amount);
-    expect(txAfter!.transactionType).toBe(TRANSACTION_TYPES.expense);
-    expect(txAfter!.time).toBe(txBefore!.time);
-    expect(await helpers.getAccount({ id: account.id, raw: true })).toEqual(accountBefore);
+      expect({ case: name, status: revertRes.statusCode }).toEqual({ case: name, status: 200 });
+      expect({
+        case: name,
+        transactionId: revertRes.body.response.transactionId,
+        transactionAutoCreated: revertRes.body.response.transactionAutoCreated,
+      }).toEqual({ case: name, transactionId: null, transactionAutoCreated: false });
+
+      expect({ case: name, tx: await helpers.getTransactionById({ id: generatedTxId, raw: true }) }).toEqual({
+        case: name,
+        tx: null,
+      });
+      expect({ case: name, account: await helpers.getAccount({ id: account.id, raw: true }) }).toEqual({
+        case: name,
+        account: accountBefore,
+      });
+    }
   });
 });
 
@@ -534,7 +540,7 @@ describe('POST /subscriptions/:id/periods/:periodId/revert (skipped period)', ()
 // ---------------------------------------------------------------------------
 
 describe('Subscription period actions reject a periodId that belongs to another subscription', () => {
-  it('returns 404 for skip, revert, and unlink when the period belongs to a different subscription', async () => {
+  it('returns 404 for skip, move, revert, and unlink when the period belongs to a different subscription', async () => {
     const dueDateS1 = futureDate({ monthsAhead: 1, day: 15 });
     const { sub: s1 } = await createSubWithPeriod({ dueDate: dueDateS1 });
 
@@ -544,6 +550,14 @@ describe('Subscription period actions reject a periodId that belongs to another 
     // S2's period is a real, valid period — but it does not belong to S1.
     const skipRes = await helpers.skipSubscriptionPeriod({ id: s1.id, periodId: periodS2.id, raw: false });
     expect(skipRes.statusCode).toBe(404);
+
+    const moveRes = await helpers.moveSubscriptionPeriod({ id: s1.id, periodId: periodS2.id, dueDate: dueDateS1 });
+    expect(moveRes.statusCode).toBe(404);
+    const strangerRes = await helpers.asNewUserWithBaseCurrency({
+      currencyCode: global.BASE_CURRENCY.code,
+      fn: () => helpers.moveSubscriptionPeriod({ id: s2.id, periodId: periodS2.id, dueDate: dueDateS1 }),
+    });
+    expect(strangerRes.statusCode).toBe(404);
 
     const revertRes = await helpers.revertSubscriptionPeriod({ id: s1.id, periodId: periodS2.id, raw: false });
     expect(revertRes.statusCode).toBe(404);
@@ -557,7 +571,7 @@ describe('Subscription period actions reject a periodId that belongs to another 
 
     // Sanity: S2 still owns its period (no cross-subscription mutation happened).
     const s2Periods = await helpers.getSubscriptionPeriods({ id: s2.id, raw: true });
-    expect(s2Periods.periods.find((p) => p.id === periodS2.id)).toBeDefined();
+    expect(s2Periods.periods.find((p) => p.id === periodS2.id)).toMatchObject({ dueDate: dueDateS2 });
   });
 });
 

@@ -18,7 +18,6 @@ import { persistSyncedTransactions } from '../utils/persist-synced-transactions'
 import { resolveSyncStart } from '../utils/resolve-sync-start';
 import { writeBankBalanceWithHistory } from '../utils/write-bank-balance-with-history';
 import { type HistoryItem, WalutomatApiClient, WalutomatHttpError } from './api-client';
-import { linkCrossProviderTransfers } from './cross-provider-linking';
 import { WalutomatCredentials, WalutomatMetadata } from './types';
 
 const WALLET_EXTERNAL_ID_PREFIX = 'wallet-';
@@ -193,7 +192,7 @@ export class WalutomatProvider extends BaseBankDataProvider {
       externalId: externalIdFromCurrency(wallet.currency),
       name: `${wallet.currency} Wallet`,
       type: 'bank' as const,
-      balance: Money.fromDecimal(parseFloat(wallet.balanceAvailable)).toCents(),
+      balance: Money.fromDecimal(wallet.balanceAvailable),
       currency: wallet.currency,
       metadata: {
         balanceTotal: wallet.balanceTotal,
@@ -289,7 +288,7 @@ export class WalutomatProvider extends BaseBankDataProvider {
           const balances = await client.getBalances();
           const wallet = balances.find((b) => b.currency === currency);
           if (wallet) {
-            const balanceMoney = Money.fromDecimal(parseFloat(wallet.balanceAvailable));
+            const balanceMoney = Money.fromDecimal(wallet.balanceAvailable);
             await writeBankBalanceWithHistory({ account, balance: balanceMoney });
           }
         } catch (error) {
@@ -303,13 +302,6 @@ export class WalutomatProvider extends BaseBankDataProvider {
     });
 
     await this.linkFxTransfers({ userId });
-
-    try {
-      await linkCrossProviderTransfers({ userId });
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      logger.warn(`[Walutomat] Failed to auto-link cross-provider transfers: ${errorMsg}`);
-    }
   }
 
   // Walutomat surfaces 401/403 via its own HTTP error class as well as

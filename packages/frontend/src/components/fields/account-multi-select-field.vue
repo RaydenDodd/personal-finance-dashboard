@@ -13,9 +13,13 @@
     :size="size"
     :selected="modelValue"
     content-class="w-80"
+    :mobile-drawer-title="label || $t('fields.accountMultiSelect.title')"
     @clear="clearSelection"
   >
-    <ScrollArea class="max-h-80" viewport-class="max-h-80">
+    <template v-if="$slots.trigger" #trigger>
+      <slot name="trigger" />
+    </template>
+    <ScrollArea class="max-h-[70dvh] md:max-h-80" viewport-class="max-h-[70dvh] md:max-h-80">
       <ListboxContent class="p-2">
         <div v-if="isLoading" class="text-muted-foreground py-4 text-center text-sm">
           {{ $t('common.loading') }}
@@ -63,7 +67,7 @@
                 <Checkbox :model-value="isSelected(account)" class="pointer-events-none" tabindex="-1" />
                 <AccountLogo :account="account" class="size-5 shrink-0" />
                 <span class="min-w-0 flex-1 truncate text-sm">{{ account.name }}</span>
-                <span class="text-muted-foreground shrink-0 text-xs">{{ account.currencyCode }}</span>
+                <CurrencyChip :code="account.currencyCode" />
               </MultiSelectItem>
             </CollapsibleContent>
           </Collapsible>
@@ -80,7 +84,7 @@
               <Checkbox :model-value="isSelected(account)" class="pointer-events-none" tabindex="-1" />
               <AccountLogo :account="account" class="size-5 shrink-0" />
               <span class="min-w-0 flex-1 truncate text-sm">{{ account.name }}</span>
-              <span class="text-muted-foreground shrink-0 text-xs">{{ account.currencyCode }}</span>
+              <CurrencyChip :code="account.currencyCode" />
             </MultiSelectItem>
           </template>
         </template>
@@ -91,6 +95,7 @@
 
 <script setup lang="ts">
 import AccountLogo from '@/components/common/account-logo.vue';
+import CurrencyChip from '@/components/common/currency-chip.vue';
 import MultiSelectField from '@/components/fields/multi-select-field.vue';
 import { Checkbox, type CheckedState } from '@/components/lib/ui/checkbox';
 import { Collapsible, CollapsibleContent } from '@/components/lib/ui/collapsible';
@@ -145,9 +150,9 @@ const props = withDefaults(
      * matches the account-group endpoint (active accounts only); the /transactions
      * filter opts in so history can still be narrowed to a since-archived account. */
     includeArchived?: boolean;
-    /** Drop dedicated-flow accounts (loans, vehicles) from the list. The Pivot Report
+    /** Drop non-cash accounts (`isCashCategory`) from the list. The Pivot Report
      * opts in so its account filter only offers regular cash-flow accounts. */
-    excludeDedicatedFlow?: boolean;
+    cashOnly?: boolean;
     /** Extra predicate narrowing the offered accounts, e.g. to the categories a budget plan may attach. */
     filterAccounts?: (account: AccountModel) => boolean;
     size?: ControlSize;
@@ -169,7 +174,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const { groups, ungroupedAccounts, isLoading } = useGroupedAccounts({
   includeArchived: props.includeArchived,
-  excludeDedicatedFlow: props.excludeDedicatedFlow,
+  cashOnly: props.cashOnly,
 });
 
 const isOpen = ref(false);

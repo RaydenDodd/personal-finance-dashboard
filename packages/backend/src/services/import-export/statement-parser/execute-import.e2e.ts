@@ -1,11 +1,19 @@
 import type { ExtractedTransaction, TransactionImportDetails } from '@bt/shared/types';
-import { ACCOUNT_TYPES, ImportSource, type RecordId, TRANSACTION_TYPES, VEHICLE_CLASS } from '@bt/shared/types';
+import {
+  ACCOUNT_CATEGORIES,
+  ACCOUNT_TYPES,
+  ImportSource,
+  type RecordId,
+  TRANSACTION_TYPES,
+  VEHICLE_CLASS,
+} from '@bt/shared/types';
 import { NONEXISTENT_ID } from '@common/lib/record-id-helpers';
+import { t } from '@i18n/index';
 import { describe, expect, it } from '@jest/globals';
 import { ERROR_CODES } from '@js/errors';
 import Transactions from '@models/transactions.model';
 import * as helpers from '@tests/helpers';
-import { format, subDays } from 'date-fns';
+import { addDays, format, subDays } from 'date-fns';
 
 const buildRows = ({ count }: { count: number }): ExtractedTransaction[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -138,7 +146,7 @@ describe('Statement Parser - Execute Import endpoint', () => {
               amount: 120.5,
               type: 'expense',
               originalAmount: 5000.55,
-              originalCurrencyCode: 'JPY',
+              originalCurrencyCode: 'CHF',
               externalReference: 'Ref 8F2K91',
             },
             {
@@ -167,7 +175,7 @@ describe('Statement Parser - Execute Import endpoint', () => {
       expect(byNote('Hotel abroad')).toMatchObject({
         amount: 120.5,
         originalAmount: 5000.55,
-        originalCurrencyCode: 'JPY',
+        originalCurrencyCode: 'CHF',
         externalReference: 'Ref 8F2K91',
       });
       expect(byNote('Local shop')).toMatchObject({
@@ -199,7 +207,7 @@ describe('Statement Parser - Execute Import endpoint', () => {
               amount: 120.5,
               type: 'expense',
               originalAmount: 5000.55,
-              originalCurrencyCode: 'JPY',
+              originalCurrencyCode: 'CHF',
             },
           ],
           skipIndices: [],
@@ -213,7 +221,7 @@ describe('Statement Parser - Execute Import endpoint', () => {
         isPlanned: false,
         amount: 120.5,
         originalAmount: 5000.55,
-        originalCurrencyCode: 'JPY',
+        originalCurrencyCode: 'CHF',
       });
     });
 
@@ -260,7 +268,7 @@ describe('Statement Parser - Execute Import endpoint', () => {
         { date: '2025-12-01', description: 'Expense 1', amount: 100, type: 'expense' }, // index 0 - skip
         { date: '2025-12-02', description: 'Expense 2', amount: 200, type: 'expense' }, // index 1 - import
         { date: '2025-12-03', description: 'Income 1', amount: 500, type: 'income' }, // index 2 - skip
-        { date: '2025-12-04', description: 'Expense 3', amount: 150, type: 'expense' }, // index 3 - import
+        { date: format(new Date(), 'yyyy-MM-dd'), description: 'Expense 3', amount: 150, type: 'expense' }, // index 3 - import
       ];
 
       const result = await helpers.statementExecuteImportAndWait({
@@ -283,6 +291,10 @@ describe('Statement Parser - Execute Import endpoint', () => {
       expect(importedTxs.find((tx) => tx.note === 'Expense 3')?.amount).toBe(150);
       expect(importedTxs.find((tx) => tx.note === 'Expense 1')).toBeUndefined();
       expect(importedTxs.find((tx) => tx.note === 'Income 1')).toBeUndefined();
+
+      // Expense 2 is over 30 days old, too old to ask about.
+      const inReview = await helpers.getReviewEntries({ raw: true });
+      expect(inReview.map((entry) => entry.kind === 'transaction' && entry.transaction.note)).toEqual(['Expense 3']);
 
       // Only Expense 2 ($200) and Expense 3 ($150) affect the balance: $1000 - $350 = $650.
       const accountAfterSkip = await helpers.getAccount({ id: account.id, raw: true });
@@ -452,11 +464,25 @@ describe('Statement Parser - Execute Import endpoint', () => {
       expect(response.statusCode).toBe(ERROR_CODES.ValidationError);
     });
 
-    it('fails the job for a bank-linked target account, naming it and writing no row', async () => {
-      const account = await helpers.createAccount({
+    it('imports into a bank account without a seam untouched, and fails the job naming an account whose first sync is pending', async () => {
+      const bankAccount = await helpers.createAccount({
         payload: helpers.buildAccountPayload({ name: 'Monobank card', type: ACCOUNT_TYPES.monobank }),
         raw: true,
       });
+      const bankBefore = await helpers.snapshotSeamAccount({ accountId: bankAccount.id });
+      const imported = await helpers.statementExecuteImportAndWait({
+        payload: { accountId: bankAccount.id, transactions: createExtractedTransactions(), skipIndices: [] },
+      });
+      expect(imported).toMatchObject({ imported: 3, errors: [] });
+      expect(await helpers.snapshotSeamAccount({ accountId: bankAccount.id })).toEqual(bankBefore);
+
+      const account = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ name: 'Linked card' }),
+        raw: true,
+      });
+      await helpers.linkToLunchFlow({ accountId: account.id, currency: account.currencyCode });
+      await helpers.markFirstSyncPending({ accountId: account.id });
+      const pendingBefore = await helpers.snapshotSeamAccount({ accountId: account.id });
 
       const { jobId } = await helpers.statementExecuteImport({
         payload: { accountId: account.id, transactions: createExtractedTransactions(), skipIndices: [] },
@@ -467,8 +493,10 @@ describe('Statement Parser - Execute Import endpoint', () => {
       expect(progress.status).toBe('failed');
       if (progress.status !== 'failed') throw new Error('unreachable');
       expect(progress.error).toContain(account.name);
+      expect(progress.failure).toEqual({ code: 'target-first-sync-pending', params: { account: account.name } });
 
-      expect(await helpers.getTransactions({ raw: true })).toHaveLength(0);
+      expect(await helpers.getTransactions({ accountIds: [account.id], raw: true })).toHaveLength(0);
+      expect(await helpers.snapshotSeamAccount({ accountId: account.id })).toEqual(pendingBefore);
     });
 
     it('fails the job for a vehicle account, whose balance is derived, naming it and writing no row', async () => {
@@ -496,6 +524,27 @@ describe('Statement Parser - Execute Import endpoint', () => {
       expect(progress.error).toContain('Family car');
 
       expect(await helpers.getTransactions({ raw: true })).toHaveLength(transactionsBefore.length);
+    });
+
+    it('fails the job for an asset account and writes no row', async () => {
+      const asset = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ accountCategory: ACCOUNT_CATEGORIES.asset, initialBalance: 500 }),
+        raw: true,
+      });
+      const transactionsBefore = await helpers.getTransactions({ raw: true });
+
+      const { jobId } = await helpers.statementExecuteImport({
+        payload: { accountId: asset.id, transactions: createExtractedTransactions(), skipIndices: [] },
+        raw: true,
+      });
+      const progress = await helpers.waitForStatementImportCompletion({ jobId });
+
+      expect(progress.status).toBe('failed');
+      if (progress.status !== 'failed') throw new Error('unreachable');
+      expect(progress.error).toContain(t({ key: 'transactions.assetAccountReadonly' }));
+
+      expect(await helpers.getTransactions({ raw: true })).toHaveLength(transactionsBefore.length);
+      expect((await helpers.getAccount({ id: asset.id, raw: true })).currentBalance).toBe(500);
     });
 
     it('reports per-row date and amount violations while importing the rows around them', async () => {
@@ -568,6 +617,25 @@ describe('Statement Parser - Execute Import endpoint', () => {
       });
       expect(errorByIndex.has(4)).toBe(false);
       expect(errorByIndex.has(5)).toBe(false);
+    });
+
+    it('rejects an amount that rounds to zero in the account currency', async () => {
+      await helpers.addUserCurrencies({ currencyCodes: ['JPY'], raw: true });
+      const account = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ currencyCode: 'JPY' }),
+        raw: true,
+      });
+
+      const result = await helpers.statementExecuteImportAndWait({
+        payload: {
+          accountId: account.id,
+          transactions: [{ date: '2024-01-15', description: 'Sub-yen', amount: 0.4, type: 'expense' }],
+          skipIndices: [],
+        },
+      });
+
+      expect(result.imported).toBe(0);
+      expect(result.errors).toEqual([{ transactionIndex: 0, code: 'AMOUNT_NOT_POSITIVE', params: { amount: 0.4 } }]);
     });
   });
 
@@ -1032,7 +1100,7 @@ describe('Statement Parser - Execute Import endpoint', () => {
 const seamStatementDate = ({ daysAgo, time = '12:00:00' }: { daysAgo: number; time?: string }) =>
   `${format(subDays(new Date(), daysAgo), 'yyyy-MM-dd')} ${time}`;
 
-// Indices 0 and 3 start at the seam; 1 and 4 are skipped by the user. Only "Pre A" (+15) and "Pre B" (−30) land.
+// Indices 0 and 3 start at the seam; 1 and 4 are skipped by the user. "Pre A" (+15) and "Pre B" (−30) fall before it.
 const SEAM_STATEMENT_ROWS: ExtractedTransaction[] = [
   { date: seamStatementDate({ daysAgo: 0, time: '00:00:00' }), description: 'Post A', amount: 7, type: 'expense' },
   { date: seamStatementDate({ daysAgo: 8 }), description: 'Skipped 1', amount: 40, type: 'expense' },
@@ -1045,7 +1113,7 @@ const SEAM_STATEMENT_SKIP_INDICES = [1, 4];
 const SEAM_STATEMENT_PRE_SEAM_NET_OUT = 15;
 
 describe('Statement Parser - import into an account with a bank seam', () => {
-  it('imports the rows before the seam as manual history, skips the rest, and keeps skipIndices on the original rows', async () => {
+  it('imports the rows on both sides of the seam, keeps skipIndices on the original rows, flags a row days off a synced bank row, and an undo restores the opening balance while linked and after unlinking', async () => {
     await helpers.asBaseCurrencyUser({
       currencyCode: 'USD',
       fn: async () => {
@@ -1060,10 +1128,10 @@ describe('Statement Parser - import into an account with a bank seam', () => {
             timezone: 'UTC',
           },
         });
-        expect(summary).toMatchObject({ imported: 2, skipped: 2, skippedAfterBankSeam: 2, errors: [] });
+        expect(summary).toMatchObject({ imported: 4, skipped: 2, errors: [] });
 
         const created = await helpers.getTransactions({ batchId: summary.batchId, raw: true });
-        expect(created.map((tx) => tx.note).toSorted()).toEqual(['Pre A', 'Pre B']);
+        expect(created.map((tx) => tx.note).toSorted()).toEqual(['Post A', 'Post B', 'Pre A', 'Pre B']);
         expect(created.every((tx) => tx.accountType === ACCOUNT_TYPES.system)).toBe(true);
 
         await helpers.expectImportOnlyMovedOpening({
@@ -1071,11 +1139,73 @@ describe('Statement Parser - import into an account with a bank seam', () => {
           before,
           shift: SEAM_STATEMENT_PRE_SEAM_NET_OUT,
         });
+
+        const bankDay = format(subDays(new Date(), 5), 'yyyy-MM-dd');
+        const { account: bankAccount } = await helpers.createSeamAccountWithBankRows({
+          seamDayKey: format(subDays(new Date(), 10), 'yyyy-MM-dd'),
+          bankRows: [{ time: `${bankDay}T12:00:00.000Z`, amount: -30 }],
+          externalAccountId: '1002',
+        });
+        const { duplicates } = await helpers.statementDetectDuplicates({
+          payload: {
+            accountId: bankAccount.id,
+            transactions: [
+              { date: seamStatementDate({ daysAgo: 3 }), description: 'Near', amount: 30, type: 'expense' },
+              { date: seamStatementDate({ daysAgo: 5 }), description: 'Other', amount: 55, type: 'expense' },
+            ],
+          },
+          raw: true,
+        });
+        expect(
+          duplicates.map(({ transactionIndex, existingTransaction }) => ({
+            transactionIndex,
+            date: existingTransaction.date,
+            amount: existingTransaction.amount,
+          })),
+        ).toEqual([{ transactionIndex: 0, date: bankDay, amount: 30 }]);
+
+        const sameDay = await helpers.statementDetectDuplicates({
+          payload: {
+            accountId: bankAccount.id,
+            transactions: [0, 1].map((index) => ({
+              date: seamStatementDate({ daysAgo: 5 }),
+              description: `Twin ${index}`,
+              amount: 30,
+              type: 'expense' as const,
+            })),
+          },
+          raw: true,
+        });
+        expect(sameDay.duplicates.map(({ transactionIndex }) => transactionIndex)).toEqual([0]);
+
+        const undone = await helpers.deleteImportBatch({ batchId: summary.batchId, raw: true });
+        expect(undone.deletedCount).toBe(4);
+        expect(await helpers.snapshotSeamAccount({ accountId: account.id })).toEqual(before);
+
+        const preSeam = await helpers.statementExecuteImportAndWait({
+          payload: {
+            accountId: account.id,
+            transactions: SEAM_STATEMENT_ROWS,
+            skipIndices: [...SEAM_STATEMENT_SKIP_INDICES, 0, 3],
+            timezone: 'UTC',
+          },
+        });
+        expect(preSeam.imported).toBe(2);
+        await helpers.unlinkAccountFromBankConnection({ id: account.id, raw: true });
+        const unlinked = await helpers.snapshotSeamAccount({ accountId: account.id });
+
+        const result = await helpers.deleteImportBatch({ batchId: preSeam.batchId, raw: true });
+        expect(result.deletedCount).toBe(2);
+
+        const after = await helpers.snapshotSeamAccount({ accountId: account.id });
+        expect(after.account.currentBalance).toBe(unlinked.account.currentBalance);
+        expect(after.account.initialBalance).toBe(before.account.initialBalance);
+        expect(after.account.refInitialBalance).toBe(before.account.refInitialBalance);
       },
     });
   });
 
-  it('leaves a planned row on the seam account unmerged while the same row confirms a plan on a manual account', async () => {
+  it('confirms a plan on the seam account only with a row from the seam on, as any row does on a manual account', async () => {
     await helpers.asBaseCurrencyUser({
       currencyCode: 'USD',
       fn: async () => {
@@ -1118,42 +1248,48 @@ describe('Statement Parser - import into an account with a bank seam', () => {
 
         const before = await helpers.snapshotSeamAccount({ accountId: seamAccount.id });
         const summary = await importRow({ accountId: seamAccount.id });
-        expect(summary).toMatchObject({ imported: 1, skippedAfterBankSeam: 0, errors: [] });
+        expect(summary).toMatchObject({ imported: 1, errors: [] });
         expect(summary.merged ?? 0).toBe(0);
 
         const seamRows = await helpers.getTransactions({ accountIds: [seamAccount.id], raw: true });
         expect(seamRows.find((tx) => tx.id === seamPlan.id)!.isPlanned).toBe(true);
         expect(seamRows.find((tx) => tx.note === 'Plan match')!.id).not.toBe(seamPlan.id);
-        await helpers.expectImportOnlyMovedOpening({ accountId: seamAccount.id, before, shift: 25 });
-      },
-    });
-  });
+        const afterPreSeamRow = await helpers.expectImportOnlyMovedOpening({
+          accountId: seamAccount.id,
+          before,
+          shift: 25,
+        });
 
-  it('undoing the batch after unlinking keeps the current balance and restores the opening balance', async () => {
-    await helpers.asBaseCurrencyUser({
-      currencyCode: 'USD',
-      fn: async () => {
-        const account = await helpers.createSeamAccount();
-        const before = await helpers.snapshotSeamAccount({ accountId: account.id });
-        const summary = await helpers.statementExecuteImportAndWait({
+        const futurePlan = (
+          await helpers.createPlannedTransaction({
+            payload: {
+              accountId: seamAccount.id as RecordId,
+              amount: 12,
+              time: addDays(new Date(), 1).toISOString(),
+              categoryId: category!.id as RecordId,
+            },
+            raw: true,
+          })
+        )[0]!;
+        const fromSeam = await helpers.statementExecuteImportAndWait({
           payload: {
-            accountId: account.id,
-            transactions: SEAM_STATEMENT_ROWS,
-            skipIndices: SEAM_STATEMENT_SKIP_INDICES,
+            accountId: seamAccount.id,
+            transactions: [
+              { date: seamStatementDate({ daysAgo: 0 }), description: 'Seam match', amount: 12, type: 'expense' },
+            ],
+            skipIndices: [],
             timezone: 'UTC',
           },
         });
-        expect(summary.imported).toBe(2);
-        await helpers.unlinkAccountFromBankConnection({ id: account.id, raw: true });
-        const unlinked = await helpers.snapshotSeamAccount({ accountId: account.id });
-
-        const result = await helpers.deleteImportBatch({ batchId: summary.batchId, raw: true });
-        expect(result.deletedCount).toBe(2);
-
-        const after = await helpers.snapshotSeamAccount({ accountId: account.id });
-        expect(after.account.currentBalance).toBe(unlinked.account.currentBalance);
-        expect(after.account.initialBalance).toBe(before.account.initialBalance);
-        expect(after.account.refInitialBalance).toBe(before.account.refInitialBalance);
+        expect(fromSeam).toMatchObject({ merged: 1, imported: 0 });
+        const confirmed = (await helpers.getTransactions({ accountIds: [seamAccount.id], raw: true })).find(
+          (tx) => tx.id === futurePlan.id,
+        )!;
+        expect({ isPlanned: confirmed.isPlanned, accountType: confirmed.accountType }).toEqual({
+          isPlanned: false,
+          accountType: ACCOUNT_TYPES.system,
+        });
+        expect(await helpers.snapshotSeamAccount({ accountId: seamAccount.id })).toEqual(afterPreSeamRow);
       },
     });
   });

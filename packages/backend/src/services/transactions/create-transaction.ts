@@ -3,11 +3,13 @@ import {
   ACCOUNT_CATEGORIES,
   ACCOUNT_TYPES,
   PAYMENT_TYPES,
+  type RecordId,
   RESOURCE_TYPES,
   SHARE_PERMISSIONS,
   TRANSACTION_TRANSFER_NATURE,
   TRANSACTION_TYPES,
 } from '@bt/shared/types';
+import { roundTransactionMoney } from '@common/lib/round-transaction-money';
 import { UnwrapPromise } from '@common/types';
 import { Money } from '@common/types/money';
 import { findOrThrowNotFound } from '@common/utils/find-or-throw-not-found';
@@ -16,15 +18,20 @@ import { NotFoundError, UnexpectedError, ValidationError } from '@js/errors';
 import { logger } from '@js/utils/logger';
 import * as Accounts from '@models/accounts.model';
 import Categories from '@models/categories.model';
+import LoanDetails from '@models/loan-details.model';
 import Payees from '@models/payees.model';
-import Tags from '@models/tags.model';
 import * as Transactions from '@models/transactions.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
-import { isBeforeSeam, manualRowOnBankAccountMessage, SEAM_ACCOUNT_ATTRIBUTES } from '@services/accounts/seam';
 import { calculateRefAmount } from '@services/calculate-ref-amount.service';
-import { DOMAIN_EVENTS, eventBus } from '@services/common/event-bus';
+import { getOwnedUserDefaultCategoryId } from '@services/categories/owned-category';
+import { assertCurrencyCodesVisible } from '@services/currencies/assert-currency-codes-visible';
 import { dailyImportDetails } from '@services/import-export/core/daily-import-details';
+import { applyLoanPaymentTags } from '@services/loans/apply-loan-payment-tags';
 import { assertLoanPaymentAllowed } from '@services/loans/assert-loan-payment-allowed';
+import {
+  assertLoanPrincipalWithinPayment,
+  roundLoanInterest,
+} from '@services/loans/assert-loan-principal-within-payment';
 import { applyPayeeCategorization } from '@services/payees/apply-categorization';
 import { applyPayeeDefaultLocation } from '@services/payees/apply-default-location';
 import { applyPayeeDefaultTags } from '@services/payees/apply-default-tags';
@@ -44,9 +51,13 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { withTransaction } from '../common/with-transaction';
 import { createSingleRefund } from '../tx-refunds/create-single-refund.service';
+import { assertLinkedAssetAllowed } from './assert-linked-asset-allowed';
+import { resolveOppositeLegFields } from './opposite-leg';
 import { syncPaymentLegs } from './payment-legs';
-import { tryMergeIntoPlanned } from './planned-matching';
+import { tryMergeIntoManual, tryMergeIntoPlanned } from './planned-matching';
 import { assertPlannedCreateAllowed } from './planned-matching/assert-planned-invariants';
+import { roundPositiveAmount } from './round-positive-amount';
+import { setTransactionTags } from './set-transaction-tags';
 import { manageSplits } from './splits';
 import { linkTransactions } from './transactions-linking';
 import type { CreateTransactionParams, UpdateTransactionParams } from './types';
@@ -60,45 +71,39 @@ export const abortsTransaction = (error: unknown) =>
   error instanceof DatabaseError || error instanceof UniqueConstraintError || error instanceof ConnectionError;
 
 /**
- * `mergedIntoPlanned` rides along on the tuple so every existing caller keeps destructuring
- * `[baseTx, oppositeTx]` untouched. It is set only when the row confirmed an existing plan,
- * which means no new row was created and post-processing jobs must leave it alone.
+ * The merge flags ride along on the tuple so every existing caller keeps destructuring
+ * `[baseTx, oppositeTx]` untouched. Either one means the row merged into an existing one (a plan,
+ * or a row the user typed by hand), so no new row was created and post-processing jobs must leave
+ * it alone.
  */
 type CreateTxResult = [baseTx: Transactions.default, oppositeTx?: Transactions.default] & {
   mergedIntoPlanned?: boolean;
   reconciledHistorical?: boolean;
+  mergedIntoManual?: boolean;
 };
 
 /**
- * The account row is the only trustworthy source for `accountType`: a caller-supplied one
- * lets a hand-typed row claim to be bank data, which then drives the balance hooks. Provider
- * and importer code passes its own type explicitly and keeps it; everything reaching this
- * without one is a user typing a transaction, and gets the account's real type.
- *
- * Only a planned row may sit on a provider account without the provider having reported it,
- * because it records an intention the sync is expected to confirm later. A manual row dated
- * before the account's bank seam is the user's own history, so it lands there as `system`.
+ * A caller-supplied `accountType` would let a hand-typed row claim to be bank data, which drives
+ * the balance hooks. Provider and importer code passes its own type explicitly and keeps it. A real
+ * row typed by the user is `system`; a planned one takes the account's type, so on a provider
+ * account it waits for the sync to confirm it.
  */
 const resolveAccountTypeForManualWrite = async ({
   accountId,
   accountOwnerUserId,
   isPlanned,
-  time,
 }: {
   accountId: string;
   accountOwnerUserId: number;
   isPlanned: boolean;
-  time: Date;
 }): Promise<ACCOUNT_TYPES> => {
+  if (!isPlanned) return ACCOUNT_TYPES.system;
+
   const account = await findOrThrowNotFound({
     query: Accounts.getAccountById({ id: accountId, userId: accountOwnerUserId }),
     message: t({ key: 'accounts.accountNotFoundForTransaction' }),
   });
-
-  if (account.type === ACCOUNT_TYPES.system || isPlanned) return account.type;
-  if (isBeforeSeam({ account, time })) return ACCOUNT_TYPES.system;
-
-  throw new ValidationError({ message: manualRowOnBankAccountMessage({ account, time }) });
+  return account.type;
 };
 
 type CreateOppositeTransactionParams = [
@@ -119,13 +124,15 @@ type CreateOppositeTransactionParams = [
  * 2. If source tx is a non-ref, and opposite is ref - then source's
  *    refAmount should be the same as opposite. We update its value right in that
  *    helper and return it back
- * 3. If both are ref, then they both should have same refAmount
+ * 3. If both are ref, each refAmount is its own amount: a loan payment's loan leg
+ *    can carry only the principal of the cash leg
  * 4. If both are non-ref, then each of them has separate refAmount. So we don't
  *    touch source tx, and calculate refAmount for opposite tx
  *
  */
 export const calcTransferTransactionRefAmount = async ({
   userId,
+  definitionOwnerUserId,
   baseTransaction,
   destinationAmount,
   oppositeTxCurrencyCode,
@@ -133,6 +140,8 @@ export const calcTransferTransactionRefAmount = async ({
   date,
 }: {
   userId: number;
+  /** Owner of the destination account, whose definition of its currency rounds the amount. */
+  definitionOwnerUserId: number;
   baseTransaction: Transactions.default;
   destinationAmount: Money;
   oppositeTxCurrencyCode: string;
@@ -157,11 +166,10 @@ export const calcTransferTransactionRefAmount = async ({
       refAmount: destinationAmount,
     });
     oppositeRefAmount = destinationAmount;
-  } else if (isSourceRef && isOppositeRef) {
-    oppositeRefAmount = baseTransaction.refAmount;
   } else if (!isSourceRef && !isOppositeRef) {
     oppositeRefAmount = await calculateRefAmount({
       userId,
+      definitionOwnerUserId,
       amount: destinationAmount,
       baseCode: oppositeTxCurrencyCode,
       quoteCode: baseCurrency.currency.code,
@@ -185,9 +193,14 @@ export const calcTransferTransactionRefAmount = async ({
 export const createOppositeTransaction = async (params: CreateOppositeTransactionParams) => {
   const [creationParams, baseTransaction] = params;
 
-  const { destinationAmount, destinationAccountId, userId, transactionType } = creationParams;
+  const {
+    destinationAmount: requestedDestinationAmount,
+    destinationAccountId,
+    userId,
+    transactionType,
+  } = creationParams;
 
-  if (!destinationAmount || !destinationAccountId) {
+  if (!requestedDestinationAmount || !destinationAccountId) {
     throw new ValidationError({
       message: t({ key: 'transactions.missingRequiredFields' }),
     });
@@ -216,14 +229,10 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
   // caller bug — fail loudly.
   const destAccount = await Accounts.default.findOne({
     where: { id: destinationAccountId, userId: destOwnerUserId },
-    attributes: ['accountCategory', ...SEAM_ACCOUNT_ATTRIBUTES],
+    attributes: ['accountCategory', 'currencyCode'],
   });
   if (!destAccount) {
     throw new NotFoundError({ message: t({ key: 'accounts.accountNotFoundForTransaction' }) });
-  }
-  const transferTime = new Date(baseTransaction.time);
-  if (destAccount.type !== ACCOUNT_TYPES.system && !isBeforeSeam({ account: destAccount, time: transferTime })) {
-    throw new ValidationError({ message: manualRowOnBankAccountMessage({ account: destAccount, time: transferTime }) });
   }
   const isLoanDestination = destAccount.accountCategory === ACCOUNT_CATEGORIES.loan;
   // A loan payment is an outflow: the base leg is the expense, the auto-created
@@ -237,6 +246,37 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
   if (!isLoanDestination && creationParams.transferNature === TRANSACTION_TRANSFER_NATURE.transfer_to_loan) {
     throw new ValidationError({
       message: t({ key: 'transactions.transferToLoanRequiresLoanDestination' }),
+    });
+  }
+  if (isLoanDestination && creationParams.oppositeLeg?.categoryId === null) {
+    throw new ValidationError({ message: t({ key: 'transactions.categoryRequired' }) });
+  }
+  const isSameCurrencyLoanPayment = isLoanDestination && destAccount.currencyCode === baseTransaction.currencyCode;
+  const destinationAmount = await roundPositiveAmount({
+    money: requestedDestinationAmount,
+    userId: destOwnerUserId,
+    currencyCode: destAccount.currencyCode,
+    allowZero: isSameCurrencyLoanPayment,
+  });
+  const requestedInterest = creationParams.loanInterest ?? null;
+  if (requestedInterest !== null && !isSameCurrencyLoanPayment) {
+    const key = isLoanDestination
+      ? 'transactions.loanInterestCrossCurrency'
+      : 'transactions.loanInterestNotLoanPayment';
+    throw new ValidationError({ message: t({ key }) });
+  }
+  const interestAmount = await roundLoanInterest({
+    interest: requestedInterest,
+    userId: destOwnerUserId,
+    currencyCode: destAccount.currencyCode,
+  });
+  if (isSameCurrencyLoanPayment) {
+    await assertLoanPrincipalWithinPayment({
+      principal: destinationAmount,
+      interest: interestAmount,
+      paymentAmount: baseTransaction.amount,
+      userId: destOwnerUserId,
+      currencyCode: destAccount.currencyCode,
     });
   }
   // The nature is stamped onto both legs so loan-payment reporting can filter
@@ -260,6 +300,53 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
     });
   }
 
+  const loanDetails = isLoanDestination
+    ? await LoanDetails.findOne({
+        where: { accountId: destinationAccountId },
+        attributes: ['countPrincipalAsSpending', 'defaultCategoryId'],
+      })
+    : null;
+
+  // Only a same-currency payment has a known principal to leave out of spending. The loan's
+  // default is the owner's choice, so another user's payment starts at true.
+  let countPrincipalAsSpending: boolean | undefined;
+  if (isLoanDestination) {
+    countPrincipalAsSpending =
+      destAccount.currencyCode !== baseTransaction.currencyCode ||
+      (creationParams.countPrincipalAsSpending ??
+        (isCrossUser ? true : (loanDetails?.countPrincipalAsSpending ?? true)));
+  }
+
+  // Categories are per-user, so a cross-user loan leg never copies the cash leg's category. A loan
+  // payment saved without one is filed under the loan's default category, else the owner's default.
+  let baseCategoryId: RecordId | null = baseTransaction.categoryId ?? null;
+  let oppositeCategoryId = isCrossUser ? null : baseCategoryId;
+  if (isLoanDestination) {
+    if (isCrossUser) {
+      baseCategoryId ??= await getOwnedUserDefaultCategoryId({ userId: baseTransaction.userId });
+      oppositeCategoryId =
+        loanDetails?.defaultCategoryId ?? (await getOwnedUserDefaultCategoryId({ userId: destOwnerUserId }));
+    } else {
+      baseCategoryId ??=
+        loanDetails?.defaultCategoryId ?? (await getOwnedUserDefaultCategoryId({ userId: destOwnerUserId }));
+      oppositeCategoryId = baseCategoryId;
+    }
+  }
+
+  const { oppositeLeg } = creationParams;
+  const ownFields =
+    oppositeLeg &&
+    (await resolveOppositeLegFields({
+      details: oppositeLeg,
+      ownerUserId: destOwnerUserId,
+      otherOwnerUserId: userId,
+    }));
+  if (ownFields) {
+    // A loan leg always has a category, so one left out still falls back to the loan's default.
+    oppositeCategoryId =
+      (ownFields.categoryId as RecordId | null | undefined) ?? (isLoanDestination ? oppositeCategoryId : null);
+  }
+
   const transferId = uuidv4();
 
   let baseTx = await Transactions.updateTransactionById({
@@ -267,6 +354,8 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
     userId: baseTransaction.userId,
     transferId,
     transferNature: oppositeTransferNature,
+    countPrincipalAsSpending,
+    categoryId: baseCategoryId ?? undefined,
   });
 
   const { currency: oppositeTxCurrency, defaultPaymentType: destDefaultPaymentType } =
@@ -293,6 +382,7 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
     } else {
       oppositeRefAmount = await calculateRefAmount({
         userId: destOwnerUserId,
+        definitionOwnerUserId: destOwnerUserId,
         amount: destinationAmount,
         baseCode: oppositeTxCurrency.code,
         quoteCode: destOwnerBaseCurrency.currency.code,
@@ -302,6 +392,7 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
   } else {
     const result = await calcTransferTransactionRefAmount({
       userId,
+      definitionOwnerUserId: destOwnerUserId,
       baseTransaction: baseTx,
       destinationAmount,
       oppositeTxCurrencyCode: oppositeTxCurrency.code,
@@ -312,30 +403,34 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
     baseTx = result.baseTransaction;
   }
 
-  // Categories are per-user — copying the source-side category id onto a row owned by a
-  // different user would point at a category the dest owner doesn't own. Drop it on
-  // cross-user pairs; same-user transfers keep the existing copy-through behavior.
-  const oppositeCategoryId = isCrossUser ? undefined : baseTransaction.categoryId;
-
-  const oppositeTx = await Transactions.createTransaction({
-    userId: destOwnerUserId,
-    amount: destinationAmount,
-    refAmount: oppositeRefAmount,
+  const copiedFields = {
     note: baseTransaction.note,
     externalUrl: baseTransaction.externalUrl,
     externalReference: baseTransaction.externalReference,
     location: baseTransaction.location,
+    // Not `isCrossUser`: it compares the row's creator, who may be a share recipient on the base account.
+    // The caller always owns the base account here, so owning the destination means one owner for both legs.
+    excludeFromStats: destAccess.isOwner && baseTransaction.excludeFromStats,
+  };
+
+  const oppositeTx = await Transactions.createTransaction({
+    userId: destOwnerUserId,
+    definitionOwnerUserId: destOwnerUserId,
+    amount: destinationAmount,
+    refAmount: oppositeRefAmount,
+    ...(ownFields ? { ...ownFields, note: ownFields.note ?? undefined } : copiedFields),
     time: new Date(baseTransaction.time),
     transactionType:
       transactionType === TRANSACTION_TYPES.income ? TRANSACTION_TYPES.expense : TRANSACTION_TYPES.income,
-    paymentType: destDefaultPaymentType ?? baseTransaction.paymentType,
+    paymentType: ownFields?.paymentType ?? destDefaultPaymentType ?? baseTransaction.paymentType,
     accountId: destinationAccountId,
-    categoryId: oppositeCategoryId,
+    categoryId: oppositeCategoryId ?? undefined,
     accountType: ACCOUNT_TYPES.system,
     currencyCode: oppositeTxCurrency.code,
     refCurrencyCode: destOwnerBaseCurrency.currency.code,
     transferNature: oppositeTransferNature,
     transferId,
+    interestAmount,
     // `externalData` is a shared namespace, not import-only metadata — a synced row's
     // `balance`/`entryReference` or the balance-adjustment flag must NOT cross to the
     // opposite leg (bank sync reads the newest row's `balance` as authoritative, so
@@ -347,6 +442,10 @@ export const createOppositeTransaction = async (params: CreateOppositeTransactio
         ? { importDetails: baseTransaction.externalData.importDetails }
         : undefined,
   });
+
+  if (oppositeLeg?.tagIds?.length) {
+    await setTransactionTags({ transaction: oppositeTx!, tagIds: oppositeLeg.tagIds, userId });
+  }
 
   return { baseTx, oppositeTx: oppositeTx! };
 };
@@ -362,9 +461,7 @@ export const createTransaction = withTransaction(
     accountId,
     transferNature,
     destinationTransactionId,
-    refundsTxId,
-    refundsSplitId,
-    refundsAmount,
+    refundsTargets,
     splits,
     tagIds,
     rawMerchantName,
@@ -372,9 +469,11 @@ export const createTransaction = withTransaction(
     payeeLocked: callerPayeeLocked,
     categoryIdIsExplicit = false,
     matchPlanned = false,
+    matchManual = true,
     applyAutomations = false,
     importSource,
     paymentLegs,
+    oppositeLeg,
     ...payload
   }: CreateTransactionParams): Promise<CreateTxResult> => {
     if (applyAutomations) payload.externalData = { ...payload.externalData, applyAutomations: true };
@@ -387,6 +486,12 @@ export const createTransaction = withTransaction(
     if (matchPlanned && paymentLegs?.length) {
       throw new ValidationError({ message: t({ key: 'transactions.paymentLegsNotAllowed' }) });
     }
+
+    await assertCurrencyCodesVisible({
+      userId,
+      codes: [payload.originalCurrencyCode],
+      allowedWithoutPlan: [payload.originalCurrencyCode],
+    });
 
     try {
       // Captured before the coercion below, which would hide a non-positive amount from
@@ -407,10 +512,17 @@ export const createTransaction = withTransaction(
         amount = amount.abs();
       }
 
-      if (refundsTxId && transferNature !== TRANSACTION_TRANSFER_NATURE.not_transfer) {
+      const hasRefundLink = Boolean(refundsTargets?.length);
+      if (hasRefundLink && transferNature !== TRANSACTION_TRANSFER_NATURE.not_transfer) {
         throw new ValidationError({
           message: t({ key: 'transactions.refundAndTransferNotAllowed' }),
         });
+      }
+      if (payload.loanInterest != null && (!isTwoLegTransfer(transferNature) || destinationTransactionId)) {
+        throw new ValidationError({ message: t({ key: 'transactions.loanInterestNotLoanPayment' }) });
+      }
+      if (oppositeLeg && (!isTwoLegTransfer(transferNature) || destinationTransactionId)) {
+        throw new ValidationError({ message: t({ key: 'transactions.oppositeLegNotAllowed' }) });
       }
 
       // Account-scoped auth: owners pass; recipients need `write`. The returned
@@ -424,7 +536,13 @@ export const createTransaction = withTransaction(
       assertSharedWritePhase1Guards({
         isOwner,
         involvesTransfer: isTwoLegTransfer(transferNature),
-        involvesRefund: refundsTxId !== undefined && refundsTxId !== null,
+        involvesRefund: hasRefundLink,
+      });
+      await assertLinkedAssetAllowed({
+        userId,
+        isAccountOwner: isOwner,
+        linkedAssetId: payload.linkedAssetId,
+        transferNature,
       });
 
       if (payload.isPlanned) {
@@ -433,8 +551,7 @@ export const createTransaction = withTransaction(
           accountId,
           amount: requestedAmount,
           transferNature,
-          refundsTxId,
-          refundsSplitId,
+          hasRefundLink,
           originalId: payload.originalId,
           destinationAccountId: payload.destinationAccountId,
           destinationAmount: payload.destinationAmount,
@@ -448,7 +565,6 @@ export const createTransaction = withTransaction(
           accountId,
           accountOwnerUserId,
           isPlanned: Boolean(payload.isPlanned),
-          time: payload.time ?? new Date(),
         }));
 
       if (accountType === ACCOUNT_TYPES.simplefin && payload.originalId && !payload.externalData?.historicalSources) {
@@ -493,11 +609,42 @@ export const createTransaction = withTransaction(
       // would otherwise trip `currencyNotConnected` inside the ref-amount lookup.
       // Auto-connect so the guard stays internal and not user-facing.
       if (!isOwner && generalTxCurrency.code !== defaultUserCurrency.code) {
-        await ensureUserCurrencyConnected({ userId, currencyCode: generalTxCurrency.code });
+        await ensureUserCurrencyConnected({
+          userId,
+          currencyCode: generalTxCurrency.code,
+          definitionOwnerUserId: accountOwnerUserId,
+        });
       }
 
-      if (matchPlanned && transferNature === TRANSACTION_TRANSFER_NATURE.not_transfer && !payload.isPlanned) {
-        const merged = await tryMergeIntoPlanned({
+      // Every figure the caller entered is rounded to the account currency's decimals once, here, so
+      // the planned-row match, the split-sum check and the ref conversion below all see the amounts
+      // the row will store.
+      const roundedAmounts = await roundTransactionMoney({
+        values: {
+          amount,
+          commissionRate,
+          cashbackAmount: payload.cashbackAmount,
+          originalAmount: payload.originalAmount,
+        },
+        userId,
+        definitionOwnerUserId: accountOwnerUserId,
+        currencyCode: generalTxCurrency.code,
+        refCurrencyCode: undefined,
+        originalCurrencyCode: payload.originalCurrencyCode,
+      });
+      amount = roundedAmounts.amount!;
+      commissionRate = roundedAmounts.commissionRate!;
+      payload.cashbackAmount = roundedAmounts.cashbackAmount;
+      payload.originalAmount = roundedAmounts.originalAmount;
+
+      if (payload.isPlanned && !amount.isPositive()) {
+        throw new ValidationError({
+          message: t({ key: 'transactions.amountBelowSmallestUnit', variables: { code: generalTxCurrency.code } }),
+        });
+      }
+
+      if (transferNature === TRANSACTION_TRANSFER_NATURE.not_transfer && !payload.isPlanned) {
+        const matchParams = {
           accountId,
           amount,
           transactionType: payload.transactionType,
@@ -517,14 +664,24 @@ export const createTransaction = withTransaction(
             externalReference: payload.externalReference,
             location: payload.location,
           },
-        });
+        };
 
-        if (merged) {
+        const mergedIntoPlanned = matchPlanned ? await tryMergeIntoPlanned(matchParams) : null;
+        if (mergedIntoPlanned) {
           // The plan may already be linked to a subscription; confirming it is the payment.
-          await settlePeriodOnConfirm({ transaction: merged, userId: accountOwnerUserId });
+          await settlePeriodOnConfirm({ transaction: mergedIntoPlanned, userId: accountOwnerUserId });
 
-          const mergedResult: CreateTxResult = [merged];
+          const mergedResult: CreateTxResult = [mergedIntoPlanned];
           mergedResult.mergedIntoPlanned = true;
+          return mergedResult;
+        }
+
+        const isIncomingBankRow = accountType !== ACCOUNT_TYPES.system && Boolean(payload.originalId);
+        const mergedIntoManual =
+          matchManual && isIncomingBankRow ? await tryMergeIntoManual({ ...matchParams, accountOwnerUserId }) : null;
+        if (mergedIntoManual) {
+          const mergedResult: CreateTxResult = [mergedIntoManual];
+          mergedResult.mergedIntoManual = true;
           return mergedResult;
         }
       }
@@ -570,6 +727,7 @@ export const createTransaction = withTransaction(
         commissionRate,
         refCommissionRate: commissionRate,
         userId,
+        definitionOwnerUserId: accountOwnerUserId,
         accountId,
         accountType,
         transferNature,
@@ -584,6 +742,7 @@ export const createTransaction = withTransaction(
       if (defaultUserCurrency.code !== generalTxCurrency.code) {
         generalTxParams.refAmount = await calculateRefAmount({
           userId,
+          definitionOwnerUserId: accountOwnerUserId,
           amount: generalTxParams.amount,
           baseCode: generalTxCurrency.code,
           quoteCode: defaultUserCurrency.code,
@@ -591,6 +750,7 @@ export const createTransaction = withTransaction(
         });
         generalTxParams.refCommissionRate = await calculateRefAmount({
           userId,
+          definitionOwnerUserId: accountOwnerUserId,
           amount: generalTxParams.commissionRate || Money.zero(),
           baseCode: generalTxCurrency.code,
           quoteCode: defaultUserCurrency.code,
@@ -601,15 +761,19 @@ export const createTransaction = withTransaction(
       const baseTransaction = await Transactions.createTransaction(generalTxParams);
 
       let transactions: CreateTxResult = [baseTransaction!];
+      let createdTransferLegs: Awaited<ReturnType<typeof createOppositeTransaction>> | undefined;
 
-      if (refundsTxId && !isTwoLegTransfer(transferNature)) {
-        await createSingleRefund({
-          userId,
-          originalTxId: refundsTxId,
-          refundTxId: baseTransaction!.id,
-          splitId: refundsSplitId,
-          amount: refundsAmount,
-        });
+      if (refundsTargets?.length) {
+        // Sequential: each link's share check must see the ones created before it.
+        for (const target of refundsTargets) {
+          await createSingleRefund({
+            userId,
+            originalTxId: target.txId,
+            refundTxId: baseTransaction!.id,
+            splitId: target.splitId,
+            amount: target.amount,
+          });
+        }
       } else if (isTwoLegTransfer(transferNature)) {
         logger.info('Transfer transaction creation');
         /**
@@ -649,10 +813,12 @@ export const createTransaction = withTransaction(
               transferNature,
               time: payload.time ?? new Date(),
               ...payload,
+              oppositeLeg,
             },
             baseTransaction!,
           ]);
           transactions = [res.baseTx, res.oppositeTx];
+          createdTransferLegs = res;
         }
       }
 
@@ -661,7 +827,7 @@ export const createTransaction = withTransaction(
         await manageSplits({
           transactionId: baseTransaction!.id,
           userId,
-          categoryOwnerUserId: accountOwnerUserId,
+          accountOwnerUserId,
           splits,
           transactionAmount: amount,
           transactionCurrencyCode: generalTxCurrency.code,
@@ -670,25 +836,12 @@ export const createTransaction = withTransaction(
         });
       }
 
-      // Handle tags for the transaction
-      if (tagIds && tagIds.length > 0) {
-        // Validate that all tagIds belong to the current user
-        const userTags = await Tags.findAll({
-          where: { userId, id: tagIds },
-          attributes: ['id'],
-        });
-
-        if (userTags.length !== tagIds.length) {
-          throw new ValidationError({
-            message: t({ key: 'transactions.invalidTagIds' }),
-          });
-        }
-
-        await baseTransaction!.$set('tags', tagIds);
-
-        // Emit event for real-time reminders check (handled by event listener)
-        eventBus.emit(DOMAIN_EVENTS.TRANSACTIONS_TAGGED, { tagIds, userId });
+      if (tagIds?.length) {
+        await setTransactionTags({ transaction: baseTransaction!, tagIds, userId });
       }
+
+      // After the tag write above, which replaces the row's tag set.
+      if (createdTransferLegs) await applyLoanPaymentTags(createdTransferLegs);
 
       if (!isTwoLegTransfer(transferNature)) {
         try {

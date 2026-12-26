@@ -64,11 +64,7 @@
                   <span class="font-medium">{{ getReminderTypeLabel(reminder.type) }}</span>
                   <span
                     class="inline-flex items-center rounded-full px-2 py-0.5 text-xs"
-                    :class="
-                      reminder.isEnabled
-                        ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                        : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
-                    "
+                    :class="reminder.isEnabled ? 'bg-success/10 text-success-text' : 'bg-muted text-muted-foreground'"
                   >
                     {{
                       reminder.isEnabled
@@ -124,6 +120,7 @@
 
 <script setup lang="ts">
 import * as tagsApi from '@/api/tags';
+import { VUE_QUERY_CACHE_KEYS } from '@/common/const';
 import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
 import TagDetailsForm from '@/components/dialogs/tag-details-form.vue';
 import TagReminderForm from '@/components/dialogs/tag-reminder-form.vue';
@@ -142,6 +139,7 @@ import {
   TagReminderType,
 } from '@bt/shared/types';
 import { ChevronRightIcon, PlusIcon } from '@lucide/vue';
+import { useQueryClient } from '@tanstack/vue-query';
 import { useVModel } from '@vueuse/core';
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -178,6 +176,7 @@ const closeReminderDialog = () => {
 
 const { t } = useI18n();
 const tagsStore = useTagsStore();
+const queryClient = useQueryClient();
 const { addErrorNotification, addSuccessNotification } = useNotificationCenter();
 const { formatBaseCurrency } = useFormatCurrency();
 
@@ -380,6 +379,8 @@ const handleDelete = async () => {
 
   try {
     await tagsStore.deleteTag({ id: props.tag.id });
+    // Review asks about required tags, and this can be one of them.
+    void queryClient.invalidateQueries({ queryKey: VUE_QUERY_CACHE_KEYS.review });
     addSuccessNotification(t('settings.tags.notifications.deleteSuccess'));
     emit('deleted');
     isOpen.value = false;

@@ -22,7 +22,7 @@ const props = defineProps<{
   touch: boolean;
 }>();
 
-const { formatAmountByCurrencyCode } = useFormatCurrency();
+const { formatAccountAmount } = useFormatCurrency();
 
 const { displayBalance } = useAccountDisplayBalance({
   account: toRef(() => props.account),
@@ -49,7 +49,7 @@ const { mutate: unlink, isPending } = useUnlinkAccountFromGroup({
 
       <RouterLink
         :to="{ name: ROUTES_NAMES.account, params: { id: account.id } }"
-        class="focus-visible:ring-ring/40 min-w-0 truncate rounded text-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
+        class="focus-visible:ring-ring/25 min-w-0 truncate rounded text-sm hover:underline focus-visible:ring-[3px] focus-visible:outline-none"
       >
         {{ account.name }}
       </RouterLink>
@@ -71,7 +71,7 @@ const { mutate: unlink, isPending } = useUnlinkAccountFromGroup({
     </div>
 
     <span :class="cn(AMOUNT_COLUMN_CLASS, 'text-muted-foreground text-sm tabular-nums')">
-      {{ formatAmountByCurrencyCode(displayBalance, account.currencyCode) }}
+      {{ formatAccountAmount({ amount: displayBalance, account }) }}
     </span>
 
     <Button

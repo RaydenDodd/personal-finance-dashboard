@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_CATEGORIES,
   ACCOUNT_TYPES,
   type AccountApiResponse,
   API_ERROR_CODES,
@@ -13,6 +14,8 @@ import {
   asCents,
   asDecimal,
 } from '@bt/shared/types';
+import { Money } from '@common/types/money';
+import { t } from '@i18n/index';
 import { describe, expect, it } from '@jest/globals';
 import Accounts from '@models/accounts.model';
 import Balances from '@models/balances.model';
@@ -30,7 +33,7 @@ import {
 import { MONOBANK_URLS_MOCK, getMonobankTransactionsMock } from '@tests/mocks/monobank/mock-api';
 import { getMockedWalutomatHistory } from '@tests/mocks/walutomat/data';
 import { getWalutomatBalancesMock, getWalutomatHistoryMock } from '@tests/mocks/walutomat/mock-api';
-import { format, subDays, subMinutes, subYears } from 'date-fns';
+import { addHours, format, startOfDay, subDays, subMinutes, subYears } from 'date-fns';
 import { HttpResponse, http } from 'msw';
 import { Op } from 'sequelize';
 
@@ -38,24 +41,29 @@ import { Op } from 'sequelize';
  * Linking force-writes the bank balance and, by default, moves the unexplained
  * residual into the opening balance without minting a "Balance adjustment" row.
  * With `residualTarget: 'adjustment'` one such row dated at the link carries the
- * residual instead and the opening balance stays put. Forward-only rule:
- * pre-link statement rows are never imported over manual history, whose bank
- * copies dedup cannot recognize. Only an account with no rows backfills.
+ * residual instead and the opening balance stays put. Regular syncs never
+ * import pre-link statement rows over manual history, whose bank copies dedup
+ * cannot recognize; a manual period load may, merging them into manual rows.
+ * Only an account with no rows backfills.
  * Invariant checked throughout: initialBalance + Σsigned(tx) === currentBalance.
  */
 
 const extractError = (response: unknown) =>
   (response as helpers.CustomResponse<unknown>).body.response as unknown as { code: string; message: string };
 
-/** Bank-reported balance, in dollars (LunchFlow account 1001 is USD). */
-const mockBankBalance = ({ amount }: { amount: number }) =>
+/** Bank-reported balance of LunchFlow account 1001, in dollars unless `currency` says otherwise. */
+const mockBankBalance = ({ amount, currency = 'USD' }: { amount: number; currency?: string }) =>
   getLunchFlowBalanceMock({
     accountId: LUNCHFLOW_EXTERNAL_ACCOUNT_ID,
-    response: { balance: { amount: asDecimal(amount), currency: 'USD' } },
+    response: { balance: { amount: asDecimal(amount), currency } },
   });
 
+// The list reads raw rows, so `amount` is the DECIMAL column's exact string.
 const sumSignedCents = (transactions: Transactions[]) =>
-  transactions.reduce((acc, tx) => acc + (tx.transactionType === 'income' ? Number(tx.amount) : -Number(tx.amount)), 0);
+  transactions.reduce((acc, tx) => {
+    const cents = Money.fromDecimal(tx.amount as unknown as string).toCents();
+    return acc + (tx.transactionType === 'income' ? cents : -cents);
+  }, 0);
 
 const filterBalanceAdjustments = (transactions: Transactions[]) =>
   transactions.filter((tx) => (tx.externalData as { balanceAdjustment?: boolean } | null)?.balanceAdjustment === true);
@@ -85,12 +93,14 @@ const seedManualHistory = async ({ accountId, amount }: { accountId: RecordId; a
 };
 
 const setupLinkedScenario = async ({
+  currencyCode = 'USD',
   initialBalance,
   bankBalance,
   bankTransactions,
   beforeLink,
   residualTarget,
 }: {
+  currencyCode?: string;
   initialBalance: number;
   bankBalance: number;
   bankTransactions: ReturnType<typeof getMockedLunchFlowTransactions>;
@@ -98,16 +108,7 @@ const setupLinkedScenario = async ({
   /** Seeds account state (e.g. manual transactions) between creation and linking. */
   beforeLink?: ({ accountId }: { accountId: Accounts['id'] }) => Promise<void>;
 }) => {
-  await helpers.addUserCurrencies({ currencyCodes: ['USD'], raw: true });
-
-  const account = await helpers.createAccount({
-    payload: helpers.buildAccountPayload({
-      name: 'Linkable system account',
-      currencyCode: 'USD',
-      initialBalance,
-    }),
-    raw: true,
-  });
+  const account = await helpers.createAccountIn({ currencyCode, name: 'Linkable system account', initialBalance });
 
   if (beforeLink) await beforeLink({ accountId: account.id });
 
@@ -119,7 +120,7 @@ const setupLinkedScenario = async ({
 
   global.mswMockServer.use(
     getLunchFlowTransactionsMock({ response: bankTransactions, accountId: LUNCHFLOW_EXTERNAL_ACCOUNT_ID }),
-    mockBankBalance({ amount: bankBalance }),
+    mockBankBalance({ amount: bankBalance, currency: currencyCode }),
   );
 
   const preLinkAccount = (await Accounts.findByPk(account.id))!;
@@ -133,7 +134,12 @@ const setupLinkedScenario = async ({
   });
   expect(linkResponse.statusCode).toBe(200);
 
-  return { account, preLinkAccount, connectionId };
+  return {
+    account,
+    preLinkAccount,
+    connectionId,
+    balanceDifference: helpers.extractResponse(linkResponse).balanceDifference,
+  };
 };
 
 /** Rejects with a clear message instead of hanging until the Jest timeout. */
@@ -198,11 +204,12 @@ describe('Balance reconciliation when linking account to a bank connection', () 
   });
 
   it('absorbs a residual difference into initialBalance when the bank returns no transactions', async () => {
-    const { account, preLinkAccount } = await setupLinkedScenario({
+    const { account, preLinkAccount, balanceDifference } = await setupLinkedScenario({
       initialBalance: 1000,
       bankBalance: 1100,
       bankTransactions: { transactions: [], total: 0 },
     });
+    expect(balanceDifference).toBe(100);
 
     const updatedAccount = (await Accounts.findByPk(account.id))!;
     const transactions = await Transactions.findAll({ where: { accountId: account.id }, raw: true });
@@ -212,7 +219,13 @@ describe('Balance reconciliation when linking account to a bank connection', () 
     );
     expect(adjustments.length).toBe(0);
 
-    expect(readReconciliation(updatedAccount).residualTarget).toBe('opening-balance');
+    expect(readReconciliation(updatedAccount)).toMatchObject({
+      residualTarget: 'opening-balance',
+      systemBalance: 1000,
+      externalBalance: 1100,
+      difference: 100,
+      absorbedResidual: 100,
+    });
     expect(updatedAccount.currentBalance.toNumber()).toBe(1100);
     // The unexplainable +100 must land in initialBalance, not in a visible row.
     expect(updatedAccount.initialBalance.toNumber()).toBe(1100);
@@ -231,6 +244,23 @@ describe('Balance reconciliation when linking account to a bank connection', () 
     const todayRow = await readTodayBalanceRow({ accountId: account.id });
     expect(todayRow).not.toBeNull();
     expect(todayRow!.amount.toCents()).toBe(updatedAccount.refCurrentBalance.toCents());
+  });
+
+  it('rounds the bank balance to the account currency decimals before reconciling', async () => {
+    const { account, balanceDifference } = await setupLinkedScenario({
+      currencyCode: 'JPY',
+      initialBalance: 1000,
+      bankBalance: 1500.6,
+      bankTransactions: { transactions: [], total: 0 },
+    });
+    expect(balanceDifference).toBe(501);
+
+    expect(readReconciliation((await Accounts.findByPk(account.id))!)).toMatchObject({
+      systemBalance: 1000,
+      externalBalance: 1501,
+      difference: 501,
+      absorbedResidual: 501,
+    });
   });
 
   it('absorbs the whole pre-link gap without importing pre-link bank history over manual rows', async () => {
@@ -442,7 +472,7 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       expect(adjustments.length).toBe(1);
       const adjustment = adjustments[0]!;
       expect(adjustment.transactionType).toBe(TRANSACTION_TYPES.expense);
-      expect(Number(adjustment.amount)).toBe(5_000);
+      expect(Number(adjustment.amount)).toBe(50);
       expect(adjustment.transferNature).toBe(TRANSACTION_TRANSFER_NATURE.transfer_out_wallet);
       expect(new Date(adjustment.time).toISOString()).toBe(updatedAccount.externalData!.bankConnection!.linkedAt);
 
@@ -527,7 +557,7 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       const adjustments = filterBalanceAdjustments(transactions);
       expect(adjustments.length).toBe(1);
       expect(adjustments[0]!.transactionType).toBe(TRANSACTION_TYPES.income);
-      expect(Number(adjustments[0]!.amount)).toBe(10_000);
+      expect(Number(adjustments[0]!.amount)).toBe(100);
       expect(readReconciliation(updatedAccount).adjustmentTransactionId).toBeNull();
 
       expect(updatedAccount.initialBalance.toNumber()).toBe(1000);
@@ -717,6 +747,106 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       return { account, connectionId };
     };
 
+    it('keeps a manual row typed while the first sync is queued out of the seam, and treats one dated before the link day like one added after the sync', async () => {
+      const PRE_LINK_DAYS = [3, 2, 1];
+      // Opened at 900, linked to a bank reporting 1000; one 30 expense added over HTTP at `time`.
+      // Each run is its own user: the external account can be linked once per user.
+      const linkWithManualRow = (params: { apiToken: string; time: Date; addRow: 'while-queued' | 'after-sync' }) =>
+        helpers.asBaseCurrencyUser({ currencyCode: global.BASE_CURRENCY.code, fn: () => linkOnce(params) });
+      const linkOnce = async ({
+        apiToken,
+        time,
+        addRow,
+      }: {
+        apiToken: string;
+        time: Date;
+        addRow: 'while-queued' | 'after-sync';
+      }) => {
+        await helpers.addUserCurrencies({ currencyCodes: ['UAH'], raw: true });
+        const account = await helpers.createAccount({
+          payload: helpers.buildAccountPayload({ currencyCode: 'UAH', initialBalance: 900 }),
+          raw: true,
+        });
+        const statement = holdStatement({ rows: [] });
+        global.mswMockServer.use(mockMonobankClientInfo({ balanceCents: 100_000 }), statement.handler);
+        const { connectionId } = await helpers.bankDataProviders.connectProvider({
+          providerType: BANK_PROVIDER_TYPE.MONOBANK,
+          credentials: { apiToken },
+          raw: true,
+        });
+        const [category] = await helpers.getCategoriesList();
+        const addManualRow = () =>
+          helpers.createTransaction({
+            payload: helpers.buildTransactionPayload({
+              accountId: account.id,
+              categoryId: category!.id,
+              amount: 30,
+              transactionType: TRANSACTION_TYPES.expense,
+              time: time.toISOString(),
+            }),
+            raw: true,
+          });
+
+        const linkResponse = await helpers.linkAccountToBankConnection({
+          id: account.id,
+          connectionId,
+          externalAccountId: MONOBANK_EXTERNAL_ID,
+          raw: false,
+        });
+        expect(linkResponse.statusCode).toBe(200);
+        try {
+          await within({
+            promise: statement.requested,
+            ms: 5_000,
+            what: 'The queued sync did not request the statement',
+          });
+          if (addRow === 'while-queued') await addManualRow();
+        } finally {
+          statement.release();
+        }
+        expect(await waitForQueuedSyncToSettle({ accountId: account.id })).toBe(SyncStatus.COMPLETED);
+        if (addRow === 'after-sync') await addManualRow();
+
+        const [linked, rows] = await Promise.all([
+          helpers.getAccount({ id: account.id, raw: true }) as unknown as Promise<AccountApiResponse>,
+          helpers.getBalanceHistory({ accountId: account.id, raw: true }),
+        ]);
+        return {
+          currentBalance: linked.currentBalance,
+          initialBalance: linked.initialBalance,
+          bankSeamAt: linked.bankSeamAt,
+          chart: PRE_LINK_DAYS.map((daysAgo) =>
+            helpers.balanceOn({ rows, date: subDays(startOfDay(new Date()), daysAgo) }),
+          ),
+        };
+      };
+
+      const onLinkDay = await linkWithManualRow({
+        apiToken: 'link-mono-token-pending-absorb-link-day',
+        time: new Date(),
+        addRow: 'while-queued',
+      });
+      expect(onLinkDay).toMatchObject({
+        currentBalance: 1000,
+        initialBalance: 1000,
+        bankSeamAt: startOfDay(new Date()).toISOString(),
+      });
+
+      const twoDaysAgo = addHours(subDays(startOfDay(new Date()), 2), 12);
+      const whileQueued = await linkWithManualRow({
+        apiToken: 'link-mono-token-pending-absorb-pre-link',
+        time: twoDaysAgo,
+        addRow: 'while-queued',
+      });
+      const afterSync = await linkWithManualRow({
+        apiToken: 'link-mono-token-pending-absorb-after-sync',
+        time: twoDaysAgo,
+        addRow: 'after-sync',
+      });
+      expect(whileQueued).toEqual(afterSync);
+      expect(afterSync).toMatchObject({ currentBalance: 1000, initialBalance: 1030 });
+    });
+
     it('updates the balance to the bank figure when the sync window returns no transactions', async () => {
       // Dormant account: the statement window returns zero rows, and the bank
       // balance must still land.
@@ -734,6 +864,13 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       expect(updatedAccount.currentBalance.toNumber()).toBe(1000);
       // The unexplainable +100 must land in the opening balance.
       expect(updatedAccount.initialBalance.toNumber()).toBe(1000);
+      expect(readReconciliation(updatedAccount)).toMatchObject({
+        pendingAbsorb: false,
+        systemBalance: 900,
+        externalBalance: 1000,
+        difference: 100,
+        absorbedResidual: 100,
+      });
       expect(updatedAccount.initialBalance.toCents() + sumSignedCents(transactions)).toBe(
         updatedAccount.currentBalance.toCents(),
       );
@@ -857,12 +994,34 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       });
       expect(linkResponse.statusCode).toBe(200);
 
+      let previewDifference = 0;
       try {
         await within({
           promise: statement.requested,
           ms: 5_000,
           what: 'The queued sync did not request the statement',
         });
+        // Typed after the link and dated on the link day: the pending absorb leaves it out, the unlink corrects it.
+        await helpers.createTransaction({
+          payload: helpers.buildTransactionPayload({
+            accountId: account.id,
+            amount: 30,
+            transactionType: TRANSACTION_TYPES.expense,
+            time: new Date().toISOString(),
+          }),
+          raw: true,
+        });
+        const pending = await helpers.readAccountExternalData({ accountId: account.id });
+        const preview = await helpers.getUnlinkPreview({ id: account.id, raw: true });
+        // No seam yet, but the unlink stamps one first, so the adjustment is the default.
+        expect(preview).toMatchObject({
+          difference: 30,
+          defaultResidualTarget: 'adjustment',
+        });
+        expect(preview.manualTransactions).toHaveLength(1);
+        previewDifference = preview.difference;
+        expect(await helpers.readAccountExternalData({ accountId: account.id })).toEqual(pending);
+        expect((await helpers.readAccount({ accountId: account.id })).initialBalance).toBe(900);
         await helpers.unlinkAccountFromBankConnection({ id: account.id, raw: true });
       } finally {
         statement.release();
@@ -878,9 +1037,11 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       const rows = await Transactions.findAll({ where: { accountId: account.id }, raw: true });
       expect(rows.filter((tx) => tx.accountType !== ACCOUNT_TYPES.system)).toEqual([]);
       expect(rows.filter((tx) => tx.originalId !== null)).toEqual([]);
-      // The link wrote the bank's 1000 inline; unlink absorbs the gap so the ledger identity holds.
+      // The link wrote the bank's 1000 inline; unlink absorbs the gap so the ledger identity holds,
+      // and corrects the manual row the absorb left out with the difference the preview showed.
       expect(unlinked.currentBalance).toBe(1000);
       expect(unlinked.initialBalance).toBe(1050);
+      expect(filterBalanceAdjustments(rows).map((tx) => Number(tx.amount))).toEqual([previewDifference]);
       expect(Math.round(unlinked.initialBalance * 100) + sumSignedCents(rows)).toBe(
         Math.round(unlinked.currentBalance * 100),
       );
@@ -905,7 +1066,6 @@ describe('Balance reconciliation when linking account to a bank connection', () 
     });
 
     it('never fetches the second chunk of a period load once the account is unlinked', async () => {
-      // A connect-flow account: a forward-only link refuses period loads before the link.
       const { connectionId } = await helpers.monobank.pair('link-mono-token-unlink-period-load');
       global.mswMockServer.use(getMonobankTransactionsMock({ response: [] }));
       const { accounts: externalAccounts } = await helpers.bankDataProviders.listExternalAccounts({
@@ -962,6 +1122,134 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       );
     });
 
+    it('loads a period from before the link: merges the bank copy of a manual row, keeps the bank balance and moves only the opening balance', async () => {
+      const manualTime = subDays(new Date(), 40);
+      const { account, connectionId } = await setupMonobankLink({
+        initialBalance: 1000,
+        bankBalanceCents: 120_000,
+        bankStatement: [
+          buildBankStatementTx({
+            id: 'pre-link-copy-of-manual-row',
+            time: addHours(manualTime, 2),
+            amountCents: -5_000,
+            balanceCents: 125_000,
+          }),
+          buildBankStatementTx({
+            id: 'pre-link-bank-only',
+            time: subDays(new Date(), 35),
+            amountCents: -2_000,
+            balanceCents: 123_000,
+          }),
+          buildBankStatementTx({
+            id: 'pre-link-near-link',
+            time: subDays(new Date(), 2),
+            amountCents: -3_000,
+            balanceCents: 120_000,
+          }),
+        ],
+        apiToken: 'link-mono-token-pre-link-period-load',
+        beforeLink: async ({ accountId }) => {
+          await helpers.createTransaction({
+            payload: helpers.buildTransactionPayload({
+              accountId,
+              amount: 50,
+              transactionType: TRANSACTION_TYPES.expense,
+              time: manualTime.toISOString(),
+            }),
+            raw: true,
+          });
+        },
+      });
+
+      // The first sync stays at the link: only the manual row, 950 tracked against the bank's 1200.
+      const linked = (await Accounts.findByPk(account.id))!;
+      expect(linked.currentBalance.toNumber()).toBe(1200);
+      expect(linked.initialBalance.toNumber()).toBe(1250);
+
+      const load = await helpers.bankDataProviders.loadTransactionsForPeriod({
+        connectionId,
+        accountId: account.id,
+        from: subDays(new Date(), 45).toISOString(),
+        to: subDays(new Date(), 5).toISOString(),
+        raw: true,
+      });
+      const { status } = await helpers.bankDataProviders.waitForSyncJobsToComplete({
+        connectionId,
+        jobGroupId: load.jobGroupId,
+      });
+      expect(status).toBe('completed');
+
+      const loaded = (await Accounts.findByPk(account.id))!;
+      const transactions = await Transactions.findAll({ where: { accountId: account.id }, raw: true });
+
+      expect(
+        transactions
+          .map((tx) => ({
+            originalId: tx.originalId,
+            accountType: tx.accountType,
+            cents: Money.fromDecimal(tx.amount as unknown as string).toCents(),
+          }))
+          .toSorted((a, b) => a.originalId!.localeCompare(b.originalId!)),
+      ).toEqual([
+        { originalId: 'pre-link-bank-only', accountType: ACCOUNT_TYPES.monobank, cents: 2_000 },
+        { originalId: 'pre-link-copy-of-manual-row', accountType: ACCOUNT_TYPES.monobank, cents: 5_000 },
+      ]);
+      // The newest loaded row reports a pre-link 1230, which must not become today's balance.
+      expect(loaded.currentBalance.toNumber()).toBe(1200);
+      // Only the bank-only 20 is new history: 1250 + 20.
+      expect(loaded.initialBalance.toNumber()).toBe(1270);
+      expect(loaded.initialBalance.toCents() + sumSignedCents(transactions)).toBe(loaded.currentBalance.toCents());
+
+      // A pre-link bank row never takes a hand-typed row from the link on, which the merge would pull back before the link.
+      const [postLinkRow] = await helpers.createTransaction({
+        payload: helpers.buildTransactionPayload({
+          accountId: account.id,
+          amount: 30,
+          transactionType: TRANSACTION_TYPES.expense,
+          time: new Date().toISOString(),
+        }),
+        raw: true,
+      });
+      const nearLinkLoad = await helpers.bankDataProviders.loadTransactionsForPeriod({
+        connectionId,
+        accountId: account.id,
+        from: subDays(new Date(), 5).toISOString(),
+        to: new Date().toISOString(),
+        raw: true,
+      });
+      await helpers.bankDataProviders.waitForSyncJobsToComplete({ connectionId, jobGroupId: nearLinkLoad.jobGroupId });
+
+      const postLinkAfter = (await Transactions.findByPk(postLinkRow!.id))!;
+      expect(postLinkAfter.accountType).toBe(ACCOUNT_TYPES.system);
+      expect(postLinkAfter.time.toISOString()).toBe(new Date(postLinkRow!.time).toISOString());
+      expect(await Transactions.count({ where: { accountId: account.id, originalId: 'pre-link-near-link' } })).toBe(1);
+      const afterNearLink = (await Accounts.findByPk(account.id))!;
+      expect(afterNearLink.currentBalance.toNumber()).toBe(1200);
+      expect(afterNearLink.initialBalance.toNumber()).toBe(1300);
+
+      // Until the first sync runs the link absorb, a picked pre-link period is refused and "All available" starts at the link.
+      await helpers.markFirstSyncPending({ accountId: account.id });
+      const refused = await helpers.bankDataProviders.loadTransactionsForPeriod({
+        connectionId,
+        accountId: account.id,
+        from: subDays(new Date(), 10).toISOString(),
+        to: new Date().toISOString(),
+      });
+      expect(refused.statusCode).toBe(422);
+      expect(extractError(refused).message).toBe(t({ key: 'bankDataProviders.loadBeforeLinkAwaitingFirstSync' }));
+
+      const allHistory = await helpers.bankDataProviders.loadTransactionsForPeriod({
+        connectionId,
+        accountId: account.id,
+        from: subDays(new Date(), 400).toISOString(),
+        to: new Date().toISOString(),
+        allHistory: true,
+        raw: true,
+      });
+      expect(allHistory.totalBatches).toBe(1);
+      await helpers.bankDataProviders.waitForSyncJobsToComplete({ connectionId, jobGroupId: allHistory.jobGroupId });
+    });
+
     it('anchors the seam on the bank balance when a connect-flow relink syncs no rows', async () => {
       const { account, connectionId } = await setupMonobankLink({
         initialBalance: 900,
@@ -1015,7 +1303,7 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       const adjustments = filterBalanceAdjustments(transactions);
       expect(adjustments.length).toBe(1);
       expect(adjustments[0]!.transactionType).toBe(TRANSACTION_TYPES.income);
-      expect(Number(adjustments[0]!.amount)).toBe(5_000);
+      expect(Number(adjustments[0]!.amount)).toBe(50);
       expect(new Date(adjustments[0]!.time).toISOString()).toBe(updatedAccount.externalData!.bankConnection!.linkedAt);
 
       expect(reconciliation.pendingAbsorb).toBe(false);
@@ -1059,12 +1347,16 @@ describe('Balance reconciliation when linking account to a bank connection', () 
         const adjustments = filterBalanceAdjustments(transactions);
         expect(adjustments.length).toBe(1);
         expect(adjustments[0]!.transactionType).toBe(TRANSACTION_TYPES.income);
-        expect(Number(adjustments[0]!.amount)).toBe(3_449_752);
+        expect(Number(adjustments[0]!.amount)).toBe(34497.52);
 
         expect(updatedAccount.creditLimit.toNumber()).toBe(0);
         expect(updatedAccount.currentBalance.toNumber()).toBe(0);
         expect(updatedAccount.initialBalance.toNumber()).toBe(-30_000);
-        expect(readReconciliation(updatedAccount).difference).toBe(3_449_752);
+        expect(readReconciliation(updatedAccount)).toMatchObject({
+          systemBalance: -34_497.52,
+          externalBalance: 0,
+          difference: 34_497.52,
+        });
         expect(updatedAccount.initialBalance.toCents() + sumSignedCents(transactions)).toBe(
           updatedAccount.currentBalance.toCents(),
         );
@@ -1087,7 +1379,7 @@ describe('Balance reconciliation when linking account to a bank connection', () 
         const adjustments = filterBalanceAdjustments(transactions);
         expect(adjustments.length).toBe(1);
         expect(adjustments[0]!.transactionType).toBe(TRANSACTION_TYPES.income);
-        expect(Number(adjustments[0]!.amount)).toBe(600_000);
+        expect(Number(adjustments[0]!.amount)).toBe(6000);
 
         expect(updatedAccount.creditLimit.toNumber()).toBe(50_000);
         expect(updatedAccount.currentBalance.toNumber()).toBe(60_000);
@@ -1225,6 +1517,7 @@ describe('Balance reconciliation when linking account to a bank connection', () 
 
       expect(response.statusCode).toBe(422);
       expect(extractError(response).code).toBe(API_ERROR_CODES.validationError);
+      return response;
     };
 
     it('rejects linking a loan-category account', async () => {
@@ -1256,6 +1549,22 @@ describe('Balance reconciliation when linking account to a bank connection', () 
       });
 
       await expectLinkRejected({ accountId: vehicle.accountId, connectionId });
+    });
+
+    it('rejects linking an asset-category account', async () => {
+      const connectionId = await connectLunchFlow();
+      const asset = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({
+          accountCategory: ACCOUNT_CATEGORIES.asset,
+          currencyCode: 'USD',
+          initialBalance: 1_000,
+        }),
+        raw: true,
+      });
+
+      const response = await expectLinkRejected({ accountId: asset.id, connectionId });
+      expect(extractError(response).message).toBe(t({ key: 'accounts.valueTrackedBankLinkNotAllowed' }));
+      expect((await helpers.getAccount({ id: asset.id, raw: true })).type).toBe(ACCOUNT_TYPES.system);
     });
   });
 });

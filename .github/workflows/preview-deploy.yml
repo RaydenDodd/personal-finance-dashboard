@@ -76,6 +76,7 @@ jobs:
         uses: ./.github/actions/frontend-docker-build
         with:
           app-commit-hash: ${{ github.sha }}
+          premium-on-sale: ${{ vars.VITE_PREMIUM_ON_SALE }}
           image-tag: pr-${{ env.PR_NUMBER }}
           docker-hub-username: ${{ secrets.DOCKER_HUB_USERNAME }}
           docker-hub-access-token: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
@@ -397,7 +398,7 @@ jobs:
 
       - name: Upload shard status
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shard-status-${{ matrix.shardIndex }}
           path: shard-status/
@@ -407,7 +408,7 @@ jobs:
 
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report-pr-${{ env.PR_NUMBER }}-shard-${{ matrix.shardIndex }}
           path: packages/frontend/playwright-report/

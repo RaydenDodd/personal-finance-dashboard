@@ -49,7 +49,7 @@ export const getSecurityPricesTool = defineTool({
     securityId: recordId()
       .optional()
       .describe(
-        'Security ID (from get_portfolio_holdings, create_holding, or a search_securities result that carries one). Give this or symbol with providerName',
+        'Security ID (from get_portfolio_holdings, create_holding, list_custom_securities, or a search_securities result that carries one). Give this or symbol with providerName',
       ),
     symbol: z
       .string()
@@ -60,12 +60,18 @@ export const getSecurityPricesTool = defineTool({
       ),
     providerName: z
       .enum(SECURITY_PROVIDER)
+      // The symbol lookup covers the shared catalog only.
+      .exclude(['custom'])
       .optional()
       .describe('Provider of the stored security, as search_securities returns it. Needs symbol'),
     from: shape.from.describe(
       `Start of the range, ISO 8601 UTC (e.g. "2026-01-01T00:00:00Z"). Default: ${DEFAULT_WINDOW_DAYS} days before to (or before now)`,
     ),
     to: shape.to.describe('End of the range, ISO 8601 UTC. Default: no upper bound'),
+    daily: z
+      .boolean()
+      .optional()
+      .describe("true: one close per UTC day, the day's last stored price. Crypto stores several prices a day"),
     limit: z
       .number()
       .int()
@@ -74,9 +80,9 @@ export const getSecurityPricesTool = defineTool({
       .optional()
       .describe(`Most rows to return, the newest of the range (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT})`),
   },
-  run: async ({ args }) => {
+  run: async ({ userId, args }) => {
     // The REST query rule, `from` on or before `to`, which a plain input shape cannot carry.
-    const { securityId: givenId, from, to } = securityPricesQuerySchema.parse(args);
+    const { securityId: givenId, from, to, daily } = securityPricesQuerySchema.parse(args);
     const { symbol, providerName } = args;
 
     const securityId = await resolveSecurityId({ securityId: givenId, symbol, providerName });
@@ -85,7 +91,7 @@ export const getSecurityPricesTool = defineTool({
     // Prices are shared by all users and can be hourly, so an open range is cut to a year.
     const fromDate = from ? new Date(from) : subDays(toDate ?? new Date(), DEFAULT_WINDOW_DAYS);
 
-    const prices = await getPrices({ securityId, from: fromDate, to: toDate });
+    const prices = await getPrices({ userId, securityId, from: fromDate, to: toDate, daily });
 
     const ordered = prices.toSorted((a, b) => a.date.getTime() - b.date.getTime());
 

@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_CATEGORIES,
   ACCOUNT_STATUSES,
   PLANS,
   RESOURCE_TYPES,
@@ -116,11 +117,14 @@ describe('POST /transactions/extract-message', () => {
       });
     });
 
-    it('sends the message and the known payees, categories and accounts to the AI', async () => {
+    it('sends the message and the known payees, active categories and accounts to the AI', async () => {
       await createFirstConnection();
       await createAccount({ name: 'Wallet' });
       await helpers.createPayee({ payload: { name: 'Silpo' }, raw: true });
       await helpers.addCustomCategory({ name: 'Groceries', color: '#111111', raw: true });
+      const archived = await helpers.addCustomCategory({ name: 'ArchivedParent', color: '#111111', raw: true });
+      await helpers.addCustomCategory({ name: 'ArchivedChild', parentId: archived.id, raw: true });
+      await helpers.editCustomCategory({ categoryId: archived.id, isArchived: true, raw: true });
       let prompt = '';
       global.mswMockServer.use(
         getCustomEndpointDynamicMock({
@@ -135,6 +139,7 @@ describe('POST /transactions/extract-message', () => {
 
       expect(prompt).toContain('Known payees:\\nSilpo');
       expect(prompt).toContain('Groceries');
+      expect(prompt).not.toMatch(/ArchivedParent|ArchivedChild/);
       expect(prompt).toContain(`Known accounts:\\n${accountLabel({ name: 'Wallet' })}`);
       expect(prompt).toContain(`Message:\\n${SMS}"`);
     });
@@ -364,7 +369,7 @@ describe('POST /transactions/extract-message', () => {
         expect(result.response).toMatchObject({ isTransaction: true, suggestedAccountId: null });
       });
 
-      it('leaves archived, loan and vehicle accounts out of the candidates', async () => {
+      it('leaves archived, loan, vehicle and asset accounts out of the candidates', async () => {
         await createFirstConnection();
         const archived = await createAccount({ name: 'Old card' });
         await helpers.updateAccount({ id: archived.id, payload: { status: ACCOUNT_STATUSES.archived }, raw: true });
@@ -381,6 +386,14 @@ describe('POST /transactions/extract-message', () => {
           vehicleClass: VEHICLE_CLASS.sedan,
           purchasePrice: 25000,
           purchaseDate: '2024-01-15',
+          raw: true,
+        });
+        await helpers.createAccount({
+          payload: helpers.buildAccountPayload({
+            name: 'Seaside flat',
+            accountCategory: ACCOUNT_CATEGORIES.asset,
+            initialBalance: 500,
+          }),
           raw: true,
         });
         await createAccount({ name: 'Wallet' });
@@ -401,6 +414,7 @@ describe('POST /transactions/extract-message', () => {
         expect(prompt).not.toContain('Old card');
         expect(prompt).not.toContain('Test loan');
         expect(prompt).not.toContain('Car (');
+        expect(prompt).not.toContain('Seaside flat');
       });
 
       it("never suggests another user's account, even one shared with the caller", async () => {

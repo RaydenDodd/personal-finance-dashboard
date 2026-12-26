@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { getBalanceHistory, getExpensesAmountForPeriod } from '@/api';
+import type { DashboardWidgetConfig } from '@/api/user-settings';
 import { VUE_QUERY_CACHE_KEYS } from '@/common/const';
 import { computeAccountDisplayBalances } from '@/common/utils/account-balance';
 import AccountLogo from '@/components/common/account-logo.vue';
 import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
+import { useHideZeroBalances } from '@/components/sidebar/accounts-view/helpers/use-hide-zero-balances';
 import { buttonVariants } from '@/components/lib/ui/button';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
 import { useEarliestTransactionDate } from '@/composable/data-queries/earliest-transaction-date';
 import { useFormatCurrency } from '@/composable/formatters';
 import { useBaseBalanceTotals } from '@/composable/use-base-balance-totals';
+import { maskAmountText } from '@/js/helpers/formatters';
 import { captureException } from '@/lib/sentry';
 import { cn } from '@/lib/utils';
 import { ROUTES_NAMES } from '@/routes/constants';
@@ -20,14 +23,22 @@ import { useElementVisibility, useScroll } from '@vueuse/core';
 import { format, subMonths, min, parseISO } from 'date-fns';
 import { useDashboardPeriod } from '../composables/use-dashboard-period';
 import { storeToRefs } from 'pinia';
-import { computed, useTemplateRef, watch } from 'vue';
+import { type Ref, computed, inject, useTemplateRef, watch } from 'vue';
 
 import { formatBalanceDeltaPercent } from '../balance-trend-delta';
 import EmptyState from '../components/empty-state.vue';
 import ErrorState from '../components/error-state.vue';
-import LoadingState from '../components/loading-state.vue';
+import CashAccountsSkeleton from '../skeletons/cash-accounts-skeleton.vue';
 import WidgetWrapper from '../components/widget-wrapper.vue';
-import { computeRunwayMonths, computeRunwayWindow, isCashAccount, sumBalancesOnDate } from './helpers';
+import { useDashboardWidgetSize } from '../dashboard-widget-context';
+import CashAccountsSettingsPopover from './cash-accounts-settings-popover.vue';
+import {
+  computeRunwayMonths,
+  computeRunwayWindow,
+  filterVisibleCashAccounts,
+  readHiddenAccountIds,
+  sumBalancesOnDate,
+} from './helpers';
 
 const RUNWAY_TIERS = [
   { minMonths: 0, className: 'text-app-expense-color', labelKey: 'dashboard.widgets.cashAccounts.runwayHint.critical' },
@@ -39,9 +50,18 @@ const { isAppInitialized } = storeToRefs(useRootStore());
 const accountsStore = useAccountsStore();
 const { activeAccounts, isAccountsFetched, isAccountsError } = storeToRefs(accountsStore);
 const { baseCurrencyCode, includeCreditLimit, sumBaseBalance } = useBaseBalanceTotals();
-const { formatBaseCurrency, formatAmountByCurrencyCode, formatCompactAmount } = useFormatCurrency();
+const { formatBaseCurrency, formatAccountAmount, formatCompactAmount } = useFormatCurrency();
+const { isShort } = useDashboardWidgetSize();
+const { hideZeroBalances } = useHideZeroBalances();
 
-const cashAccounts = computed(() => activeAccounts.value.filter((account) => isCashAccount({ account })));
+const widgetConfigRef = inject<Ref<DashboardWidgetConfig> | null>('dashboard-widget-config', null);
+
+const cashAccounts = computed(() =>
+  filterVisibleCashAccounts({
+    accounts: activeAccounts.value,
+    hiddenIds: readHiddenAccountIds({ widgetConfig: widgetConfigRef?.value }),
+  }),
+);
 
 const { dashboardRange } = useDashboardPeriod();
 const asOf = computed(() =>
@@ -75,6 +95,8 @@ const rows = computed(() =>
       return {
         account,
         ...computeAccountDisplayBalances({
+          accountType: account.type,
+          accountCategory: account.accountCategory,
           currentBalance: account.currentBalance,
           refCurrentBalance: account.refCurrentBalance,
           creditLimit: account.creditLimit,
@@ -135,6 +157,7 @@ watch(earliestDateError, (value) => {
 
 const runwayWindow = computed(() => computeRunwayWindow({ now: asOf.value, earliestDate: earliestDate.value }));
 
+// Never limit these expenses to the visible accounts: savings accounts have no spending, so runway would be blank.
 const {
   data: windowExpenses,
   isFetching: isExpensesFetching,
@@ -200,6 +223,8 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
         {{ compactTotal }}
       </span>
 
+      <CashAccountsSettingsPopover v-if="widgetConfigRef && isAccountsFetched && !isAccountsError" />
+
       <DesktopOnlyTooltip :content="$t('common.actions.viewAll')">
         <span class="inline-flex">
           <router-link
@@ -214,7 +239,7 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
     </template>
 
     <template v-if="isInitialLoading">
-      <LoadingState />
+      <CashAccountsSkeleton />
     </template>
 
     <template v-else-if="isAccountsError">
@@ -248,7 +273,7 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
           </p>
         </DesktopOnlyTooltip>
 
-        <p v-if="monthDelta" class="col-start-1 row-start-2 text-xs">
+        <p v-if="monthDelta" :class="cn('col-start-1 row-start-2 text-xs', isShort && 'col-span-2')">
           <span
             :class="
               cn(
@@ -257,7 +282,9 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
               )
             "
           >
-            {{ monthDelta.amount >= 0 ? '+' : '' }}{{ formatBaseCurrency(monthDelta.amount) }}
+            {{
+              maskAmountText({ text: `${monthDelta.amount >= 0 ? '+' : ''}${formatBaseCurrency(monthDelta.amount)}` })
+            }}
             <template v-if="monthDelta.percent !== null">
               ({{ formatBalanceDeltaPercent({ percent: monthDelta.percent }) }})
             </template>
@@ -267,11 +294,16 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
 
         <div
           v-if="runwayMonths !== null"
-          class="col-start-2 row-span-2 row-start-1 flex items-center gap-2 self-center"
+          :class="
+            cn(
+              'col-start-2 row-start-1 flex items-center self-center',
+              isShort ? 'bg-muted gap-1 rounded-full px-2 py-0.5' : 'row-span-2 gap-2',
+            )
+          "
         >
           <ResponsiveTooltip :delay-duration="100" content-class-name="max-w-80">
             <span class="inline-flex shrink-0 cursor-help">
-              <ShieldCheckIcon :class="cn('size-9', runwayTier?.className)" />
+              <ShieldCheckIcon :class="cn(isShort ? 'size-4' : 'size-9', runwayTier?.className)" />
             </span>
             <template #content>
               <div class="flex flex-col gap-2 text-sm">
@@ -289,7 +321,11 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
               </div>
             </template>
           </ResponsiveTooltip>
-          <div class="flex flex-col">
+          <p v-if="isShort" class="text-sm font-semibold whitespace-nowrap tabular-nums">
+            ~{{ runwayMonths.toFixed(1) }}
+            <span class="text-muted-foreground font-medium">{{ $t('dashboard.widgets.cashAccounts.runwayUnit') }}</span>
+          </p>
+          <div v-else class="flex flex-col">
             <p class="text-xl leading-tight font-bold tabular-nums">
               ~{{ runwayMonths.toFixed(1) }}
               <span class="text-muted-foreground text-sm font-medium">
@@ -315,7 +351,7 @@ const showHeaderHeadline = computed(() => !!headlineRef.value && !isHeadlineVisi
               {{ formatBaseCurrency(row.displayRefBalance) }}
             </span>
             <span v-if="row.account.currencyCode !== baseCurrencyCode" class="text-muted-foreground text-xs">
-              {{ formatAmountByCurrencyCode(row.displayBalance, row.account.currencyCode) }}
+              {{ formatAccountAmount({ amount: row.displayBalance, account: row.account }) }}
             </span>
           </span>
         </router-link>

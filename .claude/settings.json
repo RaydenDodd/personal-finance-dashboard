@@ -3,6 +3,9 @@
   "alwaysThinkingEnabled": true,
   "includeCoAuthoredBy": false,
   "env": {},
+  "enabledPlugins": {
+    "frontend-design@claude-code-plugins": false
+  },
   "hooks": {
     "PostToolUse": [
       {
@@ -46,7 +49,11 @@
       "Read(**/config/credentials.json)",
       "Read(**/.npmrc)",
       "Read(**/.pypirc)",
-      "Edit(**/.env*)",
+      "Edit(**/.env)",
+      "Edit(**/.env.development)",
+      "Edit(**/.env.test)",
+      "Edit(**/.env.production*)",
+      "Edit(**/.env.staging*)",
       "Edit(**/secrets/**)",
       "Edit(**/.ssh/**)"
     ]

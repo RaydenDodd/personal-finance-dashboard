@@ -21,6 +21,8 @@ This page walks you through creating a budget and filling it for the first time.
 
 You can have one budget at a time. It always uses your [base currency](/settings/base-currency-and-currencies/).
 
+To follow one trip or project over a date range instead, use a tracker. See [trackers or the budget?](/planned/trackers/#trackers-or-the-budget)
+
 ## Which plans include budgeting
 
 Budgeting is part of the **Essential** and **Plus** plans, and of the 40-day free trial. See [Plans and billing](/settings/plans-and-billing/).
@@ -46,16 +48,17 @@ The [Early Adopter plan](/settings/plans-and-billing/#early-adopter-plan) doesn'
 4. Check **Starts on**, the first day of your first period.
 5. Check **Accounts**. Every account that can be budgeted is already selected. Remove the ones you don't want counted.
 6. Pick a **Rollover** rule for money left in a line at the end of a period. **Carry surplus** is selected by default.
-7. Leave **Smart pre-fill** on to get a first set of lines, or turn it off to start empty.
-8. With **Smart pre-fill** on, **Ask me a few questions first** is on too. Leave it on to shape the lines with a few [setup questions](#setup-questions), or turn it off to skip them.
-9. Click **Next** and answer the questions. If you turned the questions or **Smart pre-fill** off, the button reads **Create budget** instead. Building the lines takes a few seconds.
+7. Turn on **Fund from a pool** if you want your income to go into [Ready to assign](/budgeting/ready-to-assign/) first, so you hand it out to lines yourself. It's off by default.
+8. Leave **Smart pre-fill** on to get a first set of lines, or turn it off to start empty.
+9. With **Smart pre-fill** on, **Ask me a few questions first** is on too. Leave it on to shape the lines with a few [setup questions](#setup-questions), or turn it off to skip them.
+10. Click **Next** and answer the questions. If you turned the questions or **Smart pre-fill** off, the button reads **Create budget** instead. Building the lines takes a few seconds.
 
 </Steps>
 
 <Screenshot
   src="/screenshots/budgeting/create-budget-dialog.png"
-  alt="The Start budgeting window with Monthly selected under Resets, the Starts on date, three accounts selected, Carry surplus as the Rollover rule, the Smart pre-fill and Ask me a few questions first switches turned on, and the Next button."
-  hint="Sign in as the docs test user with no budget (move any existing budget to trash first). Open Planning → Budget in the sidebar, then click Start budgeting. Keep Monthly and the default Starts on date, keep the preselected accounts (Everyday Checking and the SimpleFIN demo accounts), Rollover 'Carry surplus', and both Smart pre-fill and Ask me a few questions first on. Crop to the window."
+  alt="The Start budgeting window with Monthly selected under Resets, the Starts on date, 7 accounts selected, Carry surplus as the Rollover rule, the Fund from a pool switch turned off, the Smart pre-fill and Ask me a few questions first switches turned on, and the Next button."
+  hint="Sign in as the docs test user with no budget (move any existing budget to trash first, or mock GET /budget-plans to return an empty list). Open Planning → Budget in the sidebar, then click Start budgeting. Keep Monthly and the default Starts on date, keep the preselected accounts, Rollover 'Carry surplus', Fund from a pool off, and both Smart pre-fill and Ask me a few questions first on. Don't submit. Crop to the window."
 />
 
 Your new budget is called "Budget". You can rename it in **Budget settings**.
@@ -66,6 +69,7 @@ Your new budget is called "Budget". You can rename it in **Budget settings**.
 - **Starts on.** For **Monthly**, **Semi-monthly** and a custom number of months, it starts on the first day of this month. For **Biweekly**, **Weekly** and a custom number of days, it starts on the first day of this week. You can pick an earlier day, such as your last payday, as long as it's less than one reset ago. For **Monthly**, that means after this day last month. You can't pick a future day. Your budget starts with the period that includes today, so it has no earlier periods.
 - **Accounts.** A budget can hold current, savings, cash, credit card, overdraft and general accounts that you own. Accounts someone shared with you aren't offered. If you have none, you'll see **No accounts to budget yet** with a **Go to accounts** button. Add an account first (see [Create an account](/accounts/create-an-account/)).
 - **Rollover.** See [Rollover](/budgeting/assigning-and-rollover/#rollover) for what each rule does. You can change it later, and every line can have its own.
+- **Fund from a pool.** Income goes into **Ready to assign** instead of straight to your lines, and you decide which lines get it. The pool starts with the budget's first period. You can turn it on or off later in **Budget settings**. See [Ready to assign](/budgeting/ready-to-assign/).
 
 ## Suggested lines
 
@@ -109,7 +113,7 @@ Only the AI model reads your answers. Without it (self-hosted without an AI key,
 
 ### If you have spending history
 
-MoneyMatter looks at the last 3 full calendar months of spending on the budget's accounts. Refunds are subtracted, and income and the **Other** category are left out.
+MoneyMatter looks at the last 3 full calendar months of spending on the budget's accounts. Refunds are subtracted, and income, the **Other** category and [archived categories](/transactions/categories/#archive-a-category) are left out.
 
 On MoneyMatter Cloud, an AI model then arranges those categories into named groups and lines: it merges categories that mean the same thing into one line, folds small ones into a related line, and names the groups and lines in your language. You get up to 15 lines, or as many as the detail level you picked in the setup questions allows. This takes a few seconds. The amounts never come from the model; they are calculated as described below.
 
@@ -140,7 +144,7 @@ Otherwise you get a starter set of 8 lines, also at 0:
 | **Everyday** | Groceries · Restaurant, fast-food · Transportation |
 | **Life** | Health care, doctor · Free time |
 
-Each line uses your own category, with the name it has in your account. If you renamed a category, the line uses the new name. If you deleted one, its line is skipped. The **Transportation** line covers the whole category, with all its subcategories.
+Each line uses your own category, with the name it has in your account. If you renamed a category, the line uses the new name. If you deleted or archived one, its line is skipped. The **Transportation** line covers the whole category, with all its subcategories.
 
 <Screenshot
   src="/screenshots/budgeting/suggested-lines.png"
@@ -180,7 +184,7 @@ Amounts you set **From now on** repeat by themselves, so a period that goes to p
 <Steps>
 
 1. Open **Budget**. It always opens on the current period.
-2. Look for lines with a red **Available**. They're overspent. Move money to them from a line that has some left.
+2. Look for lines with a red **Available**. They're overspent. [Move money](/budgeting/assigning-and-rollover/#move-money-between-lines) to them from a line that has some left.
 3. Open **Spending outside your lines** below the grid, if it's there, and add a line or a category for anything that should be budgeted.
 4. Check your goals in the side panel. See [The side panel](/budgeting/side-panel/).
 
@@ -192,6 +196,8 @@ Click **Budget settings** at the top right of the budget to change:
 
 - **Name** of the budget. It saves when you leave the field or press Enter.
 - **Accounts on budget.** Keep at least one. Turn on **Add new accounts automatically** to add accounts you create later.
+- **Fund from a pool.** Turning it on asks "Fund this plan from a pool?" first: the pool starts from the current period, and earlier periods don't show **Ready to assign**. Click **Turn on** to confirm. Turning it off needs no confirmation. See [Ready to assign](/budgeting/ready-to-assign/).
+- **Keep ready to assign at 0**, once **Fund from a pool** is on. See [Keep ready to assign at 0](/budgeting/ready-to-assign/#keep-ready-to-assign-at-0).
 - **Rollover default**. See [Rollover](/budgeting/assigning-and-rollover/#rollover).
 
 **Period** shows how often the budget resets and when it started. It can't be changed.
@@ -209,12 +215,14 @@ Until then, the **Budget** page shows "Your budget is in the trash" with a **Res
 - **Only real transactions count.** [Planned transactions](/stats/how-stats-are-calculated/#planned-transactions) don't add to a line's activity until they happen, but they appear under **Scheduled** in the [side panel](/budgeting/side-panel/#scheduled).
 - **Accounts excluded from statistics are ignored**, even if they're on your budget. See [Exclude an account from statistics](/accounts/manage-accounts/#exclude-an-account-from-statistics).
 - **A split transaction counts per part.** Each part counts toward the line that covers its category. See [Split a transaction](/transactions/split-a-transaction/).
-- **Transfers between your own accounts aren't spending.** See [how transfers work](/transfers-and-refunds/how-transfers-work/).
+- **Transfers between two accounts in your budget don't count.** With **Fund from a pool** on, a transfer to or from an account outside it does. See [Transfers and budgets](/transfers-and-refunds/how-transfers-work/#transfers-and-budgets).
 - **Your base currency is locked while you have a budget.** To change it, move the budget to trash first. See [Base currency and currencies](/settings/base-currency-and-currencies/).
 
 ## Related
 
 - [Budget lines and groups](/budgeting/lines-and-groups/)
 - [Assigning and rollover](/budgeting/assigning-and-rollover/)
+- [Ready to assign](/budgeting/ready-to-assign/)
 - [Goals](/budgeting/goals/)
 - [The side panel](/budgeting/side-panel/)
+- [Trackers](/planned/trackers/)

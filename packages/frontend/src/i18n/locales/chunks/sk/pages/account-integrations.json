@@ -2,10 +2,15 @@
   "pages": {
     "integrations": {
       "addDialog": {
-        "titleSelect": "Pridať integráciu",
+        "titleSelect": "Pripojiť banku",
         "titleConnect": "Pripojiť {provider}",
         "selectProviderHint": "Kde bankujete? Vyberte región a zobrazia sa dostupné možnosti.",
-        "betaBadge": "Beta"
+        "betaBadge": "Beta",
+        "notConnectedTitle": "Žiadna banka nebola prepojená",
+        "notConnectedDescription": "Prepojenie ste nedokončili. Kedykoľvek môžete začať znova.",
+        "trialStartedTitle": "Vaša bezplatná skúšobná verzia sa začala",
+        "trialStartedDescription": "Zostáva jeden krok: prepojte svoju banku.",
+        "loadFailed": "Zoznam bánk sa nepodarilo načítať."
       },
       "providers": {
         "monobank": {
@@ -24,6 +29,10 @@
           "name": "SimpleFIN",
           "description": "Synchronizácia transakcií z bánk v USA a Kanade cez SimpleFIN Bridge"
         },
+        "synci": {
+          "name": "Synci",
+          "description": "Synchronizujte transakcie z bánk v EÚ a Spojenom kráľovstve cez Synci"
+        },
         "walutomat": {
           "name": "Walutomat",
           "description": "Poľská zmenárenská platforma s 23 menami"
@@ -31,6 +40,10 @@
         "akahu": {
           "name": "Akahu",
           "description": "Bezplatne synchronizujte transakcie z novozélandských bánk pomocou osobnej aplikácie Akahu"
+        },
+        "plaid": {
+          "name": "Plaid",
+          "description": "Pripojte podporované banky cez Plaid Link"
         }
       },
       "monobank": {
@@ -51,8 +64,8 @@
         "loadingAccounts": "Načítavanie účtov...",
         "selectAccountsHint": "Vyberte účty, ktoré chcete synchronizovať s MoneyMatter",
         "syncingButton": "Synchronizácia...",
-        "syncButton": "Synchronizovať účty (počet: {count})",
-        "syncSuccess": "Pripojené účty (počet: {count}). Transakcie sa synchronizujú na pozadí.",
+        "syncButton": "Synchronizovať {count} účet | Synchronizovať {count} účty | Synchronizovať {count} účtov",
+        "syncSuccess": "Pripojený {count} účet. Transakcie sa synchronizujú na pozadí. | Pripojené {count} účty. Transakcie sa synchronizujú na pozadí. | Pripojených {count} účtov. Transakcie sa synchronizujú na pozadí.",
         "errors": {
           "connectFailed": "Poskytovateľa sa nepodarilo pripojiť",
           "syncFailed": "Účty sa nepodarilo synchronizovať"
@@ -96,7 +109,7 @@
           "loadAccountsFailed": "Účty sa nepodarilo načítať",
           "syncFailed": "Účty sa nepodarilo synchronizovať"
         },
-        "syncSuccess": "Pripojené účty (počet: {count}). Transakcie sa synchronizujú na pozadí."
+        "syncSuccess": "Pripojený {count} účet. Transakcie sa synchronizujú na pozadí. | Pripojené {count} účty. Transakcie sa synchronizujú na pozadí. | Pripojených {count} účtov. Transakcie sa synchronizujú na pozadí."
       },
       "instructionsDialog": {
         "title": "Ako získať prístupové údaje pre Enable Banking",
@@ -200,10 +213,10 @@
         "connectingButton": "Pripájanie...",
         "connectButton": "Pripojiť",
         "loadingAccounts": "Načítavanie účtov...",
-        "accountsPreviewHint": "Nájdené účty (počet: {count}). Importujú sa všetky.",
+        "accountsPreviewHint": "Nájdený {count} účet. Importuje sa. | Nájdené {count} účty. Importujú sa všetky. | Nájdených {count} účtov. Importujú sa všetky.",
         "importingButton": "Importovanie...",
-        "importButton": "Importovať účty (počet: {count})",
-        "importSuccess": "Pripojené účty (počet: {count}). Transakcie sa synchronizujú na pozadí.",
+        "importButton": "Importovať {count} účet | Importovať {count} účty | Importovať {count} účtov",
+        "importSuccess": "Pripojený {count} účet. Transakcie sa synchronizujú na pozadí. | Pripojené {count} účty. Transakcie sa synchronizujú na pozadí. | Pripojených {count} účtov. Transakcie sa synchronizujú na pozadí.",
         "skipButton": "Preskočiť",
         "skipTooltip": "Preskočte import, ak chcete neskôr pripojiť len konkrétne účty, alebo znova prepojiť existujúce účty v ich nastaveniach.",
         "errors": {
@@ -213,8 +226,8 @@
       },
       "common": {
         "selectAll": "Vybrať všetko",
-        "availableLabel": "Dostupné",
-        "clearAll": "Zrušiť výber",
+        "accountsToAdd": "Účty na pridanie",
+        "selectedCount": "{selected} z {total}",
         "noCurrencyBadge": "Bez meny",
         "currencyPicker": {
           "placeholder": "Vyberte menu",
@@ -253,6 +266,83 @@
           "importFailed": "Účty sa nepodarilo importovať. Skúste to znova, prosím."
         }
       },
+      "synci": {
+        "apiKeyLabel": "API token",
+        "apiKeyPlaceholder": "Vložte svoj API token Synci",
+        "help": {
+          "trigger": "Kde nájdem svoj API token?",
+          "title": "Ako získať API token Synci",
+          "step1": "Vytvorte si konto Synci na {link} a prepojte v ňom svoje banky.",
+          "step2": "Otvorte Developers → API tokens.",
+          "step3": "Vytvorte token a skopírujte ho. Zobrazí sa iba raz a platí 1 rok.",
+          "step4": "Token vložte sem."
+        },
+        "errors": {
+          "connectFailed": "Nepodarilo sa pripojiť k Synci"
+        },
+        "renewConsentButton": "Obnoviť v Synci",
+        "consentExpired": "Platnosť súhlasu pre banku vypršala. Ak chcete pokračovať v synchronizácii, obnovte ho v Synci."
+      },
+      "managed": {
+        "title": "Prepojenie nastavíme za vás",
+        "description": "Funguje len s bankami v EÚ a Spojenom kráľovstve",
+        "tabManaged": "Banky v EÚ a Spojenom kráľovstve",
+        "tabOwn": "Iné banky a služby",
+        "premiumBadge": "Premium",
+        "trialBadge": "Zadarmo na {days} dní, {count} banka | Zadarmo na {days} dní, {count} banky | Zadarmo na {days} dní, {count} bánk",
+        "openFailed": "Stránku banky sa nepodarilo otvoriť. Skúste to znova.",
+        "connectFailed": "Vaša banka nebola prepojená. Skúste to znova.",
+        "manageBanks": "Pridať alebo spravovať banky",
+        "trialEnds": {
+          "month": "Vaše bezplatné skúšobné obdobie sa končí {date}. Potom bude Premium pokračovať za {price} mesačne a vaša banka zostane prepojená.",
+          "year": "Vaše bezplatné skúšobné obdobie sa končí {date}. Potom bude Premium pokračovať za {price} ročne a vaša banka zostane prepojená."
+        },
+        "trialCanceled": "Skúšobné obdobie synchronizácie s bankou sa končí {date}. Potom sa synchronizácia zastaví a bankové prepojenie sa odstráni. Vaše účty a transakcie zostanú zachované.",
+        "planEnded": "Synchronizácia sa zastavila, pretože váš plán už nezahŕňa synchronizáciu s bankou. Ak chcete, aby vaše banky zostali prepojené, prejdite na vyšší plán pred {date}. Vaše účty a transakcie zostanú zachované v každom prípade.",
+        "planEndedSoon": "Synchronizácia sa zastavila, pretože sa skončil váš prístup k synchronizácii s bankou. Bankové prepojenie sa čoskoro odstráni. Vaše účty a transakcie zostanú zachované.",
+        "restored": "Túto synchronizáciu s bankou je potrebné znova nastaviť. Ak chcete pokračovať v synchronizácii, znova prepojte svoje banky.",
+        "includedBadge": "Zahrnuté vo vašom pláne",
+        "connectButton": "Pripojte svoju banku",
+        "startTrialButton": "Spustiť skúšobnú verziu zdarma",
+        "trialNote": {
+          "month": "Vyžaduje sa karta. Po skúšobnom období {price} mesačne, zrušiť môžete kedykoľvek.",
+          "year": "Vyžaduje sa karta. Po skúšobnom období {price} ročne, zrušiť môžete kedykoľvek."
+        },
+        "cycle": {
+          "month": "Mesačne",
+          "year": "Ročne"
+        },
+        "yearlySavings": "Pri ročnej platbe ušetríte {amount}",
+        "trialStarting": "Spúšťa sa skúšobné obdobie…",
+        "trialDelayed": "Trvá to dlhšie než zvyčajne. O minútu obnovte stránku.",
+        "checkoutFailed": "Platobnú stránku sa nepodarilo otvoriť. Skúste to znova.",
+        "bankLimit": "Najviac {count} banka | Najviac {count} banky | Najviac {count} bánk",
+        "premiumNote": "Zahrnuté v Premium, najviac {count} banka | Zahrnuté v Premium, najviac {count} banky | Zahrnuté v Premium, najviac {count} bánk",
+        "finishTitle": "Dokončite prepojenie banky",
+        "steps": {
+          "card": {
+            "title": "Pridajte kartu",
+            "description": "{days} deň neplatíte nič. | {days} dni neplatíte nič. | {days} dní neplatíte nič."
+          },
+          "pick": {
+            "title": "Vyberte svoju banku v Synci",
+            "description": "Synci je náš partner pre bankové prepojenia. Nepotrebujete tam účet."
+          },
+          "approve": {
+            "title": "Schváľte prístup vo svojej banke",
+            "description": "Prihlásite sa priamo na stránke svojej banky."
+          },
+          "choose": {
+            "title": "Vyberte účty, ktoré chcete pridať",
+            "description": "Na tento krok sa vrátite do MoneyMatter."
+          }
+        },
+        "elsewhere": {
+          "title": "Banka v inej krajine?",
+          "description": "Prepojte ju cez službu ako Lunch Flow alebo SimpleFIN.",
+          "action": "Zobraziť ďalšie možnosti"
+        }
+      },
       "walutomat": {
         "help": {
           "trigger": "Ako nastavím prístup k API pre Walutomat?"
@@ -269,9 +359,9 @@
         "loadingWallets": "Načítavanie peňaženiek...",
         "selectWalletsHint": "Vyberte menové peňaženky na synchronizáciu (dostupné: {count})",
         "selectAll": "Vybrať všetko",
-        "importButton": "Importovať peňaženky (počet: {count})",
+        "importButton": "Importovať {count} peňaženku | Importovať {count} peňaženky | Importovať {count} peňaženiek",
         "importingButton": "Importovanie...",
-        "importSuccess": "Pripojené účty (počet: {count}). Transakcie sa synchronizujú na pozadí.",
+        "importSuccess": "Pripojený {count} účet. Transakcie sa synchronizujú na pozadí. | Pripojené {count} účty. Transakcie sa synchronizujú na pozadí. | Pripojených {count} účtov. Transakcie sa synchronizujú na pozadí.",
         "errors": {
           "connectFailed": "Pripojenie k Walutomat zlyhalo. Skontrolujte svoje prístupové údaje.",
           "importFailed": "Peňaženky sa nepodarilo importovať."
@@ -315,10 +405,10 @@
         "connectingButton": "Pripájanie...",
         "connectButton": "Pripojiť",
         "loadingAccounts": "Načítavanie účtov...",
-        "accountsPreviewHint": "Nájdené účty (počet: {count}). Importujú sa všetky.",
+        "accountsPreviewHint": "Nájdený {count} účet. Importuje sa. | Nájdené {count} účty. Importujú sa všetky. | Nájdených {count} účtov. Importujú sa všetky.",
         "importingButton": "Importovanie...",
-        "importButton": "Importovať účty (počet: {count})",
-        "importSuccess": "Pripojené účty (počet: {count}). Transakcie sa synchronizujú na pozadí.",
+        "importButton": "Importovať {count} účet | Importovať {count} účty | Importovať {count} účtov",
+        "importSuccess": "Pripojený {count} účet. Transakcie sa synchronizujú na pozadí. | Pripojené {count} účty. Transakcie sa synchronizujú na pozadí. | Pripojených {count} účtov. Transakcie sa synchronizujú na pozadí.",
         "skipButton": "Preskočiť",
         "skipTooltip": "Preskočte import, ak chcete neskôr pripojiť len konkrétne účty, alebo znova prepojiť existujúce účty v ich nastaveniach.",
         "errors": {
@@ -326,13 +416,21 @@
           "importFailed": "Účty sa nepodarilo importovať"
         }
       },
+      "plaid": {
+        "connectDescription": "Prihláste sa do banky cez Plaid. Potom vyberte, ktoré účty má MoneyMatter synchronizovať.",
+        "continueButton": "Pokračovať cez Plaid",
+        "flowFailed": "Pripojenie cez Plaid sa nepodarilo dokončiť. Skúste to znova.",
+        "restoredDescription": "Toto pripojenie vyžaduje opätovnú autorizáciu cez Plaid. Odpojte ho bez zmazania svojich lokálnych účtov a potom vytvorte nové pripojenie cez Plaid bez importu duplicitných účtov. V nastaveniach dátového pripojenia každého existujúceho účtu prepojte zodpovedajúci nový bankový účet. Pri opätovnom prepojení nového Plaid Item v ten istý deň, v ktorom už máte importované transakcie, môže Plaid prideliť nové ID transakcií. Skontrolujte, či zaúčtovania z toho istého dňa neobsahujú duplicity.",
+        "resuming": "Obnovuje sa Plaid Link",
+        "resumeUnavailable": "V tejto karte nie je žiadna relácia Plaid na obnovenie. Vráťte sa do Účtov a začnite znova."
+      },
       "notifications": {
         "disconnectSuccess": "Integrácia bola úspešne odpojená",
         "disconnectFailed": "Integráciu sa nepodarilo odpojiť",
         "connectAccountsSuccess": "Účty pripojené. Transakcie sa synchronizujú na pozadí.",
         "connectAccountsFailed": "Účty sa nepodarilo pripojiť",
-        "updateNameSuccess": "Názov pripojenia bol úspešne zmenený",
-        "updateNameFailed": "Názov pripojenia sa nepodarilo zmeniť",
+        "updateNameSuccess": "Pripojenie bolo úspešne aktualizované",
+        "updateNameFailed": "Pripojenie sa nepodarilo aktualizovať",
         "connectionEstablished": "Bankové pripojenie bolo úspešne nadviazané!"
       },
       "details": {
@@ -372,7 +470,8 @@
           "syncFailed": "Synchronizáciu sa nepodarilo spustiť"
         },
         "actions": {
-          "renameButton": "Premenovať pripojenie",
+          "openExternalUrl": "Otvoriť externý odkaz",
+          "renameButton": "Upraviť pripojenie",
           "disconnectButton": "Odpojiť integráciu",
           "manage": "Spravovať"
         },
@@ -387,7 +486,7 @@
           "sessionExpired": "Vaša relácia vypršala. Ak chcete pokračovať, obnovte bankové pripojenie, prosím.",
           "loadFailed": "Dostupné účty sa nepodarilo načítať. Skúste to znova, prosím.",
           "noAdditionalAccounts": "Nie sú dostupné žiadne ďalšie účty na pripojenie.",
-          "connectSelectedButton": "Pripojiť vybrané účty ({count})",
+          "connectSelectedButton": "Prepojiť {count} účet | Prepojiť {count} účty | Prepojiť {count} účtov",
           "selectAccountsButton": "Vyberte účty",
           "alreadyConnected": "Už pripojené",
           "creditLimitMeta": "Limit {amount}"
@@ -401,7 +500,6 @@
           "accountsCount": "{count} účet | {count} účty | {count} účtov",
           "lastSync": "Posledná synchronizácia",
           "consent": "Súhlas",
-          "every": "Každých {hours} h",
           "autoSyncOff": "Vyp.",
           "connectedOf": "{connected} z {total}",
           "connectedSub": "pripojené",
@@ -428,9 +526,11 @@
           "disconnect": "Odpojiť"
         },
         "editName": {
-          "title": "Upraviť názov pripojenia",
-          "description": "Dajte pripojeniu vlastný názov, aby ste ho ľahko identifikovali.",
+          "title": "Upraviť pripojenie",
+          "description": "Upravte názov, logo alebo odkaz na portál inštitúcie pre toto prepojenie.",
           "label": "Názov pripojenia",
+          "externalUrlLabel": "Externá URL (voliteľná)",
+          "externalUrlPlaceholder": "https://spojenie.priklad.com",
           "saving": "Ukladanie...",
           "save": "Uložiť"
         },
@@ -457,10 +557,11 @@
       },
       "labels": {
         "free": "Zadarmo",
-        "paid": "Platené",
         "easySetup": "Jednoduché nastavenie",
         "mediumSetup": "Stredne náročné nastavenie",
-        "veryDifficultSetup": "Veľmi náročné nastavenie"
+        "veryDifficultSetup": "Veľmi náročné nastavenie",
+        "priceFrom": "od {price}/mes.",
+        "priceCheckedAt": "kontrolované {date}"
       },
       "regions": {
         "ukraine": "Ukrajina",
@@ -482,8 +583,10 @@
         "enableBanking": "Keďže plynulá integrácia by si vyžadovala platbu niekoľko tisíc dolárov mesačne, jediný spôsob pripojenia je vytvoriť si vlastný vývojársky účet Enable Banking, nastaviť „testovaciu\" aplikáciu s reálnym pripojením na vlastné banky, uložiť certifikáty a kľúče a nahrať ich sem. Vyžaduje sa stredne pokročilá technická znalosť",
         "lunchflow": "Stačí pripojiť svoje banky na strane LunchFlow, potom vytvoriť a vložiť svoj API kľúč pre LunchFlow",
         "simplefin": "SimpleFIN Bridge je platená služba. Vytvoríte si bridge účet, pripojíte banku a vložíte setup token — bez potreby vývojárskeho nastavenia.",
+        "synci": "Vytvorte v Synci osobný prístupový token a vložte ho sem.",
         "walutomat": "Vyžaduje vygenerovanie páru kľúčov RSA a nahratie verejného kľúča na panel Walutomatu",
-        "akahu": "Bezplatné pre vaše vlastné účty: vytvorte si osobnú aplikáciu Akahu na my.akahu.nz, pripojte tam svoje novozélandské banky a potom vložte oba tokeny"
+        "akahu": "Bezplatné pre vaše vlastné účty: vytvorte si osobnú aplikáciu Akahu na my.akahu.nz, pripojte tam svoje novozélandské banky a potom vložte oba tokeny",
+        "plaid": "Nie je potrebný kľúč API ani token na nastavenie."
       }
     },
     "connectionName": {

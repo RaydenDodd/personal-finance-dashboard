@@ -290,12 +290,12 @@ describe('SimpleFIN Data Provider E2E', () => {
       });
 
       const { accounts } = await helpers.bankDataProviders.listExternalAccounts({ connectionId, raw: true });
-      const account = accounts[0]!;
+      const account = accounts.find((a: { externalId: string }) => a.externalId === SIMPLEFIN_ACCOUNT_1)!;
       expect(account).toHaveProperty('externalId');
       expect(account).toHaveProperty('name');
       expect(account).toHaveProperty('balance');
       expect(account.currency).toBe('USD');
-      expect(typeof account.balance).toBe('number');
+      expect(account.balance).toBe(1523.45);
       expect(account.metadata?.institutionDomain).toBe('testbank.example');
     });
 
@@ -327,11 +327,20 @@ describe('SimpleFIN Data Provider E2E', () => {
   describe('Transaction sync', () => {
     it('syncs transactions automatically when importing accounts', async () => {
       const MOCK_AMOUNT = 5;
+      const connectDayStart = new Date();
+      connectDayStart.setUTCHours(0, 0, 0, 0);
       const { accountId } = await connectAndImport(getMockedSimplefinTransactions(MOCK_AMOUNT));
 
       const transactions = await Transactions.findAll({ where: { accountId }, raw: true });
       expect(transactions.length).toBe(MOCK_AMOUNT);
       for (const tx of transactions) expect(tx.accountType).toBe(ACCOUNT_TYPES.simplefin);
+
+      // The first sync stamps the seam at the connect day, so there is nothing left to rebuild.
+      const account = await helpers.readAccount({ accountId });
+      expect({ bankSeamAt: account.bankSeamAt, canRebuildBalanceHistory: account.canRebuildBalanceHistory }).toEqual({
+        bankSeamAt: connectDayStart.toISOString(),
+        canRebuildBalanceHistory: false,
+      });
     });
 
     it('skips pending transactions (posted = 0)', async () => {
@@ -858,6 +867,53 @@ describe('SimpleFIN Data Provider E2E', () => {
       });
       expect(failed.statusCode).toBe(ERROR_CODES.BadRequest);
     });
+
+    describe('with a user-defined currency as the chosen one', () => {
+      const CUSTOM_CODE = 'BTC';
+
+      const connectWithOverride = async () => {
+        const connectionId = await connectSimplefin();
+        global.mswMockServer.use(
+          getSimplefinAccountsMock({ response: getMockedSimplefinAccountSet({ account1Currency: '' }) }),
+        );
+
+        return helpers.bankDataProviders.connectSelectedAccounts({
+          connectionId,
+          accountExternalIds: [SIMPLEFIN_ACCOUNT_1],
+          currencyOverrides: { [SIMPLEFIN_ACCOUNT_1]: CUSTOM_CODE },
+        });
+      };
+
+      it('rejects a custom currency the user does not hold', async () => {
+        const otherUser = await helpers.provisionSecondUserWithBaseCurrency();
+        await helpers.asUser({
+          cookies: otherUser.cookies,
+          fn: () =>
+            helpers.createCustomCurrency({
+              payload: { code: CUSTOM_CODE, name: 'Bitcoin', decimals: 8, rate: { value: 60000 } },
+              raw: true,
+            }),
+        });
+
+        const failed = await connectWithOverride();
+
+        expect(failed.statusCode).toBe(ERROR_CODES.BadRequest);
+      });
+
+      it('connects the account in a custom currency the user holds', async () => {
+        const { id: userId } = await helpers.getUserInfo({ raw: true });
+        await helpers.createCustomCurrency({
+          payload: { code: CUSTOM_CODE, name: 'Bitcoin', decimals: 8, rate: { value: 60000 } },
+          raw: true,
+        });
+
+        const response = await connectWithOverride();
+
+        expect(response.statusCode).toBe(200);
+        const accounts = await Accounts.findAll({ where: { userId }, raw: true });
+        expect(accounts.map((account) => account.currencyCode)).toEqual([CUSTOM_CODE]);
+      });
+    });
   });
 
   describe('Disconnect', () => {
@@ -1296,6 +1352,64 @@ describe('SimpleFIN Data Provider E2E', () => {
       expect(await Transactions.count({ where: { accountId, originalId: { [Op.ne]: null } } })).toBe(
         HISTORY_DAYS_AGO.length + 1,
       );
+    });
+  });
+
+  describe('Credit limit on link', () => {
+    it('keeps the user-entered limit and compares own funds when SimpleFIN reports no limit', async () => {
+      await helpers.addUserCurrencies({ currencyCodes: ['USD'], raw: true });
+      const account = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ currencyCode: 'USD', initialBalance: 1000, creditLimit: 300 }),
+        raw: true,
+      });
+      const connectionId = await connectSimplefin();
+      global.mswMockServer.use(getSimplefinAccountsMock({ response: getMockedSimplefinAccountSet() }));
+
+      await helpers.linkAccountToBankConnection({
+        id: account.id,
+        connectionId,
+        externalAccountId: SIMPLEFIN_ACCOUNT_1,
+        raw: true,
+      });
+      await waitForCompletedSync({ accountId: account.id });
+
+      const linked = (await Accounts.findByPk(account.id))!;
+      expect(linked.creditLimit.toNumber()).toBe(300);
+      expect(linked.currentBalance.toNumber()).toBe(1523.45);
+      expect(linked.externalData?.bankConnection?.balanceReconciliation).toMatchObject({
+        systemBalance: 1000,
+        externalBalance: 1523.45,
+      });
+
+      const goal = await helpers.createGoal({
+        payload: { accounts: [{ accountId: account.id, sharePercent: 100 }] },
+        raw: true,
+      });
+      expect(goal.insights!.input.accounts[0]!.creditLimit).toBe(0);
+      expect(goal.insights!.currentValue).toBe(goal.insights!.input.accounts[0]!.currentBalance);
+
+      // With the setting on, the manual 1000 includes the 300 limit: own funds are 700.
+      await helpers.patchUserSettings({ patch: { includeCreditLimitInStats: true }, raw: true });
+      const card = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ currencyCode: 'USD', initialBalance: 1000, creditLimit: 300 }),
+        raw: true,
+      });
+      await helpers.linkAccountToBankConnection({
+        id: card.id,
+        connectionId,
+        externalAccountId: SIMPLEFIN_ACCOUNT_2,
+        raw: true,
+      });
+      await waitForCompletedSync({ accountId: card.id });
+
+      const linkedCard = (await Accounts.findByPk(card.id))!;
+      expect(linkedCard.creditLimit.toNumber()).toBe(300);
+      expect(linkedCard.currentBalance.toNumber()).toBe(850);
+      expect(linkedCard.externalData?.bankConnection?.balanceReconciliation).toMatchObject({
+        systemBalance: 700,
+        externalBalance: 850,
+        difference: 150,
+      });
     });
   });
 

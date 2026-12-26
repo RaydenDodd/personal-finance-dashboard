@@ -1,5 +1,6 @@
 import {
   ACCOUNT_TYPES,
+  AMOUNT_FILTER_CURRENCY,
   BLANK_FILTER_VALUE,
   CATEGORIZATION_SOURCE,
   FILTER_OPERATION,
@@ -31,12 +32,18 @@ export const transactionFilterFields = {
   accountType: z.enum(ACCOUNT_TYPES).optional(),
   accountIds: csvArray({ item: recordId() }).optional(),
   // Explicit empty selections must match nothing, not widen to the whole ledger.
-  transactionIds: z.preprocess((value) => value === 'none' ? [] : typeof value === 'string' ? parseCommaSeparatedStrings(value) : value, z.array(recordId())).optional(),
+  transactionIds: z
+    .preprocess(
+      (value) => (value === 'none' ? [] : typeof value === 'string' ? parseCommaSeparatedStrings(value) : value),
+      z.array(recordId()),
+    )
+    .optional(),
   trackerIds: csvArray({ item: idOrBlank }).optional(),
   excludedTrackerIds: csvArray({ item: recordId() }).optional(),
   tagIds: csvArray({ item: idOrBlank }).optional(),
   excludedTagIds: csvArray({ item: recordId() }).optional(),
   categoryIds: csvArray({ item: recordId() }).optional(),
+  excludedCategoryIds: csvArray({ item: recordId() }).optional(),
   payeeIds: csvArray({ item: idOrBlank }).optional(),
   excludeAccountIds: csvArray({ item: recordId() }).optional(),
   excludeTransfer: booleanQuery().optional(),
@@ -62,6 +69,7 @@ export const transactionFilterFields = {
   // Amount filters accept decimals from API
   amountLte: z.preprocess((val) => Number(val), z.number().positive()).optional(),
   amountGte: z.preprocess((val) => Number(val), z.number().positive()).optional(),
+  amountCurrency: z.enum(AMOUNT_FILTER_CURRENCY).optional(),
   noteSearch: z
     .string()
     .optional()
@@ -72,7 +80,7 @@ export const transactionFilterFields = {
       if (!val || val === '') return undefined;
       return parseCommaSeparatedStrings(val);
     }),
-  // Free text matched against note, payee name and tag names; words are AND-ed.
+  // Free text matched against note, payee name, tag names, or exact amount; words are AND-ed.
   search: z
     .string()
     .trim()
@@ -82,6 +90,7 @@ export const transactionFilterFields = {
   categorizationSource: z.enum(CATEGORIZATION_SOURCE).optional(),
   categorizedAt: z.iso.datetime().optional(),
   batchId: recordId().optional(),
+  linkedAssetId: recordId().optional(),
 };
 
 export const isAmountRangeOrdered = (data: { amountGte?: number; amountLte?: number }) =>
@@ -107,24 +116,41 @@ export const transactionFiltersSchema = withDateOrder(
     .refine(isRefundPivotPaired, refundPivotPairIssue),
 );
 
+const toMoney = (value: number | undefined) => (value !== undefined ? Money.fromDecimal(value) : undefined);
+
 /**
  * The endpoints speak the shared request vocabulary (`from`/`to` date range, decimal
  * amounts); the transactions model date-filters on `startDate`/`endDate` and compares
  * amounts as `Money`. Both are mapped here, at the HTTP boundary.
  */
-export const toServiceFilters = <T extends { from?: string; to?: string; amountGte?: number; amountLte?: number }>({
+export const toServiceFilters = <
+  T extends {
+    from?: string;
+    to?: string;
+    amountGte?: number;
+    amountLte?: number;
+    amountCurrency?: AMOUNT_FILTER_CURRENCY;
+  },
+>({
   from,
   to,
   amountGte,
   amountLte,
+  amountCurrency,
   ...rest
-}: T) => ({
-  ...rest,
-  startDate: from,
-  endDate: to,
-  amountGte: amountGte !== undefined ? Money.fromDecimal(amountGte) : undefined,
-  amountLte: amountLte !== undefined ? Money.fromDecimal(amountLte) : undefined,
-});
+}: T) => {
+  const inBaseCurrency = amountCurrency === AMOUNT_FILTER_CURRENCY.base;
+
+  return {
+    ...rest,
+    startDate: from,
+    endDate: to,
+    amountGte: inBaseCurrency ? undefined : toMoney(amountGte),
+    amountLte: inBaseCurrency ? undefined : toMoney(amountLte),
+    refAmountGte: inBaseCurrency ? toMoney(amountGte) : undefined,
+    refAmountLte: inBaseCurrency ? toMoney(amountLte) : undefined,
+  };
+};
 
 /** A bulk action targets either explicit ids or everything matching the list filters. */
 export const bulkTargetFields = {
@@ -143,6 +169,12 @@ export const bulkTargetFields = {
     })
     .optional(),
 };
+
+export const bulkTransferSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('account'), accountId: recordId() }),
+  z.object({ kind: z.literal('out_of_wallet') }),
+  z.object({ kind: z.literal('portfolio'), portfolioId: recordId(), affectsCash: z.boolean().optional() }),
+]);
 
 export const hasOneBulkTarget = (data: { transactionIds?: unknown; selection?: unknown }) =>
   (data.transactionIds === undefined) !== (data.selection === undefined);

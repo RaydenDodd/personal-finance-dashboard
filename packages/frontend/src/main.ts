@@ -6,6 +6,7 @@ import { installVisualViewportSizing } from '@/common/utils/visual-viewport';
 import { installFinancialColors } from '@/composable/charts/financial-colors';
 import { getDateFnsLocale } from '@/composable/use-date-locale';
 import { i18n, initializeLocale, loadChunks } from '@/i18n';
+import { I18nT } from '@/i18n/i18n-t';
 import { installForegroundSessionCheck } from '@/lib/foreground-session';
 import { initPostHog, trackPageviews } from '@/lib/posthog';
 import { queryClient } from '@/lib/query-client';
@@ -67,7 +68,8 @@ initI18n()
     app.use(router);
     app.use(store);
     app.use(head);
-    app.use(i18n); // Register vue-i18n plugin
+    app.use(i18n, { globalInstall: false });
+    app.component('i18n-t', I18nT);
 
     app.use(VueQueryPlugin, { queryClient });
 

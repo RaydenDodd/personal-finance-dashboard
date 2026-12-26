@@ -2,13 +2,13 @@
   "accounts": {
     "title": "Accounts",
     "createAccount": "Tạo tài khoản",
-    "createVehicle": "Thêm phương tiện",
-    "actionsMenu": "Thao tác tài khoản",
+    "addAsset": "Add asset",
     "sections": {
       "archived": "Đã lưu trữ",
       "manual": "Tài khoản thủ công",
       "sharedWithMe": "Shared with me",
       "vehicles": "Phương tiện",
+      "assets": "Assets",
       "bankConnections": "Kết nối ngân hàng"
     },
     "empty": {
@@ -22,6 +22,7 @@
       "assets": "Tài sản",
       "liabilities": "Nợ phải trả",
       "vehicles": "Phương tiện",
+      "realAssets": "Real assets",
       "projected": "Dự kiến {amount} · {count} giao dịch đến hết {date} | Dự kiến {amount} · {count} giao dịch đến hết {date}"
     },
     "sharedBy": "Shared by {handle}",
@@ -31,6 +32,8 @@
     "noBanksConnected": "Chưa kết nối ngân hàng nào — hãy kết nối một ngân hàng để tự động đồng bộ số dư.",
     "reconnect": "Kết nối lại",
     "manageConnection": "Quản lý kết nối",
+    "managedBadge": "Managed",
+    "managedHint": "Connected through MoneyMatter, without a provider account of your own",
     "accountsCount": "{count} tài khoản | {count} tài khoản",
     "inGroupSubtitle": "trong {name}",
     "sort": {
@@ -48,7 +51,8 @@
     "status": {
       "active": "Đang hoạt động",
       "expiringSoon": "Sắp hết hạn",
-      "expired": "Đã hết hạn"
+      "expired": "Đã hết hạn",
+      "stopped": "Not syncing"
     }
   }
 }

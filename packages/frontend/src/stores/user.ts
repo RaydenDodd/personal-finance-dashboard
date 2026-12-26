@@ -1,4 +1,4 @@
-import { loadUserData, startFeatureTrial as startFeatureTrialApi } from '@/api';
+import { loadUserData, startFeatureTrial as startFeatureTrialApi, updateUser } from '@/api';
 import { isBillingEnabled, liveSubscription } from '@/common/const/billing';
 import {
   FEATURES,
@@ -9,6 +9,7 @@ import {
   UserInfoResponse,
   isTerminalSubscription,
   type Feature,
+  type RecordId,
 } from '@bt/shared/types';
 import { differenceInCalendarDays, differenceInHours, isFuture } from 'date-fns';
 import { defineStore } from 'pinia';
@@ -59,6 +60,8 @@ export const useUserStore = defineStore('user', () => {
   /** False while entitlements are still loading. */
   const hasPlus = computed(() => entitlements.value !== null && hasPaidPlus({ entitlements: entitlements.value }));
 
+  const premiumOnSale = computed(() => Boolean(user.value?.premiumOnSale));
+
   const hasSubscriptions = computed(() => Boolean(entitlements.value?.subscriptions.length));
 
   const isPastDue = computed(
@@ -86,6 +89,11 @@ export const useUserStore = defineStore('user', () => {
     user.value = await loadUserData();
   };
 
+  const setDefaultCategory = async ({ categoryId }: { categoryId: RecordId }) => {
+    await updateUser({ defaultCategoryId: categoryId });
+    if (user.value) user.value.defaultCategoryId = categoryId;
+  };
+
   return {
     user,
     isUserExists,
@@ -100,10 +108,12 @@ export const useUserStore = defineStore('user', () => {
     startFeatureTrial,
     isReadOnly,
     hasPlus,
+    premiumOnSale,
     isPastDue,
     hasSubscriptions,
     trialDaysLeft,
     budgetTrial,
     loadUser,
+    setDefaultCategory,
   };
 });

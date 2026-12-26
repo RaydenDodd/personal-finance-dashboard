@@ -12,6 +12,7 @@
     "analytics": "Análisis",
     "optimizations": "Optimizaciones",
     "automations": "Automatizaciones",
+    "calendar": "Calendar",
     "accountDetails": "Detalles de la cuenta",
     "helpAndDocs": "Ayuda & Documentación",
     "community": "Comunidad",
@@ -32,29 +33,42 @@
   "sidebar": {
     "collapse": "Contraer barra lateral",
     "expand": "Expandir barra lateral",
+    "hideAmounts": "Hide amounts",
     "resize": "Redimensionar barra lateral",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "Ajustes",
-      "sections": {
-        "label": "Secciones de la barra lateral",
-        "description": "Elija qué secciones aparecen en la barra lateral.",
-        "alwaysVisibleTooltip": "Esta sección siempre es visible."
-      },
       "hideZeroBalances": {
         "label": "Ocultar saldos cero",
         "description": "Oculte cuentas y grupos con saldo cero"
+      },
+      "includeSharedInTotal": {
+        "label": "Include shared accounts in total",
+        "description": "Count accounts shared with you in the Bank accounts total"
       }
     },
     "accountsView": {
       "title": "Cuentas",
       "bankAccounts": "Cuentas bancarias",
       "newAccount": "Nueva cuenta",
+      "addAccounts": "Add accounts",
       "newAccountsGroup": "Nuevo grupo de cuentas",
       "portfolios": "Carteras",
       "newPortfolio": "Nueva cartera",
       "noPortfolios": "Todavía no hay carteras",
       "ventures": "Ventures",
       "cars": "Coches",
+      "assets": "Assets",
       "loans": "Préstamos",
       "collapseNavigation": "Contraer navegación",
       "viaHousehold": "Compartido a través del hogar de {handle}",
@@ -94,6 +108,11 @@
       "allSkipped": "La IA no pudo categorizar la transacción con confianza | La IA no pudo categorizar ninguna de las {count} transacciones con confianza",
       "queued": "Esperando para comenzar...",
       "transactions": "transacciones"
+    },
+    "holidayMode": {
+      "toggle": "Holiday mode",
+      "playMusic": "Play music",
+      "pauseMusic": "Pause music"
     }
   },
   "themeSelector": {

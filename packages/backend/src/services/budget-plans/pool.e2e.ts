@@ -66,10 +66,10 @@ const pool = async ({
   period: Period;
   timezone?: string;
 }): Promise<BudgetPlanPool> => {
+  await helpers.patchUserSettings({ patch: { timezone: timezone ?? 'UTC' } });
   const result = await helpers.getBudgetPlanPeriodView({
     planId,
     periodId: period.id,
-    headers: timezone ? { 'X-Timezone': timezone } : {},
     raw: true,
   });
   const value = result.pool!;
@@ -151,6 +151,7 @@ describe('Budget plan pool: switch', () => {
 
     expect(await pool({ planId, period: periods[0]! })).toEqual({
       readyToAssign: 1000,
+      expectedRecurringIncome: null,
       committedLater: 0,
       flow: {
         leftOver: 1000,
@@ -285,6 +286,7 @@ describe('Budget plan pool: flow', () => {
 
     expect(await pool({ planId, period: periods[0]! })).toEqual({
       readyToAssign: 800,
+      expectedRecurringIncome: null,
       committedLater: 0,
       flow: {
         leftOver: 1000,
@@ -329,7 +331,7 @@ describe('Budget plan pool: flow', () => {
     expect((await pool({ planId, period: periods[1]! })).flow.leftOver).toBe(1380);
   });
 
-  it('puts income in the period of its local day under X-Timezone', async () => {
+  it('puts income in the period of its local day under the stored timezone', async () => {
     const { planId, periods, account, salary } = await setup();
     await tx({
       accountId: account.id,
@@ -346,7 +348,7 @@ describe('Budget plan pool: flow', () => {
     expect((await pool({ planId, period: periods[1]! })).flow.income).toBe(0);
   });
 
-  it('counts an uncategorised loan payment as spending outside lines', async () => {
+  it('counts a loan payment saved without a category, filed under the default category, as spending outside lines', async () => {
     const { planId, periods, account } = await setup();
     const loan = await helpers.createLoan({
       payload: helpers.buildCreateLoanPayload({
@@ -385,6 +387,7 @@ describe('Budget plan pool: flow', () => {
 
     expect(await pool({ planId, period: periods[0]! })).toEqual({
       readyToAssign: 700,
+      expectedRecurringIncome: null,
       committedLater: 0,
       flow: {
         leftOver: 1000,
@@ -508,6 +511,46 @@ describe('Budget plan pool: flow', () => {
     expect(third.balance).toEqual({ cash: 850, inLines: 0, drift: 0 });
   });
 
+  it('takes an auto-covered overspend from the pool in the overspent period', async () => {
+    const { planId, periods, line, account, food } = await setup({
+      carryPolicy: 'floor',
+    });
+
+    await assign({ planId, period: periods[0]!, lineId: line.id, amount: 100 });
+    await helpers.atBudgetMonthsAgo({
+      monthsAgo: 2,
+      fn: () =>
+        helpers.setBudgetAssignment({
+          planId,
+          periodId: periods[0]!.id,
+          lineId: line.id,
+          payload: { scope: 'from_here', autoCover: true },
+          raw: true,
+        }),
+    });
+    await tx({
+      accountId: account.id,
+      categoryId: food.id,
+      amount: 150,
+      time: at({ period: periods[0]! }),
+      transactionType: TRANSACTION_TYPES.expense,
+    });
+
+    const view = await helpers.getBudgetPlanPeriodView({ planId, periodId: periods[0]!.id, raw: true });
+    expect(view.lines[0]).toMatchObject({ assigned: 100, autoAssigned: 50, autoCover: true, available: 0 });
+    expect(view.header.totalAssigned).toBe(150);
+
+    const first = await pool({ planId, period: periods[0]! });
+    expect(first.flow.assigned).toBe(150);
+    expect(first.readyToAssign).toBe(850);
+    expect(first.balance).toEqual({ cash: 850, inLines: 0, drift: 0 });
+
+    const second = await pool({ planId, period: periods[1]! });
+    expect(second.flow.fromLines).toBe(0);
+    expect(second.readyToAssign).toBe(850);
+    expect(second.balance).toEqual({ cash: 850, inLines: 0, drift: 0 });
+  });
+
   it('returns a line leftover to the pool under the none carry policy', async () => {
     const { planId, periods, line, account, food } = await setup({
       carryPolicy: 'none',
@@ -588,6 +631,7 @@ describe('Budget plan pool: account boundary', () => {
 
     expect(await pool({ planId, period: periods[0]! })).toEqual({
       readyToAssign: 1000,
+      expectedRecurringIncome: null,
       committedLater: 0,
       flow: {
         leftOver: 1000,
@@ -745,6 +789,7 @@ describe('Budget plan pool: enabling on a plan with caps history', () => {
     expect(current.header.totalCarriedIn).toBe(170);
     expect(current.pool).toEqual({
       readyToAssign: 1300,
+      expectedRecurringIncome: null,
       committedLater: 0,
       flow: {
         leftOver: 1300,
@@ -851,6 +896,7 @@ describe('Budget plan pool: foreign currency', () => {
 
     expect(await pool({ planId: plan.id, period: periods[2]! })).toEqual({
       readyToAssign: 0,
+      expectedRecurringIncome: null,
       committedLater: 0,
       flow: {
         leftOver: 0,

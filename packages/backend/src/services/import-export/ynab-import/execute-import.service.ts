@@ -16,6 +16,7 @@ import Payees from '@models/payees.model';
 import { addUserCurrencies } from '@services/currencies/add-user-currency';
 import { normalizePayeeName } from '@services/payees/normalize-name';
 import { createPayee } from '@services/payees/payees.service';
+import { enqueueTransactionsForReview } from '@services/review/enqueue-transactions';
 import { createTransaction } from '@services/transactions';
 import { Op } from 'sequelize';
 import { v4 as uuidv4 } from 'uuid';
@@ -128,9 +129,9 @@ async function executeYnabImportImpl({
   // want to re-import. `alwaysCreate` bypasses the link-existing path entirely;
   // currency comes from the per-account mapping and the starting balance is
   // converted at the earliest CSV date via `initialBalanceFxDate`.
-  const startingBalanceCentsByName = new Map<string, number>();
+  const startingBalanceByName = new Map<string, Money>();
   for (const ynabAccount of importableAccounts) {
-    startingBalanceCentsByName.set(ynabAccount.originalName, Money.fromDecimal(ynabAccount.startingBalance).toCents());
+    startingBalanceByName.set(ynabAccount.originalName, Money.fromDecimal(ynabAccount.startingBalance));
   }
   const { accountNameToId: accountIdByName, accountsCreated } = await createAccountsIfNeeded({
     userId,
@@ -139,7 +140,7 @@ async function executeYnabImportImpl({
     alwaysCreate: true,
     resolveCurrencyCode: (accountName) => accountMapping[accountName]?.currencyCode,
     resolveFxDate: () => initialBalanceFxDate,
-    resolveInitialBalanceCents: (accountName) => startingBalanceCentsByName.get(accountName) ?? 0,
+    resolveInitialBalance: (accountName) => startingBalanceByName.get(accountName) ?? Money.zero(),
   });
   summary.accountsCreated = accountsCreated;
 
@@ -337,6 +338,8 @@ async function executeYnabImportImpl({
   // imported via the transactions loop above. Used by the wizard's results
   // screen to nudge users toward manual cleanup if their YNAB had splits.
   summary.splitsDetected = parsed.detectedSplitCount;
+
+  await enqueueTransactionsForReview({ userId, batchId });
 
   return summary;
 }

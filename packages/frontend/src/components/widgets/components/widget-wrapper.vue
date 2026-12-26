@@ -5,7 +5,15 @@
       isDashboard ? (bounded ? 'h-full' : 'h-auto') : { 'max-h-87.5': !higher, 'max-h-181': higher },
     ]"
   >
-    <CardHeader :class="cn(isDashboard && 'sm:py-3', headerClass)">
+    <CardHeader
+      :class="
+        cn(
+          isDashboard && 'sm:py-3',
+          headerClass,
+          isDraggable && 'widget-drag-handle cursor-grab active:cursor-grabbing',
+        )
+      "
+    >
       <slot name="header">
         <div class="grid grid-cols-[minmax(0,1fr)_max-content] items-start justify-between gap-1">
           <div class="min-w-0">
@@ -49,6 +57,7 @@
             :data-chart-controls="compactHeader ? '' : undefined"
           >
             <slot name="action" />
+            <WidgetSettingsPopover v-if="showFallbackSettings" fallback />
           </div>
         </div>
       </slot>
@@ -83,7 +92,14 @@ import { Card, CardContent, CardHeader } from '@/components/lib/ui/card';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { Loader2Icon } from '@lucide/vue';
-import { inject, provide, ref } from 'vue';
+import { computed, inject, provide, ref } from 'vue';
+
+import {
+  useDashboardWidgetContext,
+  WIDGET_SETTINGS_REGISTRY,
+  type WidgetSettingsRegistry,
+} from '../dashboard-widget-context';
+import WidgetSettingsPopover from './widget-settings-popover.vue';
 import { useModuleLayout } from '../composables/use-module-layout';
 const { bounded } = useModuleLayout();
 const headerControls = ref<HTMLElement | null>(null);
@@ -108,4 +124,16 @@ withDefaults(
 );
 
 const isDashboard = inject<boolean>('dashboard-widget-stretch', false);
+const { isDraggable } = useDashboardWidgetContext();
+
+const settingsMenuCount = ref(0);
+provide<WidgetSettingsRegistry>(WIDGET_SETTINGS_REGISTRY, {
+  register: () => {
+    settingsMenuCount.value++;
+    return () => settingsMenuCount.value--;
+  },
+});
+
+// Remove widget lives in the settings menu, so a dashboard widget without one gets this.
+const showFallbackSettings = computed(() => isDashboard && settingsMenuCount.value === 0);
 </script>

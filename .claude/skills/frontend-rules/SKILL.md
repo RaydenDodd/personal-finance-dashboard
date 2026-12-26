@@ -134,7 +134,36 @@ One token drives every neutral hover and keyboard highlight: `bg-hover` (`--hove
 
 Always use the project's `Button` component (`@/components/lib/ui/button`). Never use raw `<button>` elements.
 
-Available variants: `default`, `destructive`, `outline`, `secondary`, `field`, `ghost`, `ghost-destructive`, `soft-destructive`, `ghost-primary`, `soft-primary`, `success`, `outline-success`, `ghost-success`, `soft-success`, `link`
+Available variants: `default`, `destructive`, `outline`, `secondary`, `field`, `ghost`, `ghost-destructive`, `soft-destructive`, `outline-destructive`, `ghost-primary`, `soft-primary`, `success`, `outline-success`, `ghost-success`, `soft-success`, `link`
+
+#### Choosing a destructive variant
+
+Red means "something is removed and cannot be brought back from the UI". Filled `destructive` is the loudest button in the app and marks only the moment the user commits to that. Three questions decide the variant:
+
+1. **Is it destructive at all?** Unlink, skip, ignore, dismiss, clear a filter, relink, reconnect, retry and "start over" can be undone or fix a problem. They are **not red**, even when the surrounding state is an error. Exception: an unlink that needs a typed confirmation and cannot be re-done from the UI (account unlink) stays red.
+2. **Does clicking it destroy something right now?** Only the final confirm in a confirmation dialog does. Everything that opens a dialog, menu or popover is a trigger.
+3. **What competes with it?** In a dialog footer the primary action (Save) must win, so the trigger stays quiet. On a page a lone trigger needs a clear edge.
+
+| Where                                                                                                                 | Variant                                                          |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Final confirm inside a confirmation dialog (`confirm-variant`, `accept-variant`, `AlertDialogAction`)                 | `destructive`                                                    |
+| Trigger with text in a dialog / drawer footer, next to the primary action (Delete transaction, Remove splits)         | `soft-destructive`                                               |
+| Trigger with text standing alone on a page, card or settings section (Delete account, Wipe data, Delete subscription) | `outline-destructive`                                            |
+| Text button repeated per list row (Revoke, Leave, Delete in a trash row)                                              | `soft-destructive`                                               |
+| Icon-only delete/remove in a row, toolbar, table or next to a field                                                   | `soft-destructive` or `ghost-destructive`                        |
+| Delete/remove item in a `DropdownMenu` / overflow menu                                                                | `DropdownMenuItem` with `class="text-destructive-text"`, no fill |
+| Undoable or fixing action (unlink, skip, ignore, clear filter, relink, reconnect, retry, start over)                  | `outline`, `secondary`, `ghost` or `default`; never red          |
+
+- A "Danger zone" section does not make its triggers filled. The section's red border and copy carry the danger; the trigger is `outline-destructive`, and the filled button appears only in the confirm dialog.
+- Give text triggers an icon (`Trash2Icon`, `UnlinkIcon`, `LogOutIcon`, …) so the action reads without relying on color.
+
+**Review checks.** Flag a button when any of these holds:
+
+- `variant="destructive"` on a button that opens a dialog (`isXxxOpen = true`, `openXxxConfirm(...)`, inside `AlertDialogTrigger` / `#trigger` / `PopoverTrigger`), sits outside a confirm dialog, or is inside `v-for`
+- `outline-destructive` inside a dialog or drawer footer, or inside `v-for`
+- `soft-destructive` on a lone text trigger on a page (should be `outline-destructive`)
+- any red variant on a label that is not a removal (Unlink, Skip, Ignore, Clear, Reconnect, Relink, Retry, Start over)
+- two filled `destructive` buttons visible at the same time
 
 Use `variant="field"` for a button that imitates a form field (a date-range trigger, an "add attachments" row). `outline` and `secondary` are raised buttons and must not be restyled into fields with `bg-input-background`.
 
@@ -294,7 +323,7 @@ Not needed for plain `Button @click` with `v-model:open` — only slot-triggered
 
 ### Empty states
 
-When a page or section has no data, display an empty state with the following layout: **icon + title + description + action** (if applicable). Look at existing empty states in the codebase for reference before creating new ones.
+Hide a section that doesn't apply to the user. When a page or section that does apply has no data, display an empty state with the following layout: **icon + title + description + action** (the action only when the user can add the missing data). Look at existing empty states in the codebase for reference before creating new ones.
 
 - **Icon is greyscale**: `bg-muted` circle with a `text-muted-foreground` icon. Don't tint it with the brand color (`bg-primary/10` + `text-primary-text`) — that's reserved for success/confirmation screens (auth, invitations), not "nothing here yet".
 - **No extra surface**: render the empty state directly on the parent card/page. Don't wrap it in its own `bg-card` / bordered box when it already sits inside a card — nested surfaces look like a different design.
@@ -322,7 +351,7 @@ Use **skeleton placeholders** to represent loading content. Skeletons should app
 All critical actions that delete data **must** follow this pattern:
 
 1. Show a `ResponsiveAlertDialog` to confirm the user's intention
-2. The confirm/submit button inside the dialog **must** use the `destructive` variant
+2. The confirm/submit button inside the dialog **must** use the `destructive` variant; the trigger that opens the dialog uses `soft-destructive`, `outline-destructive` or `ghost-destructive` (see "Choosing a destructive variant")
 3. After successful deletion, show a success toast and invalidate related queries
 
 ```vue

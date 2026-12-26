@@ -1,9 +1,9 @@
 import { loadTransactions } from '@/api/transactions';
 import { VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const/vue-query';
-import { computeCreditUsed, getCreditBalanceMode } from '@/common/utils/account-balance';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
 import type { Period } from '@/composable/use-period-navigation';
 import { useAccountsStore, useCategoriesStore, useUserStore } from '@/stores';
+import { computeCreditUsed, getCreditBalanceMode } from '@bt/shared/credit-cards/credit-balance';
 import { type CardPreferences, isOwnedCreditCard } from '@bt/shared/credit-cards/rewards';
 import { resolveRewardCard } from '@bt/shared/credit-cards/wallet';
 import { SORT_DIRECTIONS, TRANSACTION_SORT_FIELD, type TransactionModel } from '@bt/shared/types';

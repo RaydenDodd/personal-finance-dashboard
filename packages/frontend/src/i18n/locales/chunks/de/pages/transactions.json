@@ -11,7 +11,10 @@
           "thisMonth": "Diesen Monat",
           "last3Months": "Letzte 3 Monate",
           "last6Months": "Letzte 6 Monate",
-          "last12Months": "Letzte 12 Monate"
+          "last12Months": "Letzte 12 Monate",
+          "lastMonth": "Letzter Monat",
+          "thisYear": "Dieses Jahr",
+          "lastYear": "Letztes Jahr"
         }
       },
       "transactionType": {
@@ -21,12 +24,11 @@
         "allTypes": "Alle Arten"
       },
       "amountRange": {
-        "from": "Betrag von (>=)",
-        "to": "Bis (<=)",
-        "placeholderFrom": ">= als",
-        "placeholderTo": "<= als",
+        "label": "Betrag",
         "compactFrom": "Min. Betrag",
-        "compactTo": "Max. Betrag"
+        "compactTo": "Max. Betrag",
+        "baseCurrencyTitle": "Basiswährung",
+        "baseCurrencyHint": "Wenn aktiviert, werden Beträge nach ihrem Gegenwert in der Basiswährung gefiltert."
       },
       "refundsFilter": {
         "label": "Rückerstattungen"
@@ -53,6 +55,7 @@
         "tagSingular": "Tag",
         "tagPlural": "Tags",
         "selected": "ausgewählt",
+        "excluded": "ausgeschlossen",
         "searchPlaceholder": "Tags suchen...",
         "blankOption": "Keine Tags"
       },
@@ -112,6 +115,7 @@
       "cancelButton": "Abbrechen",
       "confirmApplyButton": "Anwenden",
       "successMessage": "{count} Transaktionen erfolgreich aktualisiert",
+      "transferredMessage": "- {count} als Umbuchung markiert | - {count} als Umbuchungen markiert",
       "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten",
       "tagModeLabel": "Tag-Aktion",
       "tagModeAdd": "Zu bestehenden Tags hinzufügen",
@@ -123,10 +127,18 @@
       "tagModeAddHint": "Behält die aktuellen Tags bei und fügt diese hinzu.",
       "tagModeReplaceHint": "Entfernt alle aktuellen Tags und fügt dann diese hinzu.",
       "tagModeRemoveHint": "Entfernt nur diese Tags. Andere Tags bleiben erhalten.",
-      "excludeFromStatsHint": "On keeps the selected transactions out of reports, dashboard widgets, budgets and trackers. Off brings them back. Balances aren't affected.",
-      "excludeFromStatsDontChange": "Don't change stats",
-      "confirmExcludeFromStats": "Exclude from stats",
-      "confirmIncludeInStats": "Include in stats",
+      "excludeFromStatsHint": "\"Ein\" schließt die ausgewählten Transaktionen aus Berichten, Dashboard-Widgets, Budgets und Trackern aus. \"Aus\" bezieht sie wieder ein. Kontostände sind davon nicht betroffen.",
+      "excludeFromStatsDontChange": "Statistiken nicht ändern",
+      "confirmExcludeFromStats": "Aus Statistiken ausschließen",
+      "confirmIncludeInStats": "In Statistiken einbeziehen",
+      "transferLabel": "Umbuchung",
+      "transferHint": "Ausgaben verschieben Geld an die gewählte Stelle, Einnahmen kommen von dort. Die Gegenseite jeder Umbuchung wird für dich erstellt. Falls sie bereits auf dem anderen Konto erfasst ist, nutze stattdessen den Umbuchungsabgleich, damit sie nicht doppelt hinzugefügt wird.",
+      "transferAccountLabel": "Anderes Konto",
+      "transferPortfolioLabel": "Portfolio",
+      "transferRemove": "Nicht als Umbuchung markieren",
+      "confirmTransferLabel": "Als Umbuchung markieren",
+      "transferSkipped": "{count} Transaktion wird nicht als Umbuchung markiert | {count} Transaktionen werden nicht als Umbuchungen markiert",
+      "transferSkippedHint": "Manche Transaktionen können keine Umbuchungen werden: solche, die bereits Umbuchungen sind, geplant sind, aufgeteilt sind, als Erstattung verknüpft sind, von mehreren Konten bezahlt wurden, den Betrag 0 haben oder von jemandem hinzugefügt wurden, mit dem du das Konto teilst. Transaktionen auf dem gewählten Konto oder in einer anderen Währung werden ebenfalls übersprungen – ebenso wie solche mit eigener Währung, wenn du ein Portfolio wählst.",
       "totals": {
         "income": "Einnahmen",
         "expense": "Ausgaben",
@@ -192,13 +204,16 @@
         "nameRequired": "Gruppenname ist erforderlich",
         "minTransactions": "Wähle mindestens {min} Transaktionen aus",
         "alreadyInGroup": "Einige ausgewählte Transaktionen gehören bereits zu einer Gruppe",
+        "tooManyTransactions": "Eine Gruppe kann bis zu {max} Transaktionen enthalten, hiermit wären es {count}. Bei Umbuchungen zählen beide Seiten. Hebe die Auswahl einiger Transaktionen auf oder teile sie auf mehrere Gruppen auf.",
+        "alreadyInNamedGroup": "Einige ausgewählte Transaktionen befinden sich bereits in: {name}. Eine Transaktion kann nur in einer Gruppe sein – entferne sie zuerst dort.",
         "createFailed": "Gruppe konnte nicht erstellt werden",
         "addFailed": "Transaktionen konnten nicht zur Gruppe hinzugefügt werden"
       }
     },
     "excludeFromStats": {
       "label": "Von Statistiken ausgeschlossen",
-      "tooltip": "Wird aus Berichten, Dashboard-Widgets, Budgetplänen und Trackern herausgehalten. Zählt weiterhin zu deinem Saldo und bleibt in der Transaktionsliste."
+      "tooltip": "Wird aus Berichten, Dashboard-Widgets, Budgetplänen und Trackern herausgehalten. Zählt weiterhin zu deinem Saldo und bleibt in der Transaktionsliste.",
+      "sideTooltip": "The {account} side is excluded from stats"
     },
     "planned": {
       "label": "Geplant",
@@ -210,6 +225,9 @@
     "pending": {
       "label": "Ausstehend",
       "tooltip": "Die Bank hat diese Transaktion noch nicht gebucht. Sie hat keinen Einfluss auf den Kontostand."
+    },
+    "manualMatch": {
+      "tooltip": "Mit einer Banktransaktion zusammengeführt"
     },
     "table": {
       "columns": {
@@ -227,9 +245,13 @@
         "refund": "Erstattung",
         "split": "Aufteilung"
       },
+      "splitBreakdown": {
+        "label": "Aufteilung anzeigen",
+        "total": "Gesamt"
+      },
       "outOfWallet": "Extern",
       "hint": "Klicke auf eine Zelle, um sie zu bearbeiten, oder auf ↗, um die vollständige Transaktion zu öffnen. Wähle Zeilen aus, um sie gesammelt zu bearbeiten.",
-      "plannedRows": "{count} geplante Transaktionen",
+      "plannedRows": "{count} geplante Transaktion | {count} geplante Transaktionen",
       "emptyTitle": "Keine Transaktionen entsprechen diesen Filtern",
       "emptyDescription": "Versuche, die Filter anzupassen oder zurückzusetzen.",
       "columnConfig": {
@@ -260,7 +282,7 @@
     },
     "bulkDelete": {
       "button": "Löschen",
-      "externalTooltip": "Auswahl enthält bank-synchronisierte Transaktionen, die nicht gelöscht werden können.",
+      "externalTooltip": "Die Auswahl enthält mit deiner Bank synchronisierte Transaktionen oder Saldokorrekturen, die nach der Verknüpfung des Kontos vorgenommen wurden. Diese können nicht gelöscht werden.",
       "confirmButton": "Löschen",
       "confirmTitle": "{count} Transaktionen löschen?",
       "confirmDescription": "Sie bleiben 30 Tage im Papierkorb und du kannst sie bis dahin wiederherstellen. Umbuchungen verschieben beide Seiten.",
@@ -273,6 +295,7 @@
       "saveFailed": "{field} konnte nicht gespeichert werden. Versuche es erneut.",
       "bankTitle": "Von deiner Bank festgelegt",
       "bankDescription": "Datum, Konto und Betrag werden von deiner Bankverbindung synchronisiert. Alles andere an dieser Transaktion kannst du ändern.",
+      "lockedAdjustmentDescription": "Deine Bank legt den Kontostand dieses Kontos fest, daher lassen sich Datum, Konto und Betrag dieser Korrektur nicht ändern. Alles andere kannst du ändern.",
       "managedTitle": "An anderer Stelle verwaltet",
       "managedDescription": "Diese Transaktion gehört zu einem Portfolio, einer Investition, einem Fahrzeug oder einem Kredit. Ändere sie auf der jeweiligen Seite, damit die Salden korrekt bleiben.",
       "gotIt": "Verstanden",

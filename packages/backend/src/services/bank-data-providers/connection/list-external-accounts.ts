@@ -6,6 +6,11 @@ import BankDataProviderConnections from '@models/bank-data-provider-connections.
 import { withTransaction } from '@root/services/common/with-transaction';
 import { ProviderAccount, bankProviderRegistry } from '@services/bank-data-providers';
 
+import { resolveBankLogoDomain } from '../utils/bank-institutions';
+
+const logoDomainOf = ({ metadata }: ProviderAccount) =>
+  typeof metadata?.institutionName === 'string' ? resolveBankLogoDomain({ bankName: metadata.institutionName }) : null;
+
 export const listExternalAccounts = withTransaction(
   async ({
     connectionId,
@@ -13,7 +18,13 @@ export const listExternalAccounts = withTransaction(
   }: {
     connectionId: string;
     userId: number;
-  }): Promise<(Omit<ProviderAccount, 'balance'> & { balance: Decimal; creditLimit: Decimal })[]> => {
+  }): Promise<
+    (Omit<ProviderAccount, 'balance' | 'creditLimit'> & {
+      balance: Decimal;
+      creditLimit: Decimal;
+      bankLogoDomain: string | null;
+    })[]
+  > => {
     const connection = await BankDataProviderConnections.findOne({
       where: {
         id: connectionId,
@@ -35,10 +46,11 @@ export const listExternalAccounts = withTransaction(
       externalId: acc.externalId,
       name: acc.name,
       type: acc.type,
-      balance: Money.fromCents(acc.balance ?? 0).toNumber(),
-      creditLimit: Money.fromCents(Number(acc.metadata?.creditLimit) || 0).toNumber(),
+      balance: (acc.balance ?? Money.zero()).toNumber(),
+      creditLimit: (acc.creditLimit ?? Money.zero()).toNumber(),
       currency: acc.currency,
       metadata: acc.metadata,
+      bankLogoDomain: logoDomainOf(acc),
     }));
   },
 );

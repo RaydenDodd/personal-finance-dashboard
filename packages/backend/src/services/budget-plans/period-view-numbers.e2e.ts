@@ -1,4 +1,4 @@
-import { TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
+import { SUBSCRIPTION_FREQUENCIES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
 import type { Decimal, RecordId } from '@bt/shared/types';
 import { generateRandomRecordId } from '@common/lib/record-id-helpers';
 import { describe, expect, it } from '@jest/globals';
@@ -34,13 +34,10 @@ const setup = async ({ monthsAgo = 2 }: { monthsAgo?: number } = {}) => {
   return { account, food, groceries, transport, planId: plan.id, periods, line };
 };
 
-const view = ({ planId, period, timezone }: { planId: string; period: Period; timezone?: string }) =>
-  helpers.getBudgetPlanPeriodView({
-    planId,
-    periodId: period.id,
-    headers: timezone ? { 'X-Timezone': timezone } : {},
-    raw: true,
-  });
+const view = async ({ planId, period, timezone }: { planId: string; period: Period; timezone?: string }) => {
+  await helpers.patchUserSettings({ patch: { timezone: timezone ?? 'UTC' } });
+  return helpers.getBudgetPlanPeriodView({ planId, periodId: period.id, raw: true });
+};
 
 interface TxParams {
   accountId: RecordId;
@@ -130,7 +127,7 @@ describe('Budget plan period view: activity attribution', () => {
     expect((await view({ planId, period: periods[1]! })).lines[0]!.activity).toBe(-20);
   });
 
-  describe('X-Timezone day boundaries', () => {
+  describe('stored timezone day boundaries', () => {
     const setupLocalFirstOfMonthExpense = async () => {
       const ctx = await setup();
       await expense({
@@ -150,7 +147,7 @@ describe('Budget plan period view: activity attribution', () => {
       expect((await view({ planId, period: periods[0]!, timezone })).lines[0]!.activity).toBe(0);
     });
 
-    it('falls back to UTC days without the header', async () => {
+    it('falls back to UTC days without a stored timezone', async () => {
       const { planId, periods } = await setupLocalFirstOfMonthExpense();
 
       expect((await view({ planId, period: periods[0]! })).lines[0]!.activity).toBe(-10);
@@ -164,16 +161,6 @@ describe('Budget plan period view: activity attribution', () => {
 
         expect((await view({ planId, period: periods[1]!, timezone })).lines[0]!.activity).toBe(-10);
         expect((await view({ planId, period: periods[0]!, timezone })).lines[0]!.activity).toBe(0);
-      },
-    );
-
-    it.each([{ timezone: 'garbage/Zone' }, { timezone: '+03:00' }])(
-      'falls back to UTC days for an unusable $timezone header',
-      async ({ timezone }) => {
-        const { planId, periods } = await setupLocalFirstOfMonthExpense();
-
-        expect((await view({ planId, period: periods[0]!, timezone })).lines[0]!.activity).toBe(-10);
-        expect((await view({ planId, period: periods[1]!, timezone })).lines[0]!.activity).toBe(0);
       },
     );
   });
@@ -268,7 +255,7 @@ describe('Budget plan period view: scope rules', () => {
       }),
       raw: true,
     });
-    await helpers.createTransaction({
+    const [loanPayment] = await helpers.createTransaction({
       payload: {
         ...helpers.buildTransactionPayload({
           accountId: account.id,
@@ -283,7 +270,28 @@ describe('Budget plan period view: scope rules', () => {
       raw: true,
     });
 
-    expect((await view({ planId, period: periods[0]! })).lines[0]!.activity).toBe(-500);
+    const period = periods[0]!;
+    const installment = await helpers.createSubscription({
+      name: 'Loan repayment',
+      accountId: account.id,
+      startDate: period.startDate,
+      dueDate: period.startDate,
+      frequency: SUBSCRIPTION_FREQUENCIES.monthly,
+      expectedAmount: 500,
+      expectedCurrencyCode: global.BASE_CURRENCY.code,
+      raw: true,
+    });
+    await helpers.linkTransactionsToSubscription({ id: installment.id, transactionIds: [loanPayment.id], raw: true });
+    const result = await view({ planId, period });
+    expect(result.lines[0]!.activity).toBe(-500);
+    const { scheduledPayments } = await helpers.getBudgetPlanPeriodCashSummary({
+      planId,
+      periodId: period.id,
+      raw: true,
+    });
+    expect(scheduledPayments.paid).toBe(500);
+    const paid = await helpers.getBudgetPeriodTransactions({ planId, periodId: period.id, scope: 'paid', raw: true });
+    expect(paid.transactions.map(({ id }) => id)).toEqual([loanPayment.id]);
   });
 
   it('ignores a counted transaction that carries no category', async () => {
@@ -297,7 +305,7 @@ describe('Budget plan period view: scope rules', () => {
       raw: true,
     });
 
-    await helpers.createTransaction({
+    const [payment] = await helpers.createTransaction({
       payload: {
         ...helpers.buildTransactionPayload({
           accountId: account.id,
@@ -311,6 +319,8 @@ describe('Budget plan period view: scope rules', () => {
       },
       raw: true,
     });
+    // Saving files the payment under the default category; legacy rows and restored backups carry none.
+    await Transactions.update({ categoryId: null }, { where: { id: payment.id } });
     await expense({ accountId: account.id, categoryId: transport.id, amount: 15, time: at({ period: periods[0]! }) });
 
     expect((await helpers.getBudgetPlanPeriodView({ planId, periodId: periods[0]!.id })).statusCode).toBe(200);
@@ -552,27 +562,17 @@ describe('Budget plan period view: line edits', () => {
     expect(current.unbudgeted).toEqual([{ categoryId: food.id, activity: -60 }]);
   });
 
-  it('404s on an unknown period and on an unknown plan', async () => {
-    const { planId } = await setup();
-
-    expect((await helpers.getBudgetPlanPeriodView({ planId, periodId: generateRandomRecordId() })).statusCode).toBe(
-      ERROR_CODES.NotFoundError,
-    );
-    expect(
-      (
-        await helpers.getBudgetPlanPeriodView({
-          planId: generateRandomRecordId(),
-          periodId: generateRandomRecordId(),
-        })
-      ).statusCode,
-    ).toBe(ERROR_CODES.NotFoundError);
-  });
-
-  it('returns an empty view for a plan with no lines', async () => {
+  it("returns an empty view and cash summary for a plan with no lines, and 404s on an unknown period, an unknown plan and another user's plan", async () => {
     const { plan } = await helpers.createBudgetPlan({ raw: true });
     const periods = await helpers.listBudgetPlanPeriods({ planId: plan.id, raw: true });
+    const params = { planId: plan.id, periodId: periods[0]!.id, raw: true } as const;
 
-    expect(await helpers.getBudgetPlanPeriodView({ planId: plan.id, periodId: periods[0]!.id, raw: true })).toEqual({
+    expect(await helpers.getBudgetPlanPeriodCashSummary(params)).toEqual({
+      upcoming: { income: 0, expense: 0 },
+      scheduledPayments: { received: 0, paid: 0, incoming: 0, outgoing: 0 },
+      cashForecast: { openingBalance: 0, income: 0, spending: 0, otherMovements: 0, closingBalance: 0 },
+    });
+    expect(await helpers.getBudgetPlanPeriodView(params)).toEqual({
       period: { ...periods[0]!, isCurrent: true },
       header: { totalAssigned: 0, totalActivity: 0, totalAvailable: 0, totalCarriedIn: 0 },
       lines: [],
@@ -581,6 +581,179 @@ describe('Budget plan period view: line edits', () => {
       pool: null,
       goals: null,
       coverage: null,
+    });
+
+    const unknownPeriod = { planId: plan.id, periodId: generateRandomRecordId() };
+    const unknownPlan = { planId: generateRandomRecordId(), periodId: generateRandomRecordId() };
+    for (const unknown of [unknownPeriod, unknownPlan]) {
+      expect((await helpers.getBudgetPlanPeriodView(unknown)).statusCode).toBe(ERROR_CODES.NotFoundError);
+      expect((await helpers.getBudgetPlanPeriodCashSummary(unknown)).statusCode).toBe(ERROR_CODES.NotFoundError);
+    }
+
+    const other = await helpers.provisionSecondUserWithBaseCurrency();
+    const foreign = await helpers.asUser({
+      cookies: other.cookies,
+      fn: () => helpers.getBudgetPlanPeriodCashSummary({ planId: plan.id, periodId: periods[0]!.id }),
+    });
+    expect(foreign.statusCode).toBe(ERROR_CODES.NotFoundError);
+  });
+});
+
+describe('Budget plan period view: plan currency decimals', () => {
+  const assignAndSpend = async ({
+    currencyCode,
+    assigned,
+    spent,
+  }: {
+    currencyCode: string;
+    assigned: number;
+    spent: number;
+  }) => {
+    const account = await helpers.createAccount({
+      payload: helpers.buildAccountPayload({ currencyCode }),
+      raw: true,
+    });
+    const food = await helpers.addCustomCategory({ name: 'Food', color: '#111111', raw: true });
+    const { plan } = await helpers.createBudgetPlan({
+      payload: { accountIds: [account.id], epochDate: helpers.budgetPeriodStart({ monthsAgo: 1 }) },
+      raw: true,
+    });
+    const periods = await helpers.listBudgetPlanPeriods({ planId: plan.id, raw: true });
+    const line = await helpers.createBudgetPlanLine({
+      planId: plan.id,
+      payload: { name: 'Food', categoryIds: [food.id], activeFrom: periods[0]!.startDate },
+      raw: true,
+    });
+    await helpers.setBudgetAssignment({
+      planId: plan.id,
+      periodId: periods[0]!.id,
+      lineId: line.id,
+      payload: { scope: 'this_period', amount: assigned },
+      raw: true,
+    });
+    await expense({
+      accountId: account.id,
+      categoryId: food.id,
+      amount: spent,
+      time: at({ period: periods[0]! }),
+    });
+
+    const { periods: trend } = await helpers.getBudgetPlanTrends({ planId: plan.id, raw: true });
+
+    return { result: await view({ planId: plan.id, period: periods[0]! }), trend: trend[0]! };
+  };
+
+  it.each([
+    { currencyCode: 'KWD', assigned: 1.234, spent: 0.5, available: 0.734 },
+    { currencyCode: 'JPY', assigned: 1500, spent: 400, available: 1100 },
+  ])(
+    'reports assigned, activity and available at the decimals of a $currencyCode plan, trends included',
+    async ({ currencyCode, assigned, spent, available }) => {
+      const { result, trend } = await helpers.asNewUserWithBaseCurrency({
+        currencyCode,
+        fn: () => assignAndSpend({ currencyCode, assigned, spent }),
+      });
+
+      expect(result.lines[0]).toMatchObject({ assigned, activity: -spent, available });
+      expect(trend).toMatchObject({ periodId: result.period.id, assigned, activity: -spent, available, carriedIn: 0 });
+      expect(trend.lines[0]).toMatchObject({ assigned, activity: -spent, available });
+      expect(result.header).toEqual({
+        totalAssigned: assigned,
+        totalActivity: -spent,
+        totalAvailable: available,
+        totalCarriedIn: 0,
+      });
+    },
+  );
+
+  describe('pool cash held in a foreign account', () => {
+    /** A pooled plan holding one USD account whose manual rate to the base is `rate`. */
+    const openingCash = async ({ balance, rate, baseCode }: { balance: number; rate: number; baseCode: string }) => {
+      await helpers.addUserCurrencies({ currencyCodes: ['USD'], raw: true });
+      await helpers.updateUserCurrency({ currency: { currencyCode: 'USD', liveRateUpdate: false }, raw: true });
+      await helpers.editCurrencyExchangeRate({
+        pairs: [
+          { baseCode: 'USD', quoteCode: baseCode, rate },
+          { baseCode, quoteCode: 'USD', rate: 1 / rate },
+        ],
+      });
+      const account = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ currencyCode: 'USD', initialBalance: balance }),
+        raw: true,
+      });
+      const { plan } = await helpers.createBudgetPlan({
+        payload: {
+          accountIds: [account.id],
+          epochDate: helpers.budgetPeriodStart({ monthsAgo: 1 }),
+          poolEnabled: true,
+        },
+        raw: true,
+      });
+      const periods = await helpers.listBudgetPlanPeriods({ planId: plan.id, raw: true });
+
+      return (await view({ planId: plan.id, period: periods[0]! })).pool!;
+    };
+
+    it('values a USD opening at 3 decimals in a KWD plan', async () => {
+      const pool = await helpers.asNewUserWithBaseCurrency({
+        currencyCode: 'KWD',
+        fn: () => openingCash({ balance: 1.23, rate: 0.30712, baseCode: 'KWD' }),
+      });
+
+      expect(pool.flow.leftOver).toBe(0.378);
+      expect(pool.balance.cash).toBe(0.378);
+    });
+
+    it('does not round a USD opening to whole yen before the rate is applied', async () => {
+      const pool = await helpers.asNewUserWithBaseCurrency({
+        currencyCode: 'JPY',
+        fn: () => openingCash({ balance: 0.6, rate: 100, baseCode: 'JPY' }),
+      });
+
+      expect(pool.flow.leftOver).toBe(60);
+      expect(pool.balance.cash).toBe(60);
+    });
+
+    it('values a custom-currency opening through its USD quote', async () => {
+      const baseCode = global.BASE_CURRENCY.code;
+      await helpers.addUserCurrencies({ currencyCodes: ['USD'], raw: true });
+      await helpers.updateUserCurrency({ currency: { currencyCode: 'USD', liveRateUpdate: false }, raw: true });
+      await helpers.editCurrencyExchangeRate({
+        pairs: [
+          { baseCode: 'USD', quoteCode: baseCode, rate: 4 },
+          { baseCode, quoteCode: 'USD', rate: 0.25 },
+        ],
+      });
+      await helpers.createCustomCurrency({
+        payload: { code: 'SAT', name: 'Satoshi', decimals: 8, rate: { value: 0.5, quoteCode: 'USD' } },
+        raw: true,
+      });
+      const account = await helpers.createAccount({
+        payload: helpers.buildAccountPayload({ currencyCode: 'SAT', initialBalance: 3 }),
+        raw: true,
+      });
+      const { plan } = await helpers.createBudgetPlan({
+        payload: {
+          accountIds: [account.id],
+          epochDate: helpers.budgetPeriodStart({ monthsAgo: 1 }),
+          poolEnabled: true,
+        },
+        raw: true,
+      });
+      await helpers.createTransaction({
+        payload: helpers.buildTransactionPayload({
+          accountId: account.id,
+          amount: 10,
+          transactionType: TRANSACTION_TYPES.income,
+        }),
+        raw: true,
+      });
+      const periods = await helpers.listBudgetPlanPeriods({ planId: plan.id, raw: true });
+
+      const { pool } = await view({ planId: plan.id, period: periods[0]! });
+
+      // 3 SAT x 0.5 USD x 4 base per USD; the income after the opening day is not part of it.
+      expect(pool!.flow.leftOver).toBe(6);
     });
   });
 });

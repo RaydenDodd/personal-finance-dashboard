@@ -74,15 +74,8 @@ if (!(await signIn())) {
 }
 log(`signed in as ${EMAIL}`);
 
-if (page.url().includes('/welcome')) {
-  // Confirm is a silent no-op until the currency list loads and preselects USD.
-  await page.getByRole('combobox').filter({ hasText: 'USD' }).waitFor();
-  await page.getByRole('button', { name: 'Confirm Currency' }).click();
-  const deadline = Date.now() + 15_000;
-  while (!(await call({ path: '/user/currencies/base' }))) {
-    if (Date.now() > deadline) throw new Error('Confirm Currency did not set a base currency within 15s');
-    await page.waitForTimeout(500);
-  }
+if (!(await call({ path: '/user/currencies/base' }))) {
+  await call({ method: 'POST', path: '/user/currencies/base', body: { currencyCode: 'USD' } });
   log('base currency set to USD');
 }
 
@@ -176,15 +169,21 @@ if (await dismiss.isVisible()) {
   log('Quick Start dismissed');
 }
 
-if (!(await page.locator('[data-widget-id="net-worth"]').count())) {
-  await page.getByRole('button', { name: 'Customize' }).click();
-  await page.getByText('Add widgets').scrollIntoViewIfNeeded();
-  await page
-    .getByText(/net worth/i)
-    .last()
-    .click();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.waitForTimeout(1500);
+// The app's DEFAULT_DASHBOARD_LAYOUT, used while the user has no saved layout.
+const DEFAULT_WIDGETS = [
+  { widgetId: 'balance-trend', x: 0, y: 0, w: 8, h: 6 },
+  { widgetId: 'latest-records', x: 8, y: 0, w: 4, h: 12 },
+  { widgetId: 'subscriptions-overview', x: 0, y: 6, w: 4, h: 6 },
+  { widgetId: 'spending-categories', x: 4, y: 6, w: 4, h: 6 },
+];
+const settings = await call({ path: '/user/settings' });
+const widgets = settings.dashboard?.widgets?.length ? settings.dashboard.widgets : DEFAULT_WIDGETS;
+if (!widgets.some((widget) => widget.widgetId === 'net-worth')) {
+  await call({
+    method: 'PATCH',
+    path: '/user/settings',
+    body: { dashboard: { widgets: [...widgets, { widgetId: 'net-worth', x: 8, y: 12, w: 4, h: 6 }] } },
+  });
   log('Net Worth widget added');
 }
 

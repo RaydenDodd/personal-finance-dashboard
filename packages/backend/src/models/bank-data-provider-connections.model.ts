@@ -1,18 +1,21 @@
-import { BANK_PROVIDER_TYPE, RecordId } from '@bt/shared/types';
+import { MAX_EXTERNAL_URL_LENGTH } from '@bt/shared/const/entity-external-url';
+import { BANK_PROVIDER_TYPE, type EntityLogoFields, RecordId } from '@bt/shared/types';
 import { IdColumn } from '@common/types/id-column';
 import Accounts from '@models/accounts.model';
 import Users from '@models/users.model';
 import { encryptCredentials, decryptCredentials } from '@services/bank-data-providers/utils/credential-encryption';
+import type { Optional } from 'sequelize';
 import { Table, Column, Model, ForeignKey, BelongsTo, DataType, HasMany } from 'sequelize-typescript';
 
 /**
  * Interface for BankDataProviderConnections attributes
  */
-interface BankDataProviderConnectionsAttributes {
+interface BankDataProviderConnectionsAttributes extends EntityLogoFields {
   id: RecordId;
   userId: number;
   providerType: BANK_PROVIDER_TYPE;
   providerName: string;
+  externalUrl: string | null;
   isActive: boolean;
   credentials: string; // Encrypted JSON string in DB
   metadata: object;
@@ -20,6 +23,11 @@ interface BankDataProviderConnectionsAttributes {
   createdAt: Date;
   updatedAt: Date;
 }
+
+type BankDataProviderConnectionCreationAttributes = Optional<
+  BankDataProviderConnectionsAttributes,
+  'id' | 'externalUrl' | 'isActive' | 'metadata' | 'lastSyncAt' | 'createdAt' | 'updatedAt' | keyof EntityLogoFields
+>;
 
 /**
  * BankDataProviderConnections model
@@ -31,7 +39,10 @@ interface BankDataProviderConnectionsAttributes {
   tableName: 'BankDataProviderConnections',
   freezeTableName: true,
 })
-export default class BankDataProviderConnections extends Model<BankDataProviderConnectionsAttributes> {
+export default class BankDataProviderConnections extends Model<
+  BankDataProviderConnectionsAttributes,
+  BankDataProviderConnectionCreationAttributes
+> {
   @BelongsTo(() => Users, {
     as: 'user',
     foreignKey: 'userId',
@@ -67,6 +78,27 @@ export default class BankDataProviderConnections extends Model<BankDataProviderC
     comment: 'User-defined friendly name for this connection',
   })
   providerName!: string;
+
+  @Column({
+    allowNull: true,
+    type: DataType.STRING(MAX_EXTERNAL_URL_LENGTH),
+  })
+  externalUrl!: string | null;
+
+  @Column({ allowNull: true, type: DataType.STRING(253) })
+  logoDomain!: string | null;
+
+  @Column({ allowNull: true, type: DataType.STRING(16) })
+  logoInitials!: string | null;
+
+  @Column({ allowNull: true, type: DataType.STRING(7) })
+  logoColor!: string | null;
+
+  @Column({ allowNull: true, type: DataType.STRING(64) })
+  logoIcon!: string | null;
+
+  @Column({ allowNull: true, type: DataType.UUID })
+  logoImageId!: string | null;
 
   @Column({
     allowNull: false,

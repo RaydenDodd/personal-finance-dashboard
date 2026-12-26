@@ -1,7 +1,15 @@
-import type { SetBudgetLineGoalPayload, SetBudgetPlanLayoutPayload } from '@bt/shared/types';
+import type {
+  SetBudgetLineGoalPayload,
+  SetBudgetPlanAssignmentsPayload,
+  SetBudgetPlanLayoutPayload,
+} from '@bt/shared/types';
 import { toUtcDateString } from '@common/utils/date';
+import { jest } from '@jest/globals';
 import { createLine as _createLine } from '@services/budget-plans/create-line';
 import { createPlan as _createPlan } from '@services/budget-plans/create-plan';
+import { getLineTransactions as _getLineTransactions } from '@services/budget-plans/get-line-transactions';
+import type { getPeriodCashSummary as _getPeriodCashSummary } from '@services/budget-plans/get-period-cash-summary';
+import type { getPeriodTransactions as _getPeriodTransactions } from '@services/budget-plans/get-period-transactions';
 import { getPeriodView as _getPeriodView } from '@services/budget-plans/get-period-view';
 import { getPlan as _getPlan, listPlans as _listPlans } from '@services/budget-plans/get-plan';
 import { getScheduled as _getScheduled } from '@services/budget-plans/get-scheduled';
@@ -12,6 +20,10 @@ import { listPeriods as _listPeriods } from '@services/budget-plans/list-periods
 import { restoreLine as _restoreLine } from '@services/budget-plans/restore-line';
 import { restorePlan as _restorePlan } from '@services/budget-plans/restore-plan';
 import { setAssignment as _setAssignment } from '@services/budget-plans/set-assignment';
+import { setAssignments as _setAssignments } from '@services/budget-plans/set-assignments';
+import { setCarryReset as _setCarryReset } from '@services/budget-plans/set-carry-reset';
+import { setLineNote as _setLineNote } from '@services/budget-plans/set-line-note';
+import { setPeriodNote as _setPeriodNote } from '@services/budget-plans/set-period-note';
 import { setPlanAccounts as _setPlanAccounts } from '@services/budget-plans/set-plan-accounts';
 import {
   addSuggestedLines as _addSuggestedLines,
@@ -29,6 +41,28 @@ type CreateBudgetPlanPayload = Omit<Parameters<typeof _createPlan>[0], 'userId'>
 export const budgetPeriodStart = ({ monthsAgo = 0 }: { monthsAgo?: number } = {}): string => {
   const now = new Date();
   return toUtcDateString(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, 1)));
+};
+
+/** Runs `fn` at the UTC day and time `at` of the month `monthsAgo`; timers stay real so requests and the DB keep working. */
+export const atBudgetMonthsAgo = async <T>({
+  monthsAgo,
+  at = '15T12:00:00.000Z',
+  fn,
+}: {
+  monthsAgo: number;
+  at?: string;
+  fn: () => Promise<T>;
+}): Promise<T> => {
+  jest.useFakeTimers({
+    now: new Date(`${budgetPeriodStart({ monthsAgo }).slice(0, 8)}${at}`),
+    doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask', 'nextTick', 'performance'],
+  });
+
+  try {
+    return await fn();
+  } finally {
+    jest.useRealTimers();
+  }
 };
 
 /** Monthly on the 1st, so every boundary in a test is `yyyy-MM-01`. */
@@ -302,6 +336,25 @@ export function getBudgetPlanPeriodView<R extends boolean | undefined = false>({
   });
 }
 
+export function getBudgetPlanPeriodCashSummary<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  headers,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  headers?: object;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _getPeriodCashSummary>>, R>({
+    method: 'get',
+    url: `/budget-plans/${planId}/periods/${periodId}/cash-summary`,
+    headers,
+    raw,
+  });
+}
+
 export function getBudgetPlanTrends<R extends boolean | undefined = false>({
   planId,
   until,
@@ -343,6 +396,65 @@ export function getBudgetPlanScheduled<R extends boolean | undefined = false>({
   });
 }
 
+export function getBudgetLineTransactions<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  lineId,
+  limit,
+  offset,
+  headers,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  lineId: string;
+  limit?: number | string;
+  offset?: number | string;
+  headers?: object;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _getLineTransactions>>, R>({
+    method: 'get',
+    url: `/budget-plans/${planId}/periods/${periodId}/lines/${lineId}/transactions`,
+    payload: {
+      ...(limit !== undefined && { limit: String(limit) }),
+      ...(offset !== undefined && { offset: String(offset) }),
+    },
+    headers,
+    raw,
+  });
+}
+
+export function getBudgetPeriodTransactions<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  scope,
+  categoryId,
+  limit,
+  offset,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  scope: string;
+  categoryId?: string;
+  limit?: number;
+  offset?: number;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _getPeriodTransactions>>, R>({
+    method: 'get',
+    url: `/budget-plans/${planId}/periods/${periodId}/transactions`,
+    payload: {
+      scope,
+      ...(categoryId !== undefined && { categoryId }),
+      ...(limit !== undefined && { limit: String(limit) }),
+      ...(offset !== undefined && { offset: String(offset) }),
+    },
+    raw,
+  });
+}
+
 type SetBudgetAssignmentPayload = Omit<
   Parameters<typeof _setAssignment>[0],
   'userId' | 'planId' | 'periodId' | 'lineId' | 'timezone'
@@ -353,17 +465,98 @@ export function setBudgetAssignment<R extends boolean | undefined = false>({
   periodId,
   lineId,
   payload,
+  headers,
   raw,
 }: {
   planId: string;
   periodId: string;
   lineId: string;
   payload: SetBudgetAssignmentPayload;
+  headers?: object;
   raw?: R;
 }) {
   return makeRequest<Awaited<ReturnType<typeof _setAssignment>>, R>({
     method: 'put',
     url: `/budget-plans/${planId}/periods/${periodId}/lines/${lineId}/assignment`,
+    payload,
+    headers,
+    raw,
+  });
+}
+
+export function setBudgetAssignments<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  payload,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  payload: SetBudgetPlanAssignmentsPayload;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _setAssignments>>, R>({
+    method: 'put',
+    url: `/budget-plans/${planId}/periods/${periodId}/assignments`,
+    payload,
+    raw,
+  });
+}
+
+export function setBudgetPeriodCarryReset<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  payload,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  payload: Record<string, unknown>;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _setCarryReset>>, R>({
+    method: 'put',
+    url: `/budget-plans/${planId}/periods/${periodId}/carry-reset`,
+    payload,
+    raw,
+  });
+}
+
+export function setBudgetLineNote<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  lineId,
+  payload,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  lineId: string;
+  payload: Record<string, unknown>;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _setLineNote>>, R>({
+    method: 'put',
+    url: `/budget-plans/${planId}/periods/${periodId}/lines/${lineId}/note`,
+    payload,
+    raw,
+  });
+}
+
+export function setBudgetPeriodNote<R extends boolean | undefined = false>({
+  planId,
+  periodId,
+  payload,
+  raw,
+}: {
+  planId: string;
+  periodId: string;
+  payload: Record<string, unknown>;
+  raw?: R;
+}) {
+  return makeRequest<Awaited<ReturnType<typeof _setPeriodNote>>, R>({
+    method: 'put',
+    url: `/budget-plans/${planId}/periods/${periodId}/note`,
     payload,
     raw,
   });

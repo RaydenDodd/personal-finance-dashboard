@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import CurrencyChip from '@/components/common/currency-chip.vue';
-import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
 import AccountSelectField from '@/components/fields/account-select-field.vue';
 import FieldError from '@/components/fields/components/field-error.vue';
 import InputField from '@/components/fields/input-field.vue';
+import { getCurrencyDecimals } from '@/js/helpers/currency-decimals';
 import { cn } from '@/lib/utils';
 import type { AccountModel } from '@bt/shared/types';
 import { ref } from 'vue';
@@ -16,7 +16,6 @@ defineProps<{
   currencyCode?: string;
   /** Account and amount can't change here: a linked or bank-synced row. */
   locked?: boolean;
-  isAccountLocked?: boolean;
   disabled?: boolean;
   errorMessage?: string;
 }>();
@@ -47,22 +46,15 @@ defineExpose({
       "
     >
       <div class="flex min-w-0 flex-1 items-center overflow-hidden">
-        <ResponsiveTooltip
-          :content="$t('transactions.inlineEdit.bankAccountDescription')"
-          :disabled="!isAccountLocked || locked"
-        >
-          <div class="flex min-w-0 flex-1">
-            <AccountSelectField
-              class="min-w-0 flex-1"
-              embedded
-              :model-value="account"
-              :accounts="accounts"
-              :placeholder="accountPlaceholder"
-              :disabled="disabled || locked || isAccountLocked"
-              @update:model-value="emit('update:account', $event)"
-            />
-          </div>
-        </ResponsiveTooltip>
+        <AccountSelectField
+          class="min-w-0 flex-1"
+          embedded
+          :model-value="account"
+          :accounts="accounts"
+          :placeholder="accountPlaceholder"
+          :disabled="disabled || locked"
+          @update:model-value="emit('update:account', $event)"
+        />
         <slot name="account-addon" />
       </div>
 
@@ -72,6 +64,7 @@ defineExpose({
           class="min-w-0 flex-1 rounded-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0"
           :model-value="amount"
           type="number"
+          :decimals="getCurrencyDecimals({ code: currencyCode })"
           only-positive
           :placeholder="$t('dialogs.manageTransaction.form.amountPlaceholder')"
           :aria-label="$t('dialogs.manageTransaction.form.amountLabel')"

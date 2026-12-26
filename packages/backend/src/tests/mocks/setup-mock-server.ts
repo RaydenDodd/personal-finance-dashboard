@@ -11,8 +11,12 @@ import { modelsDevHandlers } from './models-dev/mock-api';
 import { monobankHandlers } from './monobank/mock-api';
 import { openAiCompatibleHandlers } from './openai-compatible/mock-api';
 import { openAiHandlers } from './openai/mock-api';
+import { plaidHandlers } from './plaid/mock-api';
 import { simplefinHandlers } from './simplefin/mock-api';
+import { synciManagedHandlers } from './synci/managed-mock-api';
+import { synciHandlers } from './synci/mock-api';
 import { walutomatHandlers } from './walutomat/mock-api';
+import { webPushHandlers } from './web-push/mock-api';
 
 export const setupMswServer = () =>
   setupServer(
@@ -23,10 +27,14 @@ export const setupMswServer = () =>
     ...walutomatHandlers,
     ...simplefinHandlers,
     ...akahuHandlers,
+    ...synciHandlers,
+    ...synciManagedHandlers,
+    ...plaidHandlers,
     ...anthropicHandlers,
     ...openAiHandlers,
     ...geminiHandlers,
     ...logoDevHandlers,
     ...openAiCompatibleHandlers,
     ...modelsDevHandlers,
+    ...webPushHandlers,
   );

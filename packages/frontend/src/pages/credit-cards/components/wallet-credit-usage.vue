@@ -67,9 +67,15 @@ const ranked = computed(() =>
                 >
               </span>
               <span class="text-muted-foreground col-span-2 text-xs tabular-nums @lg/usage:col-span-1">
-                {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode) }}
+                {{ formatAmountByCurrencyCode({ amount: card.debt, currencyCode: card.account.currencyCode }) }}
                 <template v-if="card.usage">
-                  of {{ formatAmountByCurrencyCode(card.account.creditLimit, card.account.currencyCode) }}</template
+                  of
+                  {{
+                    formatAmountByCurrencyCode({
+                      amount: card.account.creditLimit,
+                      currencyCode: card.account.currencyCode,
+                    })
+                  }}</template
                 >
                 <template v-else> used</template>
               </span>

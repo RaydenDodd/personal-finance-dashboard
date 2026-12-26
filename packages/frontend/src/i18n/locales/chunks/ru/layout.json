@@ -12,6 +12,7 @@
     "analytics": "Аналитика",
     "optimizations": "Оптимизации",
     "automations": "Автоматизации",
+    "calendar": "Calendar",
     "accountDetails": "Сведения о счёте",
     "helpAndDocs": "Помощь и документация",
     "community": "Сообщество",
@@ -21,9 +22,9 @@
     "updateToVersion": "Обновление · {version}",
     "settings": "Настройки",
     "planned": {
-      "planned": "Запланированные",
+      "planned": "Планирование",
       "subscriptions": "Регулярные платежи",
-      "budgets": "Бюджеты",
+      "budgets": "Трекеры",
       "goals": "Цели"
     },
     "venture": "Венчурные инвестиции",
@@ -32,29 +33,42 @@
   "sidebar": {
     "collapse": "Свернуть панель",
     "expand": "Развернуть панель",
+    "hideAmounts": "Скрыть балансы",
     "resize": "Изменить размер панели",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "Настройки",
-      "sections": {
-        "label": "Разделы боковой панели",
-        "description": "Выберите разделы, которые будут отображаться на боковой панели.",
-        "alwaysVisibleTooltip": "Этот раздел отображается всегда."
-      },
       "hideZeroBalances": {
         "label": "Скрывать нулевые балансы",
         "description": "Скрывать счета и группы с нулевым балансом"
+      },
+      "includeSharedInTotal": {
+        "label": "Include shared accounts in total",
+        "description": "Count accounts shared with you in the Bank accounts total"
       }
     },
     "accountsView": {
       "title": "Счета",
       "bankAccounts": "Банковские счета",
       "newAccount": "Новый счёт",
+      "addAccounts": "Add accounts",
       "newAccountsGroup": "Новая группа счетов",
       "portfolios": "Портфели",
       "newPortfolio": "Новый портфель",
       "noPortfolios": "Портфелей пока нет",
       "ventures": "Венчурные инвестиции",
-      "cars": "Автомобили",
+      "cars": "Транспорт",
+      "assets": "Assets",
       "loans": "Кредиты",
       "collapseNavigation": "Свернуть навигацию",
       "viaHousehold": "Общий доступ через семейное пространство {handle}",
@@ -94,6 +108,11 @@
       "allSkipped": "AI не смог уверенно определить категорию транзакции | AI не смог уверенно определить категории ни для одной из {count} транзакций | AI не смог уверенно определить категории ни для одной из {count} транзакций",
       "queued": "Ожидание запуска...",
       "transactions": "транзакций"
+    },
+    "holidayMode": {
+      "toggle": "Holiday mode",
+      "playMusic": "Play music",
+      "pauseMusic": "Pause music"
     }
   },
   "themeSelector": {
@@ -237,7 +256,7 @@
             "title": "Изучение аналитики"
           },
           "ai-settings": {
-            "title": "AI-функции"
+            "title": "ИИ функции"
           },
           "sharing": {
             "title": "Общий доступ и семейное пространство"
@@ -281,7 +300,7 @@
             "description": "Добавляйте теги для группировки связанных транзакций"
           },
           "create-budget": {
-            "title": "Настройте бюджет",
+            "title": "Настроить трекер",
             "description": "Создайте лимиты расходов для категорий"
           },
           "create-subscription": {
@@ -317,7 +336,7 @@
             "description": "Изучите доступные возможности AI"
           },
           "configure-ai": {
-            "title": "Укажите собственный API-ключ",
+            "title": "Добавьте свою модель ИИ",
             "description": "Используйте свой API-ключ AI для неограниченного и непрерывного доступа"
           },
           "invite-household-member": {
@@ -330,7 +349,7 @@
           }
         },
         "ui": {
-          "title": "Быстрый старт",
+          "title": "Краткое руководство",
           "subtitle": "Используйте руководство быстрого старта, чтобы узнать обо всех возможностях MoneyMatter.",
           "dismissButton": "Скрыть навсегда",
           "dismissConfirmTitle": "Скрыть «Быстрый старт»?",

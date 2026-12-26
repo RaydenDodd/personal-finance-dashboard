@@ -5,6 +5,7 @@ import DocsLink from '@/components/common/docs-link.vue';
 import ResponsiveAlertDialog from '@/components/common/responsive-alert-dialog.vue';
 import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
 import AccountMultiSelectField from '@/components/fields/account-multi-select-field.vue';
+import CategoryMultiSelectField from '@/components/fields/category-multi-select-field.vue';
 import FieldLabel from '@/components/fields/components/field-label.vue';
 import InputField from '@/components/fields/input-field.vue';
 import { Button } from '@/components/lib/ui/button';
@@ -31,13 +32,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
-import {
-  BUDGET_POOL_ENABLED,
-  CARRY_POLICY_OPTIONS,
-  cadenceLabel,
-  isAttachableAccount,
-  trashedPlansOf,
-} from '../helpers';
+import { CARRY_POLICY_OPTIONS, cadenceLabel, isAttachableAccount, trashedPlansOf } from '../helpers';
 import DeletedPlansDialog from './deleted-plans-dialog.vue';
 
 // Each save returns the full plan into the cache, so one scope runs them in order and the last response wins.
@@ -260,7 +255,21 @@ const submitAccounts = ({ accountIds }: { accountIds: string[] }) => {
         </div>
       </div>
 
-      <div v-if="BUDGET_POOL_ENABLED" class="grid gap-3">
+      <div class="grid gap-1">
+        <CategoryMultiSelectField
+          :model-value="plan.plan.ignoredCategoryIds"
+          :label="$t('budgetPlans.settings.ignoredCategoriesLabel')"
+          :placeholder="$t('budgetPlans.settings.ignoredCategoriesPlaceholder')"
+          :disabled="isPatching"
+          cover-subtree
+          @update:model-value="(ignoredCategoryIds) => patchPlan({ planId, payload: { ignoredCategoryIds } })"
+        />
+        <p class="text-muted-foreground text-xs">
+          {{ $t('budgetPlans.settings.ignoredCategoriesHint') }}
+        </p>
+      </div>
+
+      <div class="grid gap-3">
         <div class="grid gap-1">
           <div class="flex items-center justify-between gap-3">
             <Label for="budget-pool" class="cursor-pointer text-sm font-normal">
@@ -294,6 +303,39 @@ const submitAccounts = ({ accountIds }: { accountIds: string[] }) => {
             {{ $t('budgetPlans.pool.zeroSumHint') }}
             <DocsLink path="/budgeting/ready-to-assign/#keep-ready-to-assign-at-0" class="text-xs" />
           </p>
+        </div>
+
+        <div v-if="plan.plan.poolFrom !== null" class="grid gap-1">
+          <div class="flex items-center justify-between gap-3">
+            <Label for="budget-expected-recurring-income" class="cursor-pointer text-sm font-normal">
+              {{ $t('budgetPlans.pool.includeExpectedRecurringIncomeLabel') }}
+            </Label>
+            <Switch
+              id="budget-expected-recurring-income"
+              aria-describedby="budget-expected-recurring-income-hint"
+              :model-value="plan.plan.includeExpectedRecurringIncome"
+              :disabled="isPatching"
+              @update:model-value="
+                (value) => patchPlan({ planId, payload: { includeExpectedRecurringIncome: Boolean(value) } })
+              "
+            />
+          </div>
+          <i18n-t
+            id="budget-expected-recurring-income-hint"
+            keypath="budgetPlans.pool.includeExpectedRecurringIncomeHint"
+            tag="p"
+            class="text-muted-foreground text-xs"
+          >
+            <template #recurringPayments>
+              <RouterLink
+                :to="{ name: ROUTES_NAMES.plannedSubscriptions }"
+                class="text-primary-text underline underline-offset-2"
+                @click="isOpen = false"
+              >
+                {{ $t('navigation.planned.subscriptions') }}
+              </RouterLink>
+            </template>
+          </i18n-t>
         </div>
       </div>
 

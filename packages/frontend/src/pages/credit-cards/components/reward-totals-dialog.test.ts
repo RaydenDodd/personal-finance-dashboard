@@ -8,7 +8,8 @@ import RewardTotalsDialog from './reward-totals-dialog.vue';
 vi.mock('@/composable/formatters', () => ({
   useFormatCurrency: () => ({
     formatBaseCurrency: (amount: number) => '$' + amount.toFixed(2),
-    formatAmountByCurrencyCode: (amount: number, currency: string) => currency + ' ' + amount.toFixed(2),
+    formatAmountByCurrencyCode: ({ amount, currencyCode }: { amount: number; currencyCode: string }) =>
+      currencyCode + ' ' + amount.toFixed(2),
   }),
 }));
 

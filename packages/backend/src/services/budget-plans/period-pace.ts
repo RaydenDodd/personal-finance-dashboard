@@ -1,7 +1,9 @@
 import { BudgetPlanLinePace, TRANSACTION_TYPES } from '@bt/shared/types';
 import { toUtcDateString } from '@common/utils/date';
 import BudgetPlans from '@models/budget-plans.model';
-import { scheduleDatesInRange } from '@services/subscriptions/get-upcoming-payments';
+import Subscriptions from '@models/subscriptions.model';
+import { unskippedScheduleDates } from '@services/subscriptions/get-upcoming-payments';
+import { convertSubscriptionAmount } from '@services/subscriptions/recurring-occurrences';
 
 import { getPlanDailyActivity } from './activity/get-plan-activity';
 import { FoldedPeriodView, lineOwnerResolver, periodMembership } from './fold/fold-plan';
@@ -14,7 +16,7 @@ import {
   schedulePercent,
 } from './fold/line-pace';
 import type { FoldInput } from './get-period-view';
-import { findPlanSubscriptions, planAccountIds, subscriptionAmountInPlanCurrency } from './get-scheduled';
+import { planSubscriptionsWhere } from './get-scheduled';
 
 const HISTORY_PERIODS = 3;
 
@@ -39,7 +41,7 @@ const priorSpend = async ({
   timezone: string;
 }): Promise<Map<string, PriorPeriodSpend[]>> => {
   const periods = foldInput.periods.slice(Math.max(0, index - HISTORY_PERIODS), index);
-  const rows = await getPlanDailyActivity({ plan, periods, timezone });
+  const rows = await getPlanDailyActivity({ plan, periods, decimals: foldInput.decimals, timezone });
 
   const byLine = new Map<string, PriorPeriodSpend[]>();
   for (const period of periods) {
@@ -62,41 +64,60 @@ const priorSpend = async ({
   return byLine;
 };
 
-/** Cents per line, expense positive, for every scheduled date of the period, paid ones included. */
+/**
+ * Minor units per line, expense positive, for every scheduled date of the period:
+ * paid ones included, skipped ones left out.
+ */
 const scheduledOccurrences = async ({
   plan,
+  accountIds,
   start,
   end,
   ownerOf,
   lineIds,
   today,
+  decimals,
 }: {
   plan: BudgetPlans;
+  accountIds: string[];
   start: string;
   end: string;
   ownerOf: OwnerOf;
   lineIds: Set<string>;
   today: string;
+  /** The plan currency's decimals. */
+  decimals: number;
 }): Promise<Map<string, { date: string; amount: number }[]>> => {
-  const subscriptions = await findPlanSubscriptions({ plan, accountIds: await planAccountIds({ plan }) });
+  const subscriptions = await Subscriptions.findAll({
+    where: {
+      ...planSubscriptionsWhere({ plan, accountIds }),
+      transactionType: TRANSACTION_TYPES.expense,
+    },
+  });
+  const datesOf = await unskippedScheduleDates({ subscriptions, from: start, until: end });
 
   const byLine = new Map<string, { date: string; amount: number }[]>();
   for (const subscription of subscriptions) {
-    if (subscription.transactionType !== TRANSACTION_TYPES.expense || subscription.categoryId === null) continue;
+    if (subscription.categoryId === null) continue;
     const lineId = ownerOf(subscription.categoryId);
     if (lineId === null || !lineIds.has(lineId)) continue;
 
-    const dates = scheduleDatesInRange({ subscription, from: start, until: end });
+    const dates = datesOf.get(subscription.id) ?? [];
     if (!dates.length) continue;
-    const amount = await subscriptionAmountInPlanCurrency({
-      plan,
-      subscription,
+    const amount = await convertSubscriptionAmount({
+      userId: plan.userId,
+      subscriptionId: subscription.id,
       amount: subscription.expectedAmount!,
-      today,
+      currencyCode: subscription.expectedCurrencyCode ?? plan.currencyCode,
+      quoteCode: plan.currencyCode,
+      date: today,
     });
     if (!amount) continue;
 
-    byLine.set(lineId, [...(byLine.get(lineId) ?? []), ...dates.map((date) => ({ date, amount: amount.toCents() }))]);
+    byLine.set(lineId, [
+      ...(byLine.get(lineId) ?? []),
+      ...dates.map((date) => ({ date, amount: amount.toMinorUnits({ decimals }) })),
+    ]);
   }
   return byLine;
 };
@@ -107,6 +128,7 @@ const scheduledOccurrences = async ({
  */
 export const periodPaces = async ({
   plan,
+  accountIds,
   foldInput,
   index,
   view,
@@ -114,6 +136,7 @@ export const periodPaces = async ({
   timezone,
 }: {
   plan: BudgetPlans;
+  accountIds: string[];
   foldInput: FoldInput;
   index: number;
   view: FoldedPeriodView;
@@ -123,8 +146,10 @@ export const periodPaces = async ({
   const paces = new Map<string, BudgetPlanLinePace>();
   const funded = new Map(
     view.lines
+      // An auto-covered line is fully spent by definition, so a pace would always read as ahead.
+      .filter((line) => line.autoAssigned === 0)
       .map((line) => [line.lineId, Math.max(0, line.carriedIn) + Math.max(0, line.assigned)] as const)
-      .filter(([, cents]) => cents > 0),
+      .filter(([, amount]) => amount > 0),
   );
   if (!view.period.isCurrent || !funded.size) return paces;
 
@@ -141,11 +166,13 @@ export const periodPaces = async ({
   const scheduled = rest.size
     ? await scheduledOccurrences({
         plan,
+        accountIds,
         start,
         end,
         ownerOf: ownerResolverAt({ foldInput, start }),
         lineIds: rest,
         today,
+        decimals: foldInput.decimals,
       })
     : new Map<string, { date: string; amount: number }[]>();
 

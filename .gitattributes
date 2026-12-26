@@ -1,3 +1,4 @@
 # Shell entrypoints and byte-hashed MCP skill assets must remain portable.
 *.sh text eol=lf
 packages/frontend/public/skills/** text eol=lf
+packages/frontend/public/.well-known/** text eol=lf

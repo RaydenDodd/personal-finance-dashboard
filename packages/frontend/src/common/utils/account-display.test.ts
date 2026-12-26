@@ -33,6 +33,10 @@ const makeAccount = (overrides: Partial<AccountModel> = {}): AccountModel => ({
   logoIcon: null,
   logoImageId: null,
   bankSeamAt: null,
+  externalUrl: null,
+  purchasePrice: null,
+  otherPurchaseCosts: null,
+  purchaseDate: null,
   ...overrides,
 });
 

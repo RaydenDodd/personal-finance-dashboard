@@ -85,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { currentTheme } from '@/common/utils/color-theme';
+import { themeSignature } from '@/common/utils/color-theme';
 import { ACCOUNT_CATEGORIES_TRANSLATION_KEYS } from '@/common/const/account-categories-verbose';
 import {
   ChartTooltip,
@@ -101,6 +101,7 @@ import { STACKED_CHART_STYLE } from '@/composable/charts/stacked-chart';
 import { nearestChartBucket } from '@/composable/charts/chart-hit-testing';
 import { useFormatCurrency } from '@/composable/formatters';
 import { useDateLocale } from '@/composable/use-date-locale';
+import { areAmountsHidden, maskAmountText } from '@/js/helpers/formatters';
 import {
   type NetWorthHistoryGranularity,
   type NetWorthLiabilityKind,
@@ -238,7 +239,7 @@ const formatAxisValue = (value: number) =>
  * and a genuinely positive value (overpaid loan or card) keeps an explicit "+".
  */
 const formatLiabilityValue = (value: number): string => {
-  if (value > 0) return `+${formatBaseCurrency(value)}`;
+  if (value > 0) return maskAmountText({ text: `+${formatBaseCurrency(value)}` });
   return formatBaseCurrency(value);
 };
 
@@ -646,7 +647,8 @@ watch(
     () => props.averageOwed,
     () => props.zoomLiabilitiesScale,
     locale,
-    currentTheme,
+    themeSignature,
+    areAmountsHidden,
   ],
   renderChart,
   {

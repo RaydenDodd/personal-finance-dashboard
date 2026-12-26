@@ -1,5 +1,6 @@
 import { recordId } from '@common/lib/zod/custom-types';
 import { createController } from '@controllers/helpers/controller-factory';
+import { requestTimezone } from '@controllers/helpers/request-timezone';
 import { queueCsvImport } from '@services/import-export/csv-import/csv-import-queue';
 import { z } from 'zod';
 
@@ -25,13 +26,12 @@ export const executeImportController = createController(
       defaultAccountId: recordId().optional(),
       defaultCategoryId: recordId().optional(),
       timezone: z.string().optional(),
-      skippedAfterBankSeam: z.number().int().nonnegative().optional(),
       // Shared balance-recalculation fields (`recalculateBalance`), tied to
       // `ImportExecuteRequestBase` by a drift guard in `./shared-schemas`.
       ...importExecuteRequestBaseSchema.shape,
     }),
   }),
-  async ({ user, body }) => {
+  async ({ user, body, req }) => {
     const {
       fileContent,
       delimiter,
@@ -45,7 +45,6 @@ export const executeImportController = createController(
       defaultCategoryId,
       timezone,
       recalculateBalance,
-      skippedAfterBankSeam,
     } = body;
 
     const jobId = await queueCsvImport({
@@ -60,9 +59,8 @@ export const executeImportController = createController(
       skipUnpriceableIndices,
       defaultAccountId,
       defaultCategoryId,
-      timezone,
+      timezone: timezone ?? (await requestTimezone({ req })),
       recalculateBalance,
-      skippedAfterBankSeam,
     });
 
     return {

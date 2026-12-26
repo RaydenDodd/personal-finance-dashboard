@@ -11,7 +11,9 @@ const rewards = inject(transactionRewardsKey, null);
 const reward = computed(() => rewards?.value.get(props.transactionId));
 const { formatAmountByCurrencyCode } = useFormatCurrency();
 const rate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const displayAmount = computed(() => formatAmountByCurrencyCode(reward.value?.cashBack ?? 0, 'USD'));
+const displayAmount = computed(() =>
+  formatAmountByCurrencyCode({ amount: reward.value?.cashBack ?? 0, currencyCode: 'USD' }),
+);
 const displayRate = computed(() => (reward.value ? `${rate.format(displayedRewardRate(reward.value))}%` : ''));
 const displayEffectiveRate = computed(() => (reward.value ? `${rate.format(reward.value.rate)}%` : ''));
 const displayPotentialRate = computed(() => (reward.value ? `${rate.format(reward.value.potentialRate)}%` : ''));
@@ -20,7 +22,7 @@ const description = computed(() => {
   if (!item) return '';
   const basis = item.verified ? 'Issuer-verified cash back' : 'Estimated cash back';
   const overCap = item.overCapSpend
-    ? `${formatAmountByCurrencyCode(item.overCapSpend, 'USD')} above the bonus cap`
+    ? `${formatAmountByCurrencyCode({ amount: item.overCapSpend, currencyCode: 'USD' })} above the bonus cap`
     : '';
   const activity =
     item.issuerActivityPoints === undefined
@@ -85,7 +87,9 @@ const description = computed(() => {
     </div>
     <div v-if="reward.overCapSpend">
       <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.spendAboveCap') }}</dt>
-      <dd class="font-medium">{{ formatAmountByCurrencyCode(reward.overCapSpend, 'USD') }}</dd>
+      <dd class="font-medium">
+        {{ formatAmountByCurrencyCode({ amount: reward.overCapSpend, currencyCode: 'USD' }) }}
+      </dd>
     </div>
     <div v-if="reward.issuerActivityPoints !== undefined">
       <dt class="text-muted-foreground">{{ $t('dialogs.manageTransaction.rewards.issuerPoints') }}</dt>

@@ -11,12 +11,16 @@ import {
 import {
   getOppositeTxType,
   getTxTypeFromFormType,
+  getFormLoanPayment,
+  getTransferLoanPayment,
   resolveFormIsPlanned,
   resolveOriginalCurrencyPair,
 } from '../helpers';
 import { type FormSplit, UI_FORM_STRUCT } from '../types';
 import { formLegsToPaymentLegs } from './payment-legs';
+import { toRefundsTargets } from './refund-shares';
 import { resolveFormLocation } from './resolve-form-location';
+import { buildOppositeLeg, getSplittableFields, isFieldSplit } from './transfer-sides';
 
 /**
  * Converts form splits to API split format
@@ -30,6 +34,7 @@ const formSplitsToApiSplits = (splits: FormSplit[] | undefined): SplitInput[] | 
       categoryId: split.category!.id,
       amount: split.amount as number,
       note: split.note || undefined,
+      tagIds: split.tagIds,
     }));
 };
 
@@ -45,6 +50,7 @@ export const prepareTxCreationParams = ({
   const { amount, note, time, type: formTxType, paymentType, account, toAccount, category } = form;
 
   const accountId = account!.id;
+  const loanPayment = isTransferTx ? null : getFormLoanPayment({ form });
 
   const creationParams: Parameters<typeof createTransaction>[0] = {
     amount: amount!,
@@ -63,21 +69,19 @@ export const prepareTxCreationParams = ({
     tagIds: form.tagIds ?? [],
   };
 
-  // Only forward the refund link when its counterpart opposes the form's type —
+  // Only forward refund links whose counterpart opposes the form's type —
   // the backend rejects a same-type link (422), so a stale post-toggle selection
   // must not be sent. A plan carries no refund link either.
   const expectedRefundType = getOppositeTxType(getTxTypeFromFormType(formTxType));
-  const refundTarget = form.refundsTx?.[0];
+  const refundLinks = form.refundsTx ?? [];
+  const refundsTargets = toRefundsTargets({ links: refundLinks });
   if (
-    refundTarget &&
-    refundTarget.transaction.transactionType === expectedRefundType &&
-    !resolveFormIsPlanned({ form })
+    refundsTargets.length &&
+    refundLinks.every((link) => link.transaction.transactionType === expectedRefundType) &&
+    !resolveFormIsPlanned({ form }) &&
+    !loanPayment
   ) {
-    creationParams.refundForTxId = refundTarget.transaction.id;
-    if (refundTarget.splitId) {
-      creationParams.refundForSplitId = refundTarget.splitId as RecordId;
-    }
-    if (refundTarget.amount != null) creationParams.refundForAmount = refundTarget.amount;
+    creationParams.refundsTargets = refundsTargets;
   }
 
   if (form.excludeFromStats) {
@@ -93,31 +97,50 @@ export const prepareTxCreationParams = ({
   // // everything that is below...
   if (isTransferTx) {
     creationParams.destinationAccountId = toAccount!.id;
-    creationParams.destinationAmount = isCurrenciesDifferent ? form.targetAmount! : amount!;
+    const transferLoan = getTransferLoanPayment({ form });
+    creationParams.destinationAmount = isCurrenciesDifferent
+      ? form.targetAmount!
+      : (transferLoan?.principal ?? amount!);
+    const isLoanDestination = toAccount!.accountCategory === ACCOUNT_CATEGORIES.loan;
     // Destination is loan-category → stamp transfer_to_loan so reports can
     // isolate loan payments without joining through the destination account.
-    creationParams.transferNature =
-      toAccount!.accountCategory === ACCOUNT_CATEGORIES.loan
-        ? TRANSACTION_TRANSFER_NATURE.transfer_to_loan
-        : TRANSACTION_TRANSFER_NATURE.common_transfer;
+    creationParams.transferNature = isLoanDestination
+      ? TRANSACTION_TRANSFER_NATURE.transfer_to_loan
+      : TRANSACTION_TRANSFER_NATURE.common_transfer;
+    // A loan payment is spending, so it carries a category; a plain transfer has none.
+    if (isLoanDestination && category) creationParams.categoryId = category.id;
+    if (transferLoan?.countPrincipalAsSpending !== undefined) {
+      creationParams.countPrincipalAsSpending = transferLoan.countPrincipalAsSpending;
+    }
+    if (transferLoan?.interest != null) {
+      creationParams.loanInterest = transferLoan.interest;
+    }
   } else {
     if (!category) {
       throw new Error('A non-transfer transaction cannot be created without a category');
     }
     creationParams.categoryId = category.id;
+  }
 
-    // Add splits for non-transfer transactions
+  if (loanPayment) {
+    creationParams.transferNature = TRANSACTION_TRANSFER_NATURE.transfer_to_loan;
+    creationParams.destinationAccountId = loanPayment.account.id;
+    if (loanPayment.kind === 'cross-currency') {
+      creationParams.destinationAmount = loanPayment.amountApplied!;
+    } else {
+      creationParams.destinationAmount = loanPayment.principal!;
+      if (loanPayment.countPrincipalAsSpending !== undefined) {
+        creationParams.countPrincipalAsSpending = loanPayment.countPrincipalAsSpending;
+      }
+      if (loanPayment.interest != null) creationParams.loanInterest = loanPayment.interest;
+    }
+  } else if (!isTransferTx) {
     const apiSplits = formSplitsToApiSplits(form.splits);
     if (apiSplits && apiSplits.length > 0) {
       creationParams.splits = apiSplits;
     }
 
-    // Manual Payee assignment from the dialog also locks the row server-side
-    // so future provider syncs leave it alone.
-    if (form.payeeId !== undefined && form.payeeId !== null) {
-      creationParams.payeeId = form.payeeId as RecordId;
-      creationParams.payeeLocked = true;
-    }
+    if (form.linkedAssetId) creationParams.linkedAssetId = form.linkedAssetId;
 
     if (resolveFormIsPlanned({ form })) {
       creationParams.isPlanned = true;
@@ -134,6 +157,23 @@ export const prepareTxCreationParams = ({
       mainCurrencyCode: form.account?.currencyCode,
     });
     if (paymentLegs.length) creationParams.paymentLegs = paymentLegs;
+  }
+
+  const splittableFields = getSplittableFields({ form });
+  if (splittableFields.includes('category') && form.transferCategory) {
+    creationParams.categoryId = form.transferCategory.id;
+  }
+  // Manual Payee assignment from the dialog also locks the row server-side
+  // so future provider syncs leave it alone.
+  if (form.payeeId && (!isTransferTx || splittableFields.includes('payee'))) {
+    creationParams.payeeId = form.payeeId as RecordId;
+    creationParams.payeeLocked = true;
+  }
+  const oppositeLeg = buildOppositeLeg({ form, side: 'to' });
+  if (oppositeLeg) {
+    // Left out, an untouched payment type falls back to the destination account's default.
+    if (!form.paymentTypeUserTouched && !isFieldSplit({ form, field: 'paymentType' })) delete oppositeLeg.paymentType;
+    creationParams.oppositeLeg = oppositeLeg;
   }
 
   // Handle transfer_out_wallet

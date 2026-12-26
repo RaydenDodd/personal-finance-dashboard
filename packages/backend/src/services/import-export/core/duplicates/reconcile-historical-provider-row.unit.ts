@@ -1,3 +1,4 @@
+import { asCents } from '@bt/shared/types';
 import { TRANSACTION_TYPES } from '@bt/shared/types';
 import { Money } from '@common/types/money';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -21,7 +22,7 @@ const historical = ({ id = 'historical-1', description = 'River Cafe', signed = 
   accountId: 'owned-card',
   originalId: `history:${id}`,
   time: new Date('2024-12-31T12:00:00Z'),
-  amount: Money.fromCents(Math.abs(signed)),
+  amount: Money.fromCents(asCents(Math.abs(signed))),
   transactionType: signed < 0 ? TRANSACTION_TYPES.expense : TRANSACTION_TYPES.income,
   note: description,
   categoryId: 'owner-corrected-category',
@@ -48,7 +49,7 @@ const incoming = () => ({
   accountId: 'owned-card',
   userId: 1,
   originalId: 'provider-transaction-1',
-  amount: Money.fromCents(1250),
+  amount: Money.fromCents(asCents(1250)),
   transactionType: TRANSACTION_TYPES.expense,
   time: new Date('2024-12-31T18:00:00Z'),
   description: 'TST* River Cafe',
@@ -63,15 +64,15 @@ beforeEach(() => {
 });
 
 describe('later provider synchronization against historical imports', () => {
-  it('queries stored integer cents when a provider sends a fractional-dollar amount', async () => {
+  it('queries stored decimal values when a provider sends a fractional-dollar amount', async () => {
     await reconcileHistoricalProviderRow({ ...incoming(), amount: Money.fromDecimal('7.71') });
     const filter = jest.mocked(findTransactions).mock.calls.at(-1)![0].where;
     const database = new Sequelize('postgres://unit:unit@localhost/unit_tests', { logging: false });
     try {
       const generator = (database.getQueryInterface() as any).queryGenerator;
       const sql = generator.whereQuery(filter);
-      expect(sql).toContain('"Transactions"."amount" = 771');
-      expect(sql).not.toContain('7.71');
+      expect(sql).toContain(`"Transactions"."amount" = '7.71'`);
+      expect(sql).not.toContain('= 771');
     } finally {
       await database.close();
     }

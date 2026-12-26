@@ -11,6 +11,7 @@ import {
 } from '@/api/subscriptions';
 import { loadTransactionById } from '@/api/transactions';
 import { VUE_QUERY_CACHE_KEYS, VUE_QUERY_GLOBAL_PREFIXES } from '@/common/const';
+import CurrencyIcon from '@/components/common/currency-icon.vue';
 import ResourceNotFound from '@/components/common/resource-not-found.vue';
 import ResponsiveAlertDialog from '@/components/common/responsive-alert-dialog.vue';
 import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
@@ -26,7 +27,7 @@ import { useInvalidateSubscriptionQueries } from '@/composable/data-queries/subs
 import { CUSTOM_BREAKPOINTS, useWindowBreakpoints } from '@/composable/window-breakpoints';
 import { useFormatCurrency } from '@/composable/formatters';
 import { ApiErrorResponseError, isNotFoundError } from '@/js/errors';
-import { getCurrencyIcon } from '@/js/helpers/currencyImage';
+import { maskAmountText } from '@/js/helpers/formatters';
 import { captureException } from '@/lib/sentry';
 import { ROUTES_NAMES } from '@/routes';
 import { useTagsStore } from '@/stores';
@@ -40,6 +41,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useNow } from '@vueuse/core';
 import { format, parseISO } from 'date-fns';
 import {
+  CalendarClockIcon,
   CheckIcon,
   CirclePauseIcon,
   EditIcon,
@@ -65,8 +67,10 @@ import EditBasicsDialog from './components/edit-basics-dialog.vue';
 import EditOrganizeDialog from './components/edit-organize-dialog.vue';
 import EditScheduleDialog from './components/edit-schedule-dialog.vue';
 import LinkedTransactionsSection from './components/linked-transactions-section.vue';
+import MovePeriodDialog from './components/move-period-dialog.vue';
 import SubscriptionMarkPaidDialog from './components/subscription-mark-paid-dialog.vue';
 import SubscriptionTypeBadge from './components/subscription-type-badge.vue';
+import { getMovedFrom, getPeriodMoveWindow, isConsumed } from './period-schedule';
 import { daysUntilDue, hasUpcomingDue } from './subscription-due-status';
 import { formatFrequency, getTransactionTypePrefix, getTransactionTypeStyles } from './utils';
 
@@ -115,8 +119,6 @@ watch(
   { immediate: true },
 );
 
-const currencyFlagFailed = ref(false);
-
 const isActionsOpen = ref(false);
 const isBasicsEditorOpen = ref(false);
 const isScheduleEditorOpen = ref(false);
@@ -149,10 +151,9 @@ const handleToggleActive = async () => {
 const handleDelete = async () => {
   try {
     await deleteSubscription({ id: subscriptionId.value });
-    queryClient.invalidateQueries({ queryKey: VUE_QUERY_CACHE_KEYS.subscriptionsList });
-    queryClient.invalidateQueries({ queryKey: VUE_QUERY_CACHE_KEYS.subscriptionsSummary });
     addSuccessNotification(t('planned.subscriptions.deleteSuccess'));
-    router.push({ name: ROUTES_NAMES.plannedSubscriptions });
+    await router.push({ name: ROUTES_NAMES.plannedSubscriptions });
+    invalidateSubscriptionQueries();
   } catch {
     addErrorNotification(t('planned.subscriptions.deleteError'));
   } finally {
@@ -212,7 +213,9 @@ const KIND_LABEL_KEYS: Record<SUBSCRIPTION_TYPES, string> = {
 const formattedAmount = computed(() => {
   const sub = subscription.value;
   if (!sub?.expectedAmount || !sub.expectedCurrencyCode) return null;
-  return `${getTransactionTypePrefix(sub.transactionType)}${formatAmountByCurrencyCode(sub.expectedAmount, sub.expectedCurrencyCode)}`;
+  return maskAmountText({
+    text: `${getTransactionTypePrefix(sub.transactionType)}${formatAmountByCurrencyCode({ amount: sub.expectedAmount, currencyCode: sub.expectedCurrencyCode })}`,
+  });
 });
 
 const remindersSummary = computed(() => {
@@ -289,7 +292,7 @@ const installmentProgress = computed(() => {
   const percent = isCompleted.value ? 100 : total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
   const remainingTotal =
     sub.expectedAmount != null && sub.expectedCurrencyCode != null
-      ? formatAmountByCurrencyCode(remaining * sub.expectedAmount, sub.expectedCurrencyCode)
+      ? formatAmountByCurrencyCode({ amount: remaining * sub.expectedAmount, currencyCode: sub.expectedCurrencyCode })
       : null;
 
   return { total, paid, remaining, percent, remainingTotal };
@@ -375,10 +378,6 @@ function isStatusActionable({ status }: { status: string }): boolean {
   return status === SUBSCRIPTION_PERIOD_STATUSES.upcoming || status === SUBSCRIPTION_PERIOD_STATUSES.overdue;
 }
 
-function isStatusRevertable({ status }: { status: string }): boolean {
-  return status === SUBSCRIPTION_PERIOD_STATUSES.paid || status === SUBSCRIPTION_PERIOD_STATUSES.skipped;
-}
-
 // Mark paid dialog
 const markPaidRef = ref<InstanceType<typeof SubscriptionMarkPaidDialog>>();
 const isMarkingPaid = computed(() => markPaidRef.value?.isPending ?? false);
@@ -403,6 +402,20 @@ const { mutate: skipMutation, isPending: isSkipping } = useMutation({
     addErrorNotification(message ?? t('planned.subscriptions.periods.notifications.skipFailed'));
   },
 });
+
+// Move period
+const isMoveDialogOpen = ref(false);
+/** Hidden when no day is free, as for a payment overdue past the date of the next one. */
+const canMoveUpcoming = computed(() => {
+  const period = upcomingPeriod.value;
+  if (!period || !subscription.value) return false;
+  const { min, max, planned } = getPeriodMoveWindow({ subscription: subscription.value, period, now: now.value });
+  return min <= max || planned !== period.dueDate;
+});
+
+const movedFrom = ({ period }: { period: SubscriptionPeriodModel }) =>
+  getMovedFrom({ period, weekendShift: subscription.value?.weekendShift ?? null });
+const upcomingMovedFrom = computed(() => upcomingPeriod.value && movedFrom({ period: upcomingPeriod.value }));
 
 // Unlink period transaction
 const { mutate: unlinkPeriodMutation, isPending: isUnlinkingPeriod } = useMutation({
@@ -461,7 +474,7 @@ const isPeriodActionPending = computed(
 
 // Open the transaction linked to a period in the canonical manage-transaction dialog.
 const isMobileView = useWindowBreakpoints(CUSTOM_BREAKPOINTS.uiMobile);
-const { isDialogVisible, dialogProps, isCompactDialog, handleRecordClick, closeDialog } = useManageTransactionDialog();
+const { isDialogVisible, dialogProps, handleRecordClick, closeDialog } = useManageTransactionDialog();
 const isOpeningTransaction = ref(false);
 
 async function openTransaction({ transactionId }: { transactionId: string }) {
@@ -536,7 +549,7 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
               : $t('planned.subscriptions.resumeSubscription')
           }}
         </Button>
-        <Button variant="destructive" size="sm" @click="isDeleteDialogOpen = true">
+        <Button variant="outline-destructive" size="sm" @click="isDeleteDialogOpen = true">
           <Trash2Icon class="size-4" />
           {{ $t('planned.subscriptions.deleteSubscription') }}
         </Button>
@@ -613,14 +626,7 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
               <dt class="text-muted-foreground">{{ $t('planned.subscriptions.form.currencyLabel') }}</dt>
               <dd class="flex items-center gap-1.5 text-right font-medium">
                 <template v-if="subscription.expectedCurrencyCode">
-                  <img
-                    v-if="!currencyFlagFailed"
-                    :src="getCurrencyIcon(subscription.expectedCurrencyCode)"
-                    :alt="subscription.expectedCurrencyCode"
-                    class="size-3.5 shrink-0 rounded-[2px]"
-                    loading="lazy"
-                    @error="currencyFlagFailed = true"
-                  />
+                  <CurrencyIcon :code="subscription.expectedCurrencyCode" size="size-3.5" />
                   {{ subscription.expectedCurrencyCode }}
                 </template>
                 <template v-else>–</template>
@@ -697,7 +703,13 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
           <p class="text-sm font-medium">{{ $t(AUTOMATION_MODE_LABEL_KEYS[automationMode]) }}</p>
           <p class="text-muted-foreground mt-0.5 text-sm">
             <template v-if="automationMode === AUTOMATION_MODES.match">
-              {{ $t('planned.subscriptions.form.rulesCount', { count: subscription.matchingRules.rules.length }) }}
+              {{
+                $t(
+                  'planned.subscriptions.form.rulesCount',
+                  { count: subscription.matchingRules.rules.length },
+                  subscription.matchingRules.rules.length,
+                )
+              }}
             </template>
             <template v-else-if="automationMode === AUTOMATION_MODES.record">
               {{
@@ -858,9 +870,23 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
                 })
               }}
             </template>
+            <span v-if="upcomingMovedFrom" class="text-muted-foreground">
+              ·
+              {{
+                $t('planned.subscriptions.periods.movedFrom', {
+                  date: format(parseISO(upcomingMovedFrom), 'MMM d'),
+                })
+              }}
+            </span>
           </p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <DesktopOnlyTooltip v-if="canMoveUpcoming" :content="$t('planned.subscriptions.periods.tooltips.move')">
+            <Button variant="ghost" size="sm" :disabled="isPeriodActionPending" @click="isMoveDialogOpen = true">
+              <CalendarClockIcon class="size-4" />
+              {{ $t('planned.subscriptions.periods.actions.move') }}
+            </Button>
+          </DesktopOnlyTooltip>
           <DesktopOnlyTooltip :content="$t('planned.subscriptions.periods.tooltips.skip')">
             <Button
               variant="ghost"
@@ -918,6 +944,13 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
                 <div>
                   <p class="text-sm font-medium">
                     {{ $t('planned.subscriptions.periods.dueOn', { date: period.dueDate }) }}
+                  </p>
+                  <p v-if="movedFrom({ period })" class="text-muted-foreground text-xs">
+                    {{
+                      $t('planned.subscriptions.periods.movedFrom', {
+                        date: format(parseISO(movedFrom({ period })!), 'PP'),
+                      })
+                    }}
                   </p>
                   <p v-if="period.paidAt" class="text-muted-foreground text-xs">
                     {{ $t('planned.subscriptions.periods.paidAt', { date: format(new Date(period.paidAt), 'PP') }) }}
@@ -988,7 +1021,7 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
                   </Button>
                 </DesktopOnlyTooltip>
                 <DesktopOnlyTooltip
-                  v-if="isStatusRevertable({ status: period.status })"
+                  v-if="isConsumed(period)"
                   :content="$t('planned.subscriptions.periods.tooltips.revert')"
                 >
                   <Button variant="ghost" size="sm" :disabled="isPeriodActionPending" @click="revertTarget = period">
@@ -1013,6 +1046,14 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
     <EditScheduleDialog v-model:open="isScheduleEditorOpen" :subscription="subscription" />
     <EditAutomationDialog v-model:open="isAutomationEditorOpen" :subscription="subscription" />
     <EditOrganizeDialog v-model:open="isOrganizeEditorOpen" :subscription="subscription" />
+
+    <MovePeriodDialog
+      v-if="upcomingPeriod"
+      v-model:open="isMoveDialogOpen"
+      :subscription="subscription"
+      :period="upcomingPeriod"
+      :now="now"
+    />
 
     <!-- Delete Confirmation -->
     <ResponsiveAlertDialog
@@ -1104,7 +1145,7 @@ async function openTransaction({ transactionId }: { transactionId: string }) {
     <SubscriptionMarkPaidDialog ref="markPaidRef" @paid="invalidateQueries" />
 
     <!-- Linked-transaction detail dialog -->
-    <TransactionDetailsModal v-model:open="isDialogVisible" :mobile="isMobileView" :is-compact="isCompactDialog">
+    <TransactionDetailsModal v-model:open="isDialogVisible" :mobile="isMobileView">
       <ManageTransactionDialogContent v-bind="dialogProps" @close-modal="closeDialog" />
     </TransactionDetailsModal>
   </div>

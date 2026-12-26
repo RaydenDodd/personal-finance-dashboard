@@ -1,4 +1,10 @@
-import type { BackupReferenceFileName } from '@bt/shared/types';
+import {
+  ATTACHMENT_MIME_TYPES,
+  type BackupReferenceFileName,
+  CUSTOM_SECURITY_TYPES,
+  SECURITY_PROVIDER,
+} from '@bt/shared/types';
+import { latestDateString } from '@common/utils/date';
 import { connection } from '@models/index';
 import { isRestorablePlanRow } from '@services/budget-plans/validate-cadence';
 import { Model, type ModelStatic } from 'sequelize';
@@ -18,8 +24,10 @@ export type BackupParentScope =
   | 'accounts'
   | 'categories'
   | 'payees'
+  | 'loanDetails'
   | 'portfolios'
   | 'transactions'
+  | 'transactionSplits'
   | 'transactionGroups'
   | 'transactionTemplates'
   | 'trackers'
@@ -30,7 +38,9 @@ export type BackupParentScope =
   | 'budgetPlans'
   | 'budgetLines'
   | 'trackerLines'
-  | 'goals';
+  | 'goals'
+  | 'watchlistItems'
+  | 'customSecurities';
 
 /**
  * How a table's rows are selected for the current user.
@@ -72,8 +82,6 @@ export interface BackupTableDef<Name extends string = BackupFileName> {
   selfRefOrphanValues?: Record<string, Record<string, unknown>>;
   /** Encrypted blob to blank before writing (undecryptable on another instance). */
   stripSecret?: 'bankCredentials' | 'aiKeys';
-  /** Drop a row on restore whose `currencyCode` isn't seeded on the target instance. */
-  requireSeededCurrency?: boolean;
   /** Drop a row on restore that breaks an app-level rule the DB constraints don't cover. */
   isValidRow?: (params: { row: Record<string, unknown> }) => boolean;
 }
@@ -104,13 +112,24 @@ const TABLE_DEFS = [
     restoreMode: 'zodSettings',
     stripSecret: 'aiKeys',
   },
+  // The user's own rows of the securities catalog; the shared rows travel in `reference/`.
+  {
+    fileName: 'custom-securities',
+    model: models.Securities,
+    tier: 2,
+    scope: { strategy: 'userColumn', column: 'ownerUserId' },
+    restoreMode: 'insert',
+    isValidRow: ({ row }) =>
+      row.providerName === SECURITY_PROVIDER.custom &&
+      [row.symbol, row.name].every((value) => typeof value === 'string' && value.trim() !== '') &&
+      (CUSTOM_SECURITY_TYPES as readonly unknown[]).includes(row.securityType),
+  },
   {
     fileName: 'users-currencies',
     model: models.UsersCurrencies,
     tier: 2,
     scope: { strategy: 'userColumn', column: 'userId' },
     restoreMode: 'insert',
-    requireSeededCurrency: true,
   },
   {
     fileName: 'categories',
@@ -188,6 +207,18 @@ const TABLE_DEFS = [
   },
 
   // tier 3
+  // Catalog prices stay out: they are refetched from the market-data provider, and writing them from
+  // an archive would let a crafted backup poison prices for securities other users hold.
+  {
+    fileName: 'custom-security-prices',
+    model: models.SecurityPricing,
+    tier: 3,
+    scope: { strategy: 'viaParent', fk: 'securityId', parent: 'customSecurities' },
+    restoreMode: 'insert',
+    isValidRow: ({ row }) =>
+      /^\d+(\.\d+)?$/.test(String(row.priceClose)) &&
+      String(row.date).slice(0, 10) <= latestDateString({ date: new Date() }),
+  },
   {
     fileName: 'accounts',
     model: models.Accounts,
@@ -311,8 +342,22 @@ const TABLE_DEFS = [
     scope: { strategy: 'userColumn', column: 'userId' },
     restoreMode: 'insert',
   },
+  {
+    fileName: 'tracked-securities',
+    model: models.TrackedSecurities,
+    tier: 3,
+    scope: { strategy: 'userColumn', column: 'userId' },
+    restoreMode: 'insert',
+  },
 
   // tier 4
+  {
+    fileName: 'loan-payment-tags',
+    model: models.LoanPaymentTags,
+    tier: 4,
+    scope: { strategy: 'viaParent', fk: 'loanDetailsId', parent: 'loanDetails' },
+    restoreMode: 'insert',
+  },
   {
     fileName: 'transactions',
     model: models.Transactions,
@@ -349,6 +394,27 @@ const TABLE_DEFS = [
     model: models.PortfolioBalances,
     tier: 4,
     scope: { strategy: 'viaParent', fk: 'portfolioId', parent: 'portfolios' },
+    restoreMode: 'insert',
+  },
+  {
+    fileName: 'watchlist-sections',
+    model: models.WatchlistSections,
+    tier: 4,
+    scope: { strategy: 'viaParent', fk: 'portfolioId', parent: 'portfolios' },
+    restoreMode: 'insert',
+  },
+  {
+    fileName: 'watchlist-items',
+    model: models.WatchlistItems,
+    tier: 5,
+    scope: { strategy: 'viaParent', fk: 'portfolioId', parent: 'portfolios' },
+    restoreMode: 'insert',
+  },
+  {
+    fileName: 'watchlist-alerts',
+    model: models.WatchlistAlerts,
+    tier: 6,
+    scope: { strategy: 'viaParent', fk: 'itemId', parent: 'watchlistItems' },
     restoreMode: 'insert',
   },
   {
@@ -422,6 +488,15 @@ const TABLE_DEFS = [
     tier: 5,
     scope: { strategy: 'userColumn', column: 'userId' },
     restoreMode: 'insert',
+  },
+  // Rows only: the files stay in attachment storage.
+  {
+    fileName: 'transaction-attachments',
+    model: models.TransactionAttachments,
+    tier: 5,
+    scope: { strategy: 'userColumn', column: 'userId' },
+    restoreMode: 'insert',
+    isValidRow: ({ row }) => (ATTACHMENT_MIME_TYPES as readonly unknown[]).includes(row.mimeType),
   },
   {
     fileName: 'transaction-tags',
@@ -531,6 +606,13 @@ const TABLE_DEFS = [
 
   // tier 6
   {
+    fileName: 'transaction-split-tags',
+    model: models.TransactionSplitTags,
+    tier: 6,
+    scope: { strategy: 'viaParent', fk: 'splitId', parent: 'transactionSplits' },
+    restoreMode: 'insert',
+  },
+  {
     fileName: 'subscription-period-notifications',
     model: models.SubscriptionPeriodNotifications,
     tier: 6,
@@ -554,6 +636,13 @@ const TABLE_DEFS = [
   {
     fileName: 'budget-assignments',
     model: models.BudgetAssignments,
+    tier: 6,
+    scope: { strategy: 'viaParent', fk: 'lineId', parent: 'budgetLines' },
+    restoreMode: 'insert',
+  },
+  {
+    fileName: 'budget-line-notes',
+    model: models.BudgetLineNotes,
     tier: 6,
     scope: { strategy: 'viaParent', fk: 'lineId', parent: 'budgetLines' },
     restoreMode: 'insert',
@@ -587,9 +676,9 @@ interface BackupReferenceDef {
 
 /**
  * Global catalog subset embedded under `reference/`. Not owner-scoped: dumped
- * as the exact Securities rows the user's holdings and investment transactions
- * reference (identity only), then resolve-or-create on restore. Prices are NOT
- * dumped — see SecurityPricing in BACKUP_EXCLUDED.
+ * as the exact catalog Securities rows the user's holdings and investment transactions
+ * reference (identity only), then resolve-or-create on restore. Their prices are NOT
+ * dumped — see `custom-security-prices`.
  */
 export const REFERENCE_TABLES: readonly BackupReferenceDef[] = [{ fileName: 'securities', model: models.Securities }];
 
@@ -618,18 +707,17 @@ export const BACKUP_EXCLUDED: readonly BackupExcludedDef[] = [
     model: models.PublicPortfolioConnection,
     reason: 'Contains instance-encrypted broker credentials. Reconnect Public on the target instance.',
   },
-  { model: models.Currencies, reason: 'Global ISO seed, referenced by natural code — stable across instances.' },
+  {
+    model: models.Currencies,
+    reason:
+      'Global ISO seed, referenced by natural code. A custom code is a bare stub: its definition travels in users-currencies and restore recreates the stub.',
+  },
   {
     model: models.ExchangeRates,
     reason: 'Global; self-heals via startup backfill (1999→today) plus the daily rate cron.',
   },
   { model: models.BrandLogos, reason: 'Global logo cache, re-resolved by domain string.' },
   { model: models.SecurityCurrencyCache, reason: 'Global symbol→currency cache, re-resolved on demand.' },
-  {
-    model: models.SecurityPricing,
-    reason:
-      'Global derived price history, refetched from the market-data provider. Never trusted from an uploaded backup — writing it from an archive would let a crafted backup poison prices for securities other users hold.',
-  },
   {
     model: models.BillingSubscriptions,
     reason:
@@ -639,15 +727,36 @@ export const BACKUP_EXCLUDED: readonly BackupExcludedDef[] = [
     model: models.BillingWebhookEvents,
     reason: 'Webhook dedupe markers for the Stripe and App Store accounts, meaningless outside them.',
   },
+  {
+    model: models.Gifts,
+    reason: 'Paid gift codes tied to a Stripe payment and a recipient email, not data the redeemer owns.',
+  },
+  {
+    model: models.DeviceTokens,
+    reason: 'APNs push tokens of the devices signed in to this server; a device registers again after sign-in.',
+  },
   { model: models.SignupLedger, reason: 'Global signup/trial ledger keyed by email hash, not per-user data.' },
   {
     model: models.FeatureUsages,
     reason: 'Feature-trial counters. Restoring them would hand back spent tries on every restore.',
   },
   {
-    model: models.TransactionAttachments,
+    model: models.UserActiveDays,
+    reason: "Server-side activity log for this server's own jobs, not data the user owns.",
+  },
+  {
+    model: models.UserFeedbackEmails,
+    reason: 'Record of feedback emails this server sent; restoring it elsewhere means nothing there.',
+  },
+  {
+    model: models.PushSubscriptions,
     reason:
-      'Rows point at files in attachment storage, which the backup archive does not carry — restoring rows alone would list attachments that cannot be opened. Attachments are not part of backup/restore.',
+      "Device-bound push endpoints and keys tied to one browser profile and this instance's VAPID key; restored elsewhere they would push to dead or foreign devices.",
+  },
+  {
+    model: models.ReviewItems,
+    reason:
+      'Prompts about recent rows, not data the user entered. A restore starts with an empty queue, and later syncs fill it with new rows.',
   },
 ];
 

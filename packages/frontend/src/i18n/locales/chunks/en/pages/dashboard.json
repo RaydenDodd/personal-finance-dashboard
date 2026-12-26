@@ -1,17 +1,41 @@
 {
   "dashboard": {
+    "addWidgetsDialog": {
+      "title": "Add widgets",
+      "description": "Pick the widgets to add to your dashboard.",
+      "allAdded": "Every widget is already on your dashboard."
+    },
     "editMode": {
       "customize": "Customize",
       "addWidgets": "Add widgets",
-      "emptyState": "Click Customize to add widgets",
-      "removeWidget": "Remove widget"
+      "emptyState": "Open Customize to add widgets",
+      "removeWidget": "Remove widget",
+      "layout": {
+        "density": "Density",
+        "densityTight": "Tight",
+        "densityCompact": "Compact",
+        "densityStandard": "Standard",
+        "whenMoving": "When you move a widget",
+        "placementStack": "Stack upward",
+        "placementStackHint": "Widgets float up to fill gaps",
+        "placementFree": "Free-form",
+        "placementFreeHint": "Widgets stay where you drop them",
+        "recommended": "Recommended",
+        "resetSizes": "Reset sizes",
+        "resetSizesHint": "Reset every widget to its default size"
+      }
     },
     "widgets": {
       "common": {
         "includePlanned": "Include planned transactions",
         "includePlannedTooltip": "Count pending planned transactions in this widget's numbers.",
-        "includePlannedSaveError": "Couldn't save the planned transactions setting. Please try again."
+        "includePlannedSaveError": "Couldn't save the planned transactions setting. Please try again.",
+        "includeRecurring": "Include recurring payments",
+        "includeRecurringTooltip": "Count upcoming recurring payments, from today to the end of the period, in this widget's numbers.",
+        "includeRecurringSaveError": "Couldn't save the recurring payments setting. Please try again.",
+        "scheduledForcedHint": "Global setting is applied"
       },
+      "estimatedPrices": "Some holdings have no market price for some of these days, so those days count them at what you paid.",
       "balanceTrend": {
         "title": "Balance trend",
         "balanceTypes": {
@@ -20,7 +44,8 @@
           "portfolios": "Portfolios",
           "ventures": "Ventures",
           "vehicles": "Vehicles",
-          "loans": "Loans"
+          "loans": "Loans",
+          "realAssets": "Real assets"
         },
         "tooltip": {
           "accounts": "Accounts:",
@@ -28,7 +53,8 @@
           "total": "Total:",
           "ventures": "Ventures:",
           "vehicles": "Vehicles:",
-          "loans": "Loans:"
+          "loans": "Loans:",
+          "realAssets": "Real assets:"
         },
         "today": "Today",
         "vsPreviousPeriod": "vs previous period",
@@ -38,8 +64,10 @@
         "spikePanel": {
           "accounts": "Accounts",
           "portfolios": "Portfolios",
+          "realAssets": "Real assets",
           "priceDrivenChange": "Price-driven change — transaction details coming soon",
           "noSignificantTransactions": "No significant transactions for this date.",
+          "exchangeRateChange": "No significant transactions on this date. Exchange rate movements changed the value of your foreign-currency accounts.",
           "seeAllTransactions": "See all transactions"
         },
         "spikeSettings": {
@@ -73,13 +101,17 @@
           "description": "Choose which components count toward the Total balance line.",
           "vehicles": "Vehicles",
           "ventures": "Ventures",
+          "realAssets": "Real assets",
           "loans": "Loans",
           "loansTooltip": "When on, your outstanding loan balances are subtracted from the total (true net worth). When off, loans are ignored so the total shows assets only.",
           "allIncluded": "All components",
           "excluding": "Excluding {items}"
         },
         "projection": {
-          "summary": "{amount} projected · {count} planned entry through {date} | {amount} projected · {count} planned entries through {date}"
+          "summary": "{amount} projected by {date}",
+          "incomplete": "Some scheduled payments couldn't be loaded, so the projection may be incomplete.",
+          "tooltipTotal": "Projected",
+          "unnamedPayment": "Planned transaction"
         }
       },
       "expensesStructure": {
@@ -101,7 +133,6 @@
         "showAll": "View all"
       },
       "subscriptions": {
-        "title": "Subscriptions & bills",
         "titleSubscriptions": "Subscriptions",
         "titleBills": "Bills",
         "titleAll": "Recurring payments",
@@ -168,6 +199,7 @@
         "loadFailed": "Couldn't load net worth data.",
         "components": {
           "ventures": "Ventures",
+          "realAssets": "Real assets",
           "vehicles": "Vehicles",
           "loans": "Loans"
         },
@@ -175,7 +207,8 @@
           "title": "Include in net worth",
           "loans": "Loans",
           "vehicles": "Vehicles",
-          "ventures": "Ventures"
+          "ventures": "Ventures",
+          "realAssets": "Real assets"
         },
         "trendTooltip": {
           "change": "Change",
@@ -238,6 +271,10 @@
           "critical": "Under 1 month: very little buffer",
           "low": "1–3 months: below recommended",
           "good": "3+ months: recommended range"
+        },
+        "settings": {
+          "hiddenAccountsLabel": "Hidden accounts",
+          "hiddenAccountsPlaceholder": "No hidden accounts"
         }
       },
       "assetsLiabilities": {
@@ -253,6 +290,7 @@
           "ventures": "Ventures",
           "vehicles": "Vehicles",
           "loans": "Loans",
+          "realAssets": "Real assets",
           "creditAndOverdrafts": "Credit & overdrafts"
         }
       },
@@ -298,6 +336,9 @@
             "summary": "Days with ≥{percent}% of the month's spending",
             "inputLabel": "Mark a day when it reaches",
             "hint": "Share of last month's total spending, 1–100%. Marks show in “vs last month” mode."
+          },
+          "compare": {
+            "label": "Compare with"
           },
           "saved": "Setting updated"
         }
@@ -373,6 +414,7 @@
         "remaining": "Unallocated",
         "targetTooltip": "Target: {value}%",
         "settings": {
+          "titleLabel": "Title",
           "tagsLabel": "Tags",
           "tagsPlaceholder": "Select tags",
           "targetsLabel": "Targets, %",
@@ -385,6 +427,25 @@
           "percentBaseIncome": "Income",
           "includeTransfersLabel": "Include transfers",
           "includeTransfersDescription": "Count transfers to your own accounts and portfolios as spending"
+        }
+      },
+      "trackedSecurities": {
+        "chooseSecurities": "Choose securities",
+        "empty": {
+          "title": "No securities yet",
+          "description": "Add securities to see their latest prices here."
+        },
+        "locked": {
+          "title": "Upgrade to track securities",
+          "description": "Your current plan doesn't include price tracking.",
+          "action": "See plans"
+        },
+        "dialog": {
+          "searchPlaceholder": "Search by name or ticker",
+          "hint": "Search for a stock, ETF or crypto to start tracking it.",
+          "noResults": "No securities found",
+          "searchError": "Search failed. Try again.",
+          "saveError": "Couldn't update tracked securities"
         }
       },
       "emptyState": "There are no data in selected time interval.",
@@ -491,6 +552,10 @@
         "tagAnalysis": {
           "name": "Tag analysis",
           "description": "See how your spending splits across chosen tags, like needs, wants and savings"
+        },
+        "trackedSecurities": {
+          "name": "Tracked securities",
+          "description": "Latest prices of the stocks, ETFs and crypto you pick"
         }
       }
     },
@@ -525,15 +590,13 @@
     "latestRecords": {
       "settings": {
         "excludeTitle": "Exclude transactions",
+        "excludeCategoriesDescription": "Hidden from this widget's list",
         "excludeTransfersDescription": "Hide transfers between your own accounts",
         "excludeOutOfWalletDescription": "Hide transfers to and from accounts you don't track",
         "balanceAdjustmentsTitle": "Balance adjustments",
         "excludeBalanceAdjustmentsDescription": "Hide balance adjustment transactions",
-        "plannedTitle": "Planned transactions",
-        "excludePlannedDescription": "Hide pending planned transactions from the list",
-        "scheduledTitle": "Scheduled payments",
-        "excludeScheduledDescription": "Hide upcoming and overdue subscription payments from the list",
-        "scheduledSaveError": "Failed to update scheduled payments setting",
+        "includePlannedTooltip": "Show planned transactions dated today or earlier in the list.",
+        "includeRecurringTooltip": "Show overdue recurring payments and those due in the next 3 days at the top of the list.",
         "nothingExcluded": "Nothing excluded",
         "tagsStyleTitle": "Tags",
         "tagsStyleNames": "Names",

@@ -1,7 +1,7 @@
 <template>
   <PeriodSelector
     v-model="period"
-    :presets="quickPresets"
+    :presets="presets ?? quickPresets"
     :earliest-date="earliestDate"
     :variant="variant"
     :payday="payday"
@@ -27,6 +27,7 @@ const { t } = useI18n();
 const props = withDefaults(
   defineProps<{
     modelValue: Period;
+    presets?: DateSelectorPreset[];
     variant?: 'ghost' | 'solid';
     payday?: number;
     /** Shrinks with its container and truncates the label instead of holding a fixed minimum width. */

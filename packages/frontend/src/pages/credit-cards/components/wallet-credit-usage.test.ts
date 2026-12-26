@@ -7,7 +7,8 @@ import WalletCreditUsage from './wallet-credit-usage.vue';
 vi.mock('@/composable/formatters', () => ({
   useFormatCurrency: () => ({
     formatBaseCurrency: (n: number) => `USD ${n}`,
-    formatAmountByCurrencyCode: (n: number, currency: string) => `${currency} ${n}`,
+    formatAmountByCurrencyCode: ({ amount, currencyCode }: { amount: number; currencyCode: string }) =>
+      `${currencyCode} ${amount}`,
   }),
 }));
 vi.mock('@/components/common/account-logo.vue', () => ({ default: { template: '<span />' } }));

@@ -1,4 +1,5 @@
-import { mount } from '@vue/test-utils';
+import { i18n } from '@/i18n';
+import { flushPromises, mount } from '@vue/test-utils';
 
 import DateField from './date-field.vue';
 
@@ -20,11 +21,13 @@ const mountComponent = (props: {
   mode?: 'date' | 'dateTime';
   calendarOptions?: { minDate?: Date; maxDate?: Date };
   hideInputTime?: boolean;
+  clearable?: boolean;
 }) =>
   mount(DateField, {
     props,
     global: {
       stubs: { Popover: PopoverStub, PopoverTrigger: SlotStub, PopoverContent: SlotStub, Calendar: CalendarStub },
+      mocks: { $t: (key: string) => key },
     },
   });
 
@@ -85,7 +88,7 @@ describe('DateField component', () => {
     },
   );
 
-  it('does not emit dates before year 2000 typed into the input', async () => {
+  it('does not emit dates before year 1900 typed into the input', async () => {
     const wrapper = mountComponent({ modelValue: new Date('2026-08-22T10:00:00') });
 
     const input = wrapper.find('input[type="datetime-local"]');
@@ -94,16 +97,16 @@ describe('DateField component', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined();
   });
 
-  it('emits dates from year 2000 onward typed into the input', async () => {
+  it('emits dates from year 1900 onward typed into the input', async () => {
     const wrapper = mountComponent({ modelValue: new Date('2026-08-22T10:00:00') });
 
     const input = wrapper.find('input[type="datetime-local"]');
-    await input.setValue('2000-01-01 10:00');
+    await input.setValue('1900-01-01 10:00');
 
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([new Date('2000-01-01 10:00')]);
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([new Date('1900-01-01 10:00')]);
   });
 
-  it('reverts a pre-2000 date to the last valid value on blur', async () => {
+  it('reverts a pre-1900 date to the last valid value on blur', async () => {
     const modelValue = new Date('2026-08-22T10:00:00');
     const wrapper = mountComponent({ modelValue });
 
@@ -135,6 +138,29 @@ describe('DateField component', () => {
     expect(input.attributes('max')).toBe('9999-12-31T23:59');
   });
 
+  describe('emptied input', () => {
+    it('clears a clearable field', async () => {
+      const wrapper = mountComponent({ modelValue: new Date(2026, 7, 22), mode: 'date', clearable: true });
+
+      await wrapper.find('input[type="date"]').setValue('');
+
+      expect(wrapper.emitted('clear')).toHaveLength(1);
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+    });
+
+    it('shows the kept date again on blur when the field is not clearable', async () => {
+      const wrapper = mountComponent({ modelValue: new Date(2026, 7, 22), mode: 'date' });
+      const input = wrapper.find('input[type="date"]');
+
+      await input.setValue('');
+      await input.trigger('blur');
+
+      expect(wrapper.emitted('clear')).toBeUndefined();
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+      expect((input.element as HTMLInputElement).value).toBe('2026-08-22');
+    });
+  });
+
   describe('date mode', () => {
     it('renders a date-only input bounded by the calendar options', () => {
       const wrapper = mountComponent({
@@ -156,6 +182,68 @@ describe('DateField component', () => {
       await wrapper.find('input[type="date"]').setValue('2026-03-01');
 
       expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([new Date(2026, 2, 1)]);
+    });
+  });
+
+  describe('on a mobile screen', () => {
+    const desktopWidth = window.innerWidth;
+
+    beforeEach(() => {
+      window.innerWidth = 390;
+      Element.prototype.scrollIntoView = vi.fn();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+    });
+
+    afterEach(() => {
+      window.innerWidth = desktopWidth;
+      vi.unstubAllGlobals();
+      document.body.innerHTML = '';
+    });
+
+    const click = async ({ element }: { element: Element | null | undefined }) => {
+      expect(element).toBeTruthy();
+      (element as HTMLElement).click();
+      await flushPromises();
+    };
+    const openDrawers = () => [...document.querySelectorAll('[data-vaul-drawer][data-state="open"]')];
+    const findOption = ({ label }: { label: string }) =>
+      [...document.querySelectorAll('[role="option"]')].find((option) => option.textContent?.trim() === label);
+
+    it('picks the month and year in drawers over the calendar drawer, then the day', async () => {
+      const wrapper = mount(DateField, {
+        props: { modelValue: new Date(2026, 8, 15), mode: 'date', label: 'Purchase date' },
+        global: { plugins: [i18n] },
+        attachTo: document.body,
+      });
+      await click({ element: wrapper.findAll('button').at(-1)!.element });
+
+      const dateDrawer = document.querySelector('[data-vaul-drawer]')!;
+      expect(dateDrawer.textContent).toContain('Purchase date');
+      const [monthTrigger, yearTrigger] = dateDrawer.querySelectorAll('[aria-haspopup="dialog"]');
+
+      await click({ element: yearTrigger });
+      await click({ element: findOption({ label: '2022' }) });
+      expect(openDrawers()).toEqual([dateDrawer]);
+      await click({ element: monthTrigger });
+      await click({ element: findOption({ label: 'March' }) });
+      expect(openDrawers()).toEqual([dateDrawer]);
+
+      expect(yearTrigger!.textContent).toContain('2022');
+      expect(monthTrigger!.textContent).toContain('March');
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+
+      await click({ element: dateDrawer.querySelector('.id-2022-03-10 .vc-day-content') });
+
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([new Date(2022, 2, 10)]);
+      expect(dateDrawer.getAttribute('data-state')).toBe('closed');
+      wrapper.unmount();
     });
   });
 });

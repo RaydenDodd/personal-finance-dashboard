@@ -2,13 +2,13 @@
   "accounts": {
     "title": "Accounts",
     "createAccount": "Create account",
-    "createVehicle": "Add vehicle",
-    "actionsMenu": "Account actions",
+    "addAsset": "Add asset",
     "sections": {
       "archived": "Archived",
       "manual": "Manual accounts",
       "sharedWithMe": "Shared with me",
       "vehicles": "Vehicles",
+      "assets": "Assets",
       "bankConnections": "Bank connections"
     },
     "empty": {
@@ -22,6 +22,7 @@
       "assets": "Assets",
       "liabilities": "Liabilities",
       "vehicles": "Vehicles",
+      "realAssets": "Real assets",
       "projected": "Projected {amount} · {count} planned entry through {date} | Projected {amount} · {count} planned entries through {date}"
     },
     "sharedBy": "Shared by {handle}",
@@ -31,6 +32,8 @@
     "noBanksConnected": "No banks connected yet — connect one to sync balances automatically.",
     "reconnect": "Reconnect",
     "manageConnection": "Manage connection",
+    "managedBadge": "Managed",
+    "managedHint": "Connected through MoneyMatter, without a provider account of your own",
     "accountsCount": "{count} account | {count} accounts",
     "inGroupSubtitle": "in {name}",
     "sort": {
@@ -48,7 +51,8 @@
     "status": {
       "active": "Active",
       "expiringSoon": "Expiring soon",
-      "expired": "Expired"
+      "expired": "Expired",
+      "stopped": "Not syncing"
     }
   }
 }

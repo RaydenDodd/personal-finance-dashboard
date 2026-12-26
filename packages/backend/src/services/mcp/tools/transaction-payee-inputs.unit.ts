@@ -8,6 +8,7 @@ import { captureTools, makeExtra } from '@tests/helpers/mcp-tools';
 // Blocks the real services, whose import chains build queues at module scope and
 // would open Redis connections in a unit test.
 jest.mock('@js/utils/posthog', () => ({ trackMcpToolUsed: jest.fn() }));
+jest.mock('@services/review/enqueue-transactions', () => ({ enqueueTransactionsForReview: jest.fn() }));
 jest.mock('@services/transactions/create-transaction', () => ({ createTransaction: jest.fn() }));
 jest.mock('@services/transactions/update-transaction', () => ({ updateTransaction: jest.fn() }));
 jest.mock('@services/transactions/bulk-update', () => ({ bulkUpdate: jest.fn() }));
@@ -42,6 +43,7 @@ const createArgs = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(createTransaction).mockResolvedValue([{ id: ID }] as Awaited<ReturnType<typeof createTransaction>>);
   jest.mocked(isBaseCurrencyChangeLocked).mockResolvedValue(false);
   jest.mocked(bulkUpdate).mockResolvedValue({ updatedCount: 1, updatedIds: [ID] });
 });

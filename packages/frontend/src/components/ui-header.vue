@@ -6,7 +6,7 @@
       ref="headerBarRef"
       class="shadow-header border-border @container/header-bar flex items-center justify-between border-b px-4 py-2 sm:px-6"
     >
-      <div class="flex items-center gap-4">
+      <div :class="cn('flex min-w-0 items-center', isMobileView ? 'gap-2' : 'gap-4')">
         <template v-if="isMobileView">
           <Sheet.Sheet :open="isMobileSheetOpen" @update:open="isMobileSheetOpen = $event">
             <Sheet.SheetTrigger as-child>
@@ -31,25 +31,39 @@
           </Sheet.Sheet>
         </template>
 
-        <div class="flex items-center gap-px">
+        <div class="flex min-w-0 items-center gap-px">
           <ManageTransactionDialog v-model:open="isCreateTransactionDialogOpen" :prefill="createTransactionPrefill">
-            <Button variant="default" size="sm" class="rounded-r-none">
-              <PlusIcon class="size-4" />
-              <span class="max-[360px]:hidden">{{
-                isMobileView ? $t('header.add') : $t('header.newTransaction')
-              }}</span>
+            <Button
+              variant="default"
+              size="sm"
+              :class="cn('min-w-0 rounded-r-none', isHolidayModeCompact && 'px-2')"
+              :aria-label="$t('header.newTransaction')"
+            >
+              <PlusIcon class="size-4 shrink-0" />
+              <span v-if="holidayModeLayout !== 'tight'" class="truncate">
+                {{ isMobileView || isHolidayModeCompact ? $t('header.add') : $t('header.newTransaction') }}
+              </span>
             </Button>
           </ManageTransactionDialog>
 
           <Popover.Popover v-model:open="isAddMenuOpen">
             <Popover.PopoverTrigger as-child>
-              <Button variant="default" size="sm" class="rounded-l-none px-2" :aria-label="$t('header.moreActions')">
+              <Button
+                variant="default"
+                size="sm"
+                :class="cn('shrink-0 rounded-l-none', isHolidayModeCompact ? 'px-1.5' : 'px-2')"
+                :aria-label="$t('header.moreActions')"
+              >
                 <ChevronDownIcon class="size-4" />
               </Button>
             </Popover.PopoverTrigger>
             <Popover.PopoverContent class="grid w-72 gap-0.5 p-1.5" align="start">
-              <RouterLink :to="{ name: ROUTES_NAMES.settingsDataManagement }" @click="isAddMenuOpen = false">
-                <Button variant="ghost" class="h-auto w-full justify-start gap-3 p-2 text-left whitespace-normal">
+              <Button
+                as-child
+                variant="ghost"
+                class="h-auto w-full justify-start gap-3 p-2 text-left whitespace-normal"
+              >
+                <RouterLink :to="{ name: ROUTES_NAMES.settingsDataManagement }" @click="isAddMenuOpen = false">
                   <span
                     class="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md"
                   >
@@ -59,8 +73,8 @@
                     <span class="text-sm font-semibold">{{ $t('header.importData') }}</span>
                     <span class="text-muted-foreground text-xs font-normal">{{ $t('header.importDataHint') }}</span>
                   </span>
-                </Button>
-              </RouterLink>
+                </RouterLink>
+              </Button>
 
               <Button
                 v-if="!userStore.isDemo"
@@ -85,7 +99,27 @@
         <AttachInvoiceDialog v-if="isAttachInvoiceMounted" v-model:open="isAttachInvoiceOpen" />
       </div>
 
-      <div class="ml-auto flex items-center gap-2">
+      <div :class="cn('ml-auto flex shrink-0 items-center', isMobileView ? 'gap-1' : 'gap-2')">
+        <HolidayMode v-if="holidayModeLayout !== 'hidden'" :compact="isHolidayModeCompact" />
+
+        <DesktopOnlyTooltip v-if="!isMobileView" :content="$t('header.feedback')" :disabled="!isHeaderBarCompact">
+          <span class="inline-flex">
+            <FeedbackDialog>
+              <Button
+                variant="secondary"
+                :size="isHeaderBarCompact ? 'icon' : 'sm'"
+                :class="['flex items-center gap-1.5', { 'feedback-pulse': isFeedbackPulsing }]"
+                :aria-label="$t('header.feedback')"
+                @mouseenter="onFeedbackEnter"
+                @click="onFeedbackClick"
+              >
+                <FeedbackIcon class="text-primary-text size-4" />
+                <span class="hidden @[890px]/header-bar:inline">{{ $t('header.feedback') }}</span>
+              </Button>
+            </FeedbackDialog>
+          </span>
+        </DesktopOnlyTooltip>
+
         <DesktopOnlyTooltip
           v-if="isSupportButtonVisible && !isMobileView"
           :content="$t('header.support')"
@@ -106,7 +140,9 @@
         <template v-if="accountsNeedingRelink.length > 0">
           <AccountsRelinkWarning />
         </template>
-        <template v-else>
+        <template
+          v-else-if="!config.isBankLinkingDisabled || hasConnections || categorizationStatus.isCategorizing.value"
+        >
           <Popover.Popover v-model:open="isPopoverOpen">
             <Popover.PopoverTrigger as-child>
               <Button variant="secondary" size="icon" :aria-label="syncButtonLabel">
@@ -148,25 +184,46 @@
           />
         </template>
 
+        <DesktopOnlyTooltip v-if="reviewSummary?.total" :content="$t('navigation.review')">
+          <Button
+            as-child
+            variant="secondary"
+            size="icon"
+            class="relative"
+            :aria-label="$t('header.reviewCount', { count: reviewSummary.total }, reviewSummary.total)"
+          >
+            <RouterLink :to="{ name: ROUTES_NAMES.review }">
+              <ListChecksIcon class="size-4" />
+              <CountBadge :count="reviewSummary.total" class="absolute -top-1 -right-1" />
+            </RouterLink>
+          </Button>
+        </DesktopOnlyTooltip>
+
         <NotificationsPopover />
 
-        <RouterLink :to="{ name: ROUTES_NAMES.settings }">
-          <DesktopOnlyTooltip :content="$t('header.settings')">
-            <Button variant="secondary" size="icon" :aria-label="$t('header.settings')">
+        <DesktopOnlyTooltip :content="$t('header.settings')">
+          <Button as-child variant="secondary" size="icon" :aria-label="$t('header.settings')">
+            <RouterLink :to="{ name: ROUTES_NAMES.settings }">
               <SettingsIcon class="size-4" />
-            </Button>
-          </DesktopOnlyTooltip>
-        </RouterLink>
+            </RouterLink>
+          </Button>
+        </DesktopOnlyTooltip>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { config } from '@/common/config';
 import AccountsRelinkWarning from '@/components/accounts-relink-warning.vue';
 import TrialBanner from '@/components/billing/trial-banner.vue';
+import CountBadge from '@/components/common/count-badge.vue';
+import { useFeedbackAttention } from '@/composable/use-feedback-attention';
+import FeedbackIcon from '@/components/common/icons/feedback-icon.vue';
+import FeedbackDialog from '@/components/dialogs/feedback-dialog.vue';
 import DemoBanner from '@/components/demo/demo-banner.vue';
 import ManageTransactionDialog from '@/components/dialogs/manage-transaction/index.vue';
+import { getHeaderLayout } from '@/components/holiday-mode/get-header-layout';
 import Button from '@/components/lib/ui/button/Button.vue';
 import * as Popover from '@/components/lib/ui/popover';
 import * as Sheet from '@/components/lib/ui/sheet';
@@ -179,7 +236,9 @@ import {
   createTransactionPrefill,
   isCreateTransactionDialogOpen,
 } from '@/composable/global-state/create-transaction-dialog';
+import { isHolidayModeAvailable } from '@/composable/global-state/holiday-mode';
 import { isMobileSheetOpen } from '@/composable/global-state/mobile-sheet';
+import { useReviewSummary } from '@/composable/data-queries/review';
 import { useCategorizationStatus } from '@/composable/use-categorization-status';
 import { useCssVarFromElementSize } from '@/composable/use-css-var-from-element-size';
 import { useDateLocale } from '@/composable/use-date-locale';
@@ -187,6 +246,7 @@ import { useIdleEnabled } from '@/composable/use-idle-enabled';
 import { useSupportButton } from '@/composable/use-support-button';
 import { useSyncStatus } from '@/composable/use-sync-status';
 import { CUSTOM_BREAKPOINTS, useWindowBreakpoints } from '@/composable/window-breakpoints';
+import { cn } from '@/lib/utils';
 import { ROUTES_NAMES } from '@/routes/constants';
 import { useAccountsStore, useUserStore } from '@/stores';
 import {
@@ -196,6 +256,7 @@ import {
   CloudCheckIcon,
   HeartIcon,
   ImportIcon,
+  ListChecksIcon,
   MenuIcon,
   PlusIcon,
   ReceiptTextIcon,
@@ -203,13 +264,15 @@ import {
   SettingsIcon,
   SparklesIcon,
 } from '@lucide/vue';
-import { useResizeObserver } from '@vueuse/core';
+import { useElementSize } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
 const AttachInvoiceDialog = defineAsyncComponent(() => import('@/components/dialogs/attach-invoice/index.vue'));
+
+const HolidayMode = defineAsyncComponent(() => import('@/components/holiday-mode/index.vue'));
 
 const userStore = useUserStore();
 const isAddMenuOpen = ref(false);
@@ -237,11 +300,23 @@ const isPopoverOpen = ref(false);
 
 // Match header action label breakpoints for compact tooltips.
 const headerBarRef = ref<HTMLElement | null>(null);
-const isHeaderBarCompact = ref(true);
-useResizeObserver(headerBarRef, ([entry]) => {
-  if (!entry) return;
-  isHeaderBarCompact.value = entry.contentRect.width < 890;
-});
+const { width: headerBarWidth } = useElementSize(headerBarRef);
+const isHeaderBarCompact = computed(() => headerBarWidth.value < 890);
+
+const idleEnabled = useIdleEnabled();
+const { data: reviewSummary } = useReviewSummary({ enabled: idleEnabled });
+
+/** The review button and its gap; `getHeaderLayout` counts only the buttons that are always there. */
+const REVIEW_BUTTON_WIDTH = 48;
+const holidayModeLayout = computed(() =>
+  isHolidayModeAvailable
+    ? getHeaderLayout({
+        barWidth: headerBarWidth.value - (reviewSummary.value?.total ? REVIEW_BUTTON_WIDTH : 0),
+        isMobileView: isMobileView.value,
+      })
+    : 'hidden',
+);
+const isHolidayModeCompact = computed(() => ['compact', 'tight'].includes(holidayModeLayout.value));
 
 const { isSupportButtonVisible, openSupport } = useSupportButton();
 
@@ -283,7 +358,6 @@ const syncButtonLabel = computed(() => {
 // Gated on `idleEnabled` so the auto-check POST + status refetch stay off the
 // dashboard's critical path — the manual sync button and initial status query
 // are untouched and still run eagerly.
-const idleEnabled = useIdleEnabled();
 const canAutoSync = computed(() => isAccountsFetched.value && accountsNeedingRelink.value.length === 0);
 watch(
   [canAutoSync, idleEnabled],
@@ -318,4 +392,5 @@ const confirmSync = async () => {
 watch(route, () => {
   isMobileSheetOpen.value = false;
 });
+const { isPulsing: isFeedbackPulsing, onEnter: onFeedbackEnter, onClick: onFeedbackClick } = useFeedbackAttention();
 </script>

@@ -1,225 +1,138 @@
-﻿<script lang="ts" setup>
+<script lang="ts">
+import type { Component } from 'vue';
+
+// Shared across mounts: a resolved async component renders synchronously, so returning to the dashboard has no blank frame.
+const asyncComponents = new Map<string, Component>();
+</script>
+
+<script lang="ts" setup>
 import type { DashboardWidgetConfig } from '@/api/user-settings';
-import { Button } from '@/components/lib/ui/button';
-import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
-import WidgetLoadError from '@/components/widgets/components/widget-load-error.vue';
 import WidgetSkeleton from '@/components/widgets/components/widget-skeleton.vue';
-import type { WidgetConfigOption, WidgetSize, WidgetLayoutDefinition } from '@/components/widgets/widget-registry';
+import type { DashboardRemoveWidget, DashboardWidgetSize } from '@/components/widgets/dashboard-widget-context';
 import { WIDGET_REGISTRY } from '@/components/widgets/widget-registry';
 import { cn } from '@/lib/utils';
-import { GripVerticalIcon, XIcon, ArrowUpIcon, ArrowDownIcon } from '@lucide/vue';
-import { useI18n } from 'vue-i18n';
-import { computed, defineAsyncComponent, provide, ref, toRef } from 'vue';
-import { useElementSize, useMediaQuery } from '@vueuse/core';
+import { computed, defineAsyncComponent, provide, toRef, type Ref } from 'vue';
 
 import type { Period } from '../types';
+import type { LiveResizeRect } from '../composables/use-widget-resize';
+import type { ResizeEdge } from '../utils/place-widgets';
 
 const props = defineProps<{
   widgetConfig: DashboardWidgetConfig;
-  isEditMode: boolean;
   canRemove: boolean;
-  currentPeriod?: Period;
-  definition?: WidgetLayoutDefinition;
-  naturalHeight?: boolean;
-  columns?: 3 | 4;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
+  currentPeriod: Period;
+  /** Drag by the header and resize from the edges; off on narrow and touch layouts. */
+  editable?: boolean;
+  liveRect?: LiveResizeRect | null;
+  /** One widget per row at its natural height, so it never needs a compact layout. */
+  stacked?: boolean;
 }>();
 
 const emit = defineEmits<{
-  remove: [widgetId: string];
-  resize: [widgetId: string, colSpan: number, rowSpan: number];
-  'config-change': [widgetId: string, key: string, value: unknown];
-  move: [widgetId: string, direction: -1 | 1];
+  remove: [id: string];
+  'resize-start': [payload: { edge: ResizeEdge; event: PointerEvent }];
 }>();
 
 provide('dashboard-widget-stretch', true);
-provide(
-  'dashboard-period',
-  computed(() => props.currentPeriod),
-);
-const fixedRows = useMediaQuery('(min-width: 768px)');
-const editToolbar = ref<HTMLElement | null>(null);
-const { height: toolbarHeight } = useElementSize(editToolbar);
-const calendarTile = computed(() => ['financial-activity-calendar', 'spending-calendar'].includes(props.widgetConfig.widgetId));
-const reserveToolbar = computed(() => props.isEditMode && fixedRows.value && !props.naturalHeight && calendarTile.value);
+provide('dashboard-period', toRef(props, 'currentPeriod'));
 provide(
   'dashboard-widget-bounded',
-  computed(() => !props.naturalHeight && fixedRows.value),
+  computed(() => !props.stacked),
 );
 provide('dashboard-widget-config', toRef(props, 'widgetConfig'));
-
-const { t } = useI18n();
-const def = computed(() => props.definition ?? WIDGET_REGISTRY[props.widgetConfig.widgetId]);
-const instanceKey = computed(() => props.widgetConfig.instanceId ?? props.widgetConfig.widgetId);
-const title = computed(() => (def.value?.literalLabels ? def.value.name : t(def.value?.name ?? '')));
-
-const componentCache = new Map<string, ReturnType<typeof defineAsyncComponent>>();
-const asyncComponent = computed(() => {
-  const builtin = WIDGET_REGISTRY[props.widgetConfig.widgetId];
-  if (!builtin) return null;
-  const id = props.widgetConfig.widgetId;
-  if (!componentCache.has(id)) {
-    componentCache.set(
-      id,
-      defineAsyncComponent({
-        loader: builtin.component,
-        loadingComponent: WidgetSkeleton,
-        errorComponent: WidgetLoadError,
-        timeout: 30000,
-        onError: (_error, retry, fail, attempts) => (attempts < 2 ? retry() : fail()),
-      }),
-    );
-  }
-  return componentCache.get(id)!;
-});
-
-const COL_SPAN_CLASSES: Record<number, string> = {
-  1: 'md:col-span-1 xl:col-span-1',
-  2: 'md:col-span-2 xl:col-span-2',
-  3: 'md:col-span-2 xl:col-span-3',
-};
-
-const ROW_SPAN_CLASSES: Record<number, string> = {
-  1: '',
-  2: 'md:row-span-2',
-};
-
-const colSpanClass = computed(() =>
-  props.columns === 4
-    ? ({ 1: 'md:col-span-1 xl:col-span-1', 2: 'md:col-span-1 xl:col-span-2', 3: 'md:col-span-2 xl:col-span-4' }[
-        props.widgetConfig.colSpan
-      ] ?? '')
-    : (COL_SPAN_CLASSES[props.widgetConfig.colSpan] ?? COL_SPAN_CLASSES[1]),
+provide('dashboard-widget-draggable', toRef(props, 'editable'));
+provide<Ref<DashboardWidgetSize | null>>(
+  'dashboard-widget-size',
+  computed(() => {
+    const { w, h } = props.widgetConfig;
+    return props.stacked || w === undefined || h === undefined ? null : { w, h };
+  }),
 );
-const rowSpanClass = computed(() => ROW_SPAN_CLASSES[props.widgetConfig.rowSpan ?? 1] ?? '');
+provide(
+  'dashboard-remove-widget',
+  computed<DashboardRemoveWidget>(() => ({
+    disabled: !props.canRemove,
+    remove: () => emit('remove', props.widgetConfig.id),
+  })),
+);
+
+const RESIZE_HANDLES: { edge: ResizeEdge; class: string }[] = [
+  { edge: 'w', class: 'inset-y-5 -left-1.5 w-3 cursor-ew-resize' },
+  { edge: 'e', class: 'inset-y-5 -right-1.5 w-3 cursor-ew-resize' },
+  { edge: 's', class: 'inset-x-5 -bottom-1.5 h-3 cursor-ns-resize' },
+  { edge: 'sw', class: 'bottom-0 left-0 size-5 cursor-nesw-resize' },
+  { edge: 'se', class: 'right-0 bottom-0 size-5 cursor-nwse-resize' },
+];
+
+// While resizing, the card follows the pointer and its grid-snapped box shows as a placeholder.
+const cardStyle = computed(() =>
+  props.liveRect
+    ? {
+        left: `${props.liveRect.left}px`,
+        top: 0,
+        width: `${props.liveRect.width}px`,
+        height: `${props.liveRect.height}px`,
+      }
+    : { left: 0, top: 0, width: '100%', height: '100%' },
+);
+
+const def = computed(() => WIDGET_REGISTRY[props.widgetConfig.widgetId]);
+
+const asyncComponent = computed(() => {
+  const widgetId = props.widgetConfig.widgetId;
+  const loadWidget = def.value?.component;
+  if (!loadWidget) return null;
+  let component = asyncComponents.get(widgetId);
+  if (!component) {
+    component = defineAsyncComponent({
+      // A failed import is dropped so the next mount retries it instead of reusing the rejection.
+      loader: () =>
+        loadWidget().catch((error) => {
+          asyncComponents.delete(widgetId);
+          throw error;
+        }),
+      loadingComponent: WidgetSkeleton,
+    });
+    asyncComponents.set(widgetId, component);
+  }
+  return component;
+});
 
 const componentProps = computed(() => {
-  const builtin = WIDGET_REGISTRY[props.widgetConfig.widgetId];
-  return builtin?.needsPeriod ? { selectedPeriod: props.currentPeriod } : {};
+  if (!def.value) return {};
+  return def.value.needsPeriod ? { selectedPeriod: props.currentPeriod } : {};
 });
-
-const isSizeActive = (size: WidgetSize) =>
-  props.widgetConfig.colSpan === size.colSpan && (props.widgetConfig.rowSpan ?? 1) === size.rowSpan;
-
-const isConfigChoiceActive = ({ option, value }: { option: WidgetConfigOption; value: string }) =>
-  (props.widgetConfig.config?.[option.key] ?? option.defaultValue ?? '') === value;
 </script>
 
 <template>
-  <div
-    v-if="def"
-    :data-widget-id="widgetConfig.widgetId"
-    :data-widget-instance="instanceKey"
-    :class="['relative min-h-0 min-w-0', !naturalHeight && 'md:h-full', colSpanClass, rowSpanClass]"
-  >
-    <!-- Edit-mode only: always-on isolation would trap widgets' fixed z-50 panels
-         (spike-transactions-panel, balance-trend tooltip) under the header. -->
+  <div v-if="def" :data-widget-id="widgetConfig.widgetId" class="group/widget relative h-full">
+    <div v-if="liveRect" aria-hidden="true" class="bg-primary/20 absolute inset-0 rounded-lg" />
+
     <div
       :class="
-        cn(
-          naturalHeight ? 'min-w-0' : 'min-w-0 md:h-full',
-          isEditMode && 'relative isolate',
-          isEditMode && 'max-md:pb-24',
-          naturalHeight && isEditMode && 'md:pb-24',
-        )
+        editable
+          ? cn(
+              'absolute',
+              !liveRect && 'motion-safe:transition-[left,width,height] motion-safe:duration-200 motion-safe:ease-out',
+            )
+          : 'h-full'
       "
-      :style="reserveToolbar ? { paddingBottom: Math.max(40, toolbarHeight) + 'px' } : undefined"
-      :inert="isEditMode"
+      :style="editable ? cardStyle : undefined"
     >
-      <slot><component :is="asyncComponent" v-if="asyncComponent" v-bind="componentProps" /></slot>
-    </div>
+      <component :is="asyncComponent" v-bind="componentProps" />
 
-    <!-- Edit overlay -->
-    <div
-      v-if="isEditMode"
-      class="border-primary/50 pointer-events-none absolute inset-0 z-(--z-over-default) rounded-lg border-2 border-dashed"
-    >
-      <!-- Bottom toolbar -->
-      <div ref="editToolbar"
-        class="bg-background/80 pointer-events-auto absolute right-0 bottom-0 left-0 flex flex-wrap items-center justify-between gap-1 rounded-b-lg border-t px-2 py-1.5 backdrop-blur-sm"
+      <div
+        v-for="handle in editable ? RESIZE_HANDLES : []"
+        :key="handle.edge"
+        :class="cn('absolute z-(--z-over-default) touch-none', handle.class)"
+        :data-resize-edge="handle.edge"
+        @pointerdown="emit('resize-start', { edge: handle.edge, event: $event })"
       >
-        <!-- Drag handle -->
-        <button
-          type="button"
-          class="drag-handle cursor-grab touch-none p-1 active:cursor-grabbing"
-          :aria-label="`Drag ${title} to reorder`"
-          @keydown.up.prevent="canMoveUp && emit('move', instanceKey, -1)"
-          @keydown.down.prevent="canMoveDown && emit('move', instanceKey, 1)"
-        >
-          <GripVerticalIcon class="text-muted-foreground size-6" />
-        </button>
-
-        <div class="flex flex-wrap items-center gap-1">
-          <div class="flex gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              :disabled="!canMoveUp"
-              :aria-label="`Move ${title} up`"
-              @click="emit('move', instanceKey, -1)"
-              ><ArrowUpIcon class="size-3.5" /></Button
-            ><Button
-              variant="ghost"
-              size="icon-sm"
-              :disabled="!canMoveDown"
-              :aria-label="`Move ${title} down`"
-              @click="emit('move', instanceKey, 1)"
-              ><ArrowDownIcon class="size-3.5"
-            /></Button>
-          </div>
-          <!-- Size buttons -->
-          <div v-if="def.allowedSizes.length > 1" class="flex items-center gap-0.5 rounded-md border p-0.5">
-            <button
-              v-for="size in def.allowedSizes"
-              :key="`${size.colSpan}x${size.rowSpan}`"
-              :class="[
-                'rounded px-2 py-0.5 text-xs transition-colors',
-                isSizeActive(size) ? 'bg-primary text-primary-foreground' : 'hover:bg-hover text-muted-foreground',
-              ]"
-              :aria-pressed="isSizeActive(size)"
-              @click="emit('resize', instanceKey, size.colSpan, size.rowSpan)"
-            >
-              {{ size.label }}
-            </button>
-          </div>
-
-          <!-- Config option buttons -->
-          <div
-            v-for="option in def.configOptions ?? []"
-            :key="option.key"
-            role="group"
-            :aria-label="def.literalLabels ? option.label : $t(option.label)"
-            class="flex items-center gap-0.5 rounded-md border p-0.5"
-          >
-            <button
-              v-for="choice in option.choices"
-              :key="choice.value"
-              :class="[
-                'rounded px-2 py-0.5 text-xs transition-colors',
-                isConfigChoiceActive({ option, value: choice.value })
-                  ? 'bg-primary text-primary-foreground'
-                  : 'hover:bg-hover text-muted-foreground',
-              ]"
-              :aria-pressed="isConfigChoiceActive({ option, value: choice.value })"
-              @click="emit('config-change', instanceKey, option.key, choice.value)"
-            >
-              {{ def.literalLabels ? choice.label : $t(choice.label) }}
-            </button>
-          </div>
-        </div>
-
-        <DesktopOnlyTooltip :content="$t('dashboard.editMode.removeWidget')">
-          <Button
-            variant="destructive"
-            size="icon-sm"
-            :disabled="!canRemove"
-            :aria-label="$t('dashboard.editMode.removeWidget')"
-            @click="emit('remove', instanceKey)"
-          >
-            <XIcon class="size-3.5" />
-          </Button>
-        </DesktopOnlyTooltip>
+        <span
+          v-if="handle.edge === 'se'"
+          aria-hidden="true"
+          class="border-muted-foreground absolute right-1.5 bottom-1.5 size-2.5 rounded-br-sm border-r-2 border-b-2 opacity-0 transition-opacity group-hover/widget:opacity-100"
+        />
       </div>
     </div>
   </div>

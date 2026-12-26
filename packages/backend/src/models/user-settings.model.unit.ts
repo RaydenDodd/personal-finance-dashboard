@@ -40,7 +40,8 @@ describe('page layout settings', () => {
       ui: { pageLayouts: { personalFinance: { widgets: [{ widgetId: 'history', colSpan: 3 }] } } },
     });
     const merged = ZodSettingsSchema.parse(mergeIntoStoredSettings({ stored, incoming: patch }));
-    expect(merged.dashboard).toEqual(stored.dashboard);
+    // The grid backfills a stable ID for a legacy widget even on a page-only patch.
+    expect(merged.dashboard).toEqual({ widgets: [{ id: 'balance-trend', widgetId: 'balance-trend', colSpan: 2 }] });
     expect(merged.ui?.transactionsTable).toEqual(stored.ui?.transactionsTable);
     expect(merged.ui?.pageLayouts?.income).toEqual(stored.ui?.pageLayouts?.income);
     expect(merged.ui?.pageLayouts?.personalFinance?.widgets?.[0]?.widgetId).toBe('history');

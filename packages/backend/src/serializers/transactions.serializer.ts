@@ -10,23 +10,30 @@ import { CASH_REWARD_ISSUERS, PAYMENT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSA
 import type {
   CategorizationMeta,
   DiscoverIssuerPurchaseCategory,
+  CurrencyMeta,
   ImportSource,
+  OppositeLegDetails,
   PaymentLegInput,
   RecordId,
+  RefundTargetInput,
   TransactionLocation,
   TransactionPaymentPart,
+  TransactionTransferTarget,
 } from '@bt/shared/types';
-import { Money, centsToApiDecimal, centsToApiDecimalOrNull } from '@common/types/money';
+import { Money, moneyToApiDecimal, moneyToApiDecimalOrNull } from '@common/types/money';
+import { toUtcDateString } from '@common/utils/date';
 import type Tags from '@models/tags.model';
 import type TransactionGroups from '@models/transaction-groups.model';
 import type TransactionSplits from '@models/transaction-splits.model';
 import type Transactions from '@models/transactions.model';
+import { getValuationTarget } from '@services/accounts/valuation-row';
 import {
   getRawTransactionStatus,
   isPreBookingStatus,
 } from '@services/bank-data-providers/enablebanking/utils/transaction-metadata';
 import { normalizeMerchantCategoryCode } from '@services/bank-data-providers/simplefin/merchant-category-code';
 import type { PaymentLegParam, PaymentPart } from '@services/transactions/payment-legs';
+import type { CreateTransactionParams } from '@services/transactions/types';
 
 // ============================================================================
 // Response Types
@@ -44,6 +51,7 @@ interface TransactionSplitApiResponse {
     color: string;
     icon: string;
   };
+  tags?: Array<{ id: string; name: string; color: string; icon: string | null }>;
   refundedAmount?: number;
 }
 
@@ -59,7 +67,6 @@ export interface TransactionApiResponse {
   issuerReportedCashRewardCategory?: BonusCategory;
   issuerReportedRewardRedemption?: true;
   issuerReportedDiscoverCategory?: DiscoverIssuerPurchaseCategory;
-  isBalanceAdjustment?: boolean;
   id: string;
   amount: number;
   refAmount: number;
@@ -89,12 +96,32 @@ export interface TransactionApiResponse {
   refundedAmount?: number;
   /** Present on list reads only. */
   hasAttachments?: boolean;
+  /** List reads under a category or tag filter: the matching parts of a split transaction, else null. */
+  matchedAmount?: number | null;
+  matchedRefAmount?: number | null;
+  /** Decimals, symbol and kind of the account currency as the account owner defines them. */
+  currencyMeta?: CurrencyMeta;
   isPlanned: boolean;
   excludeFromStats: boolean;
+  linkedAssetId: string | null;
+  excludeFromAssetTotals: boolean;
+  countPrincipalAsSpending: boolean;
+  /** On the loan leg of a same-currency loan payment: its interest part. Null when not split. */
+  interestAmount: number | null;
   /** Set when a bank transaction merged into this row while it was planned. */
   plannedMerge: { mergedAt: string } | null;
+  /** Set while a bank transaction is merged into this row the user typed by hand; Unmatch splits them. */
+  manualMatch: { matchedAt: string } | null;
+  /** Sent only when true: the row corrects the account's balance. */
+  isBalanceAdjustment?: boolean;
+  /** List and detail reads: a balance adjustment the server refuses to edit or delete. */
+  isLockedBalanceAdjustment?: boolean;
   /** Bank reported the row as PDNG/HOLD and has not booked it yet. */
   isPending: boolean;
+  /** On a valuation: the value, in the account currency, the account holds at the end of `valueDate`. */
+  valueSetTo: number | null;
+  /** On a valuation: the yyyy-MM-dd UTC date it holds for. */
+  valueDate: string | null;
   payeeId: string | null;
   payeeLocked: boolean;
   /** How this tx's category was assigned (manual / ai / payee_rule / etc.). `null`
@@ -134,6 +161,7 @@ export interface TransactionApiResponse {
   paymentParts?: TransactionPaymentPart[];
   /** Lists that hide the legs: the whole payment's sum, on its main row. */
   paymentTotal?: number;
+  transferTarget?: TransactionTransferTarget | null;
 }
 
 // ============================================================================
@@ -159,21 +187,27 @@ interface CreateTransactionRequest {
   refundForTxId?: string;
   refundForSplitId?: string;
   refundForAmount?: number;
+  refundsTargets?: RefundTargetInput[];
   splits?: Array<{
     categoryId: RecordId;
     amount: number; // decimal from API
     note?: string | null;
+    tagIds?: string[];
   }>;
   tagIds?: string[];
   payeeId?: RecordId | null;
   payeeLocked?: boolean;
   isPlanned?: boolean;
   excludeFromStats?: boolean;
+  linkedAssetId?: RecordId | null;
+  countPrincipalAsSpending?: boolean;
+  loanInterest?: number;
   applyAutomations?: boolean;
   importSource?: ImportSource.messageImport;
   originalAmount?: number; // decimal from API
   originalCurrencyCode?: string;
   paymentLegs?: PaymentLegInput[];
+  oppositeLeg?: OppositeLegDetails;
 }
 
 // ============================================================================
@@ -197,13 +231,12 @@ interface CreateTransactionInternal {
   destinationTransactionId?: string;
   categoryId?: RecordId;
   transferNature: TRANSACTION_TRANSFER_NATURE;
-  refundsTxId?: string;
-  refundsSplitId?: string;
-  refundsAmount?: Money;
+  refundsTargets?: CreateTransactionParams['refundsTargets'];
   splits?: Array<{
     categoryId: RecordId;
     amount: Money;
     note?: string | null;
+    tagIds?: string[];
   }>;
   tagIds?: string[];
   userId: number;
@@ -211,11 +244,15 @@ interface CreateTransactionInternal {
   payeeLocked?: boolean;
   isPlanned?: boolean;
   excludeFromStats?: boolean;
+  linkedAssetId?: RecordId | null;
+  countPrincipalAsSpending?: boolean;
+  loanInterest?: Money;
   applyAutomations?: boolean;
   importSource?: ImportSource.messageImport;
   originalAmount?: Money;
   originalCurrencyCode?: string;
   paymentLegs?: PaymentLegParam[];
+  oppositeLeg?: OppositeLegDetails;
 }
 
 // ============================================================================
@@ -230,12 +267,14 @@ type SerializableSplit = TransactionSplits & {
   refundedAmount?: Money;
 };
 
+const serializeTag = ({ tag }: { tag: Tags }) => ({ id: tag.id, name: tag.name, color: tag.color, icon: tag.icon });
+
 function serializeTransactionSplit(split: SerializableSplit): TransactionSplitApiResponse {
   return {
     id: split.id,
     categoryId: split.categoryId,
-    amount: centsToApiDecimal(split.amount),
-    refAmount: centsToApiDecimal(split.refAmount),
+    amount: moneyToApiDecimal(split.amount),
+    refAmount: moneyToApiDecimal(split.refAmount),
     note: split.note,
     ...(split.category && {
       category: {
@@ -245,7 +284,8 @@ function serializeTransactionSplit(split: SerializableSplit): TransactionSplitAp
         icon: split.category.icon,
       },
     }),
-    ...(split.refundedAmount && { refundedAmount: centsToApiDecimal(split.refundedAmount) }),
+    ...(split.tags && { tags: split.tags.map((tag) => serializeTag({ tag })) }),
+    ...(split.refundedAmount && { refundedAmount: moneyToApiDecimal(split.refundedAmount) }),
   };
 }
 
@@ -374,6 +414,21 @@ function historicalRewardEvidence(sources: unknown): HistoricalRewardEvidence {
 }
 
 /** Serialize a transaction from DB format to API response. */
+function extractManualMatch({ transaction }: { transaction: Transactions }): { matchedAt: string } | null {
+  const matchedAt = transaction.externalData?.manualMatch?.matchedAt;
+  return typeof matchedAt === 'string' ? { matchedAt } : null;
+}
+
+function extractValuation({ transaction }: { transaction: Transactions }) {
+  const target = getValuationTarget({ transaction });
+  return target
+    ? { valueSetTo: target.toNumber(), valueDate: toUtcDateString(transaction.time) }
+    : { valueSetTo: null, valueDate: null };
+}
+
+/**
+ * Serialize a transaction from DB format to API response
+ */
 export function serializeTransaction(
   tx: Transactions & {
     splits?: TransactionSplits[];
@@ -382,9 +437,14 @@ export function serializeTransaction(
     addedBy?: { id: number; username: string; avatar: string | null } | null;
     addedByRule?: boolean;
     canEdit?: boolean;
+    isLockedBalanceAdjustment?: boolean;
+    currencyMeta?: CurrencyMeta;
     paymentParts?: PaymentPart[];
     paymentTotal?: Money;
     refundedAmount?: Money;
+    matchedAmount?: Money | null;
+    matchedRefAmount?: Money | null;
+    transferTarget?: TransactionTransferTarget | null;
   },
 ): TransactionApiResponse {
   // Aliased literal: a plain property on raw rows, dataValues-only on model instances.
@@ -392,18 +452,17 @@ export function serializeTransaction(
     (tx as { hasAttachments?: boolean }).hasAttachments) as boolean | undefined;
   return {
     id: tx.id,
-    amount: centsToApiDecimal(tx.amount),
-    refAmount: centsToApiDecimal(tx.refAmount),
-    commissionRate: centsToApiDecimal(tx.commissionRate),
-    refCommissionRate: centsToApiDecimal(tx.refCommissionRate),
-    cashbackAmount: centsToApiDecimal(tx.cashbackAmount),
-    originalAmount: centsToApiDecimalOrNull(tx.originalAmount),
+    amount: moneyToApiDecimal(tx.amount),
+    refAmount: moneyToApiDecimal(tx.refAmount),
+    commissionRate: moneyToApiDecimal(tx.commissionRate),
+    refCommissionRate: moneyToApiDecimal(tx.refCommissionRate),
+    cashbackAmount: moneyToApiDecimal(tx.cashbackAmount),
+    originalAmount: moneyToApiDecimalOrNull(tx.originalAmount),
     originalCurrencyCode: tx.originalCurrencyCode ?? null,
     note: tx.note,
     mcc: normalizeMerchantCategoryCode(tx.externalData?.mcc),
     merchantName: typeof tx.externalData?.payee === 'string' ? tx.externalData.payee : null,
     ...historicalRewardEvidence(tx.externalData?.historicalSources),
-    isBalanceAdjustment: tx.externalData?.balanceAdjustment === true,
     externalUrl: tx.externalUrl ?? null,
     externalReference: tx.externalReference ?? null,
     location: tx.location ?? null,
@@ -420,11 +479,17 @@ export function serializeTransaction(
     transferId: tx.transferId,
     originalId: tx.originalId,
     refundLinked: tx.refundLinked,
-    ...(tx.refundedAmount && { refundedAmount: centsToApiDecimal(tx.refundedAmount) }),
+    ...(tx.refundedAmount && { refundedAmount: moneyToApiDecimal(tx.refundedAmount) }),
     isPlanned: tx.isPlanned ?? false,
     excludeFromStats: tx.excludeFromStats ?? false,
+    linkedAssetId: tx.linkedAssetId ?? null,
+    excludeFromAssetTotals: tx.excludeFromAssetTotals ?? false,
+    countPrincipalAsSpending: tx.countPrincipalAsSpending ?? true,
+    interestAmount: moneyToApiDecimalOrNull(tx.interestAmount),
     plannedMerge: extractPlannedMerge({ externalData: tx.externalData }),
+    manualMatch: extractManualMatch({ transaction: tx }),
     isPending: isPreBookingStatus({ status: getRawTransactionStatus({ externalData: tx.externalData }) }),
+    ...extractValuation({ transaction: tx }),
     payeeId: tx.payeeId ?? null,
     payeeLocked: tx.payeeLocked ?? false,
     categorizationMeta: tx.categorizationMeta ?? null,
@@ -434,14 +499,7 @@ export function serializeTransaction(
     ...(tx.splits && {
       splits: tx.splits.map((split) => serializeTransactionSplit(split as SerializableSplit)),
     }),
-    ...(tx.tags && {
-      tags: tx.tags.map((tag) => ({
-        id: tag.id,
-        name: tag.name,
-        color: tag.color,
-        icon: tag.icon,
-      })),
-    }),
+    ...(tx.tags && { tags: tx.tags.map((tag) => serializeTag({ tag })) }),
     ...(tx.transactionGroups && {
       transactionGroups: tx.transactionGroups.map((group) => ({
         id: group.id,
@@ -464,15 +522,23 @@ export function serializeTransaction(
     // `canEdit` is omitted on paths that don't compute it (write returns, internal
     // fetches). Property-existence check so an explicit `false` survives serialization.
     ...('canEdit' in tx ? { canEdit: tx.canEdit ?? false } : {}),
+    ...(tx.externalData?.balanceAdjustment === true && { isBalanceAdjustment: true }),
+    ...('isLockedBalanceAdjustment' in tx && { isLockedBalanceAdjustment: Boolean(tx.isLockedBalanceAdjustment) }),
     ...(hasAttachments !== undefined && { hasAttachments }),
+    ...('matchedAmount' in tx && {
+      matchedAmount: moneyToApiDecimalOrNull(tx.matchedAmount),
+      matchedRefAmount: moneyToApiDecimalOrNull(tx.matchedRefAmount),
+    }),
+    ...(tx.currencyMeta && { currencyMeta: tx.currencyMeta }),
     ...(tx.paymentParts && {
       paymentParts: tx.paymentParts.map((part) => ({
         ...part,
-        amount: centsToApiDecimal(part.amount),
-        paymentAmount: centsToApiDecimal(part.paymentAmount),
+        amount: moneyToApiDecimal(part.amount),
+        paymentAmount: moneyToApiDecimal(part.paymentAmount),
       })),
     }),
-    ...(tx.paymentTotal && { paymentTotal: centsToApiDecimal(tx.paymentTotal) }),
+    ...(tx.paymentTotal && { paymentTotal: moneyToApiDecimal(tx.paymentTotal) }),
+    ...('transferTarget' in tx && { transferTarget: tx.transferTarget ?? null }),
   };
 }
 
@@ -491,6 +557,8 @@ export function serializeTransactions(
       paymentParts?: PaymentPart[];
       paymentTotal?: Money;
       refundedAmount?: Money;
+      matchedAmount?: Money | null;
+      matchedRefAmount?: Money | null;
     }
   >,
 ): TransactionApiResponse[] {
@@ -513,7 +581,7 @@ export function serializeTransactionTuple(
 // ============================================================================
 
 /**
- * Deserialize a create transaction request from API decimal format to internal cents format
+ * Deserialize a create transaction request from API decimal format to internal `Money` values
  */
 export function deserializeCreateTransaction(req: CreateTransactionRequest, userId: number): CreateTransactionInternal {
   return {
@@ -532,13 +600,24 @@ export function deserializeCreateTransaction(req: CreateTransactionRequest, user
     destinationTransactionId: req.destinationTransactionId,
     categoryId: req.categoryId,
     transferNature: req.transferNature,
-    refundsTxId: req.refundForTxId,
-    refundsSplitId: req.refundForSplitId,
-    refundsAmount: req.refundForAmount !== undefined ? Money.fromDecimal(req.refundForAmount) : undefined,
+    refundsTargets: req.refundForTxId
+      ? [
+          {
+            txId: req.refundForTxId,
+            splitId: req.refundForSplitId,
+            amount: req.refundForAmount !== undefined ? Money.fromDecimal(req.refundForAmount) : undefined,
+          },
+        ]
+      : req.refundsTargets?.map((target) => ({
+          txId: target.txId,
+          splitId: target.splitId ?? undefined,
+          amount: target.amount != null ? Money.fromDecimal(target.amount) : undefined,
+        })),
     splits: req.splits?.map((split) => ({
       categoryId: split.categoryId,
       amount: Money.fromDecimal(split.amount),
       note: split.note,
+      tagIds: split.tagIds,
     })),
     tagIds: req.tagIds,
     userId,
@@ -546,11 +625,15 @@ export function deserializeCreateTransaction(req: CreateTransactionRequest, user
     payeeLocked: req.payeeLocked,
     isPlanned: req.isPlanned,
     excludeFromStats: req.excludeFromStats,
+    linkedAssetId: req.linkedAssetId,
+    countPrincipalAsSpending: req.countPrincipalAsSpending,
+    loanInterest: req.loanInterest !== undefined ? Money.fromDecimal(req.loanInterest) : undefined,
     applyAutomations: req.applyAutomations,
     importSource: req.importSource,
     originalAmount: req.originalAmount !== undefined ? Money.fromDecimal(req.originalAmount) : undefined,
     originalCurrencyCode: req.originalCurrencyCode,
     paymentLegs: req.paymentLegs && deserializePaymentLegs({ legs: req.paymentLegs }),
+    oppositeLeg: req.oppositeLeg,
   };
 }
 

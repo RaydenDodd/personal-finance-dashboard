@@ -104,6 +104,7 @@ export function useNetWorthData({
   // renders as an empty widget.
   const isInitialLoading = computed(() => !data.value && (isFetching.value || !isReady.value));
   const isEmpty = computed(() => series.value.length === 0);
+  const hasEstimatedPrices = computed(() => series.value.some((point) => point.hasEstimatedPrices));
 
   return {
     isAssetsOnly,
@@ -117,6 +118,7 @@ export function useNetWorthData({
     isFetching,
     isInitialLoading,
     isEmpty,
+    hasEstimatedPrices,
     isError,
     refetch,
   };

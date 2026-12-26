@@ -1,12 +1,14 @@
 import type { RecordId } from '@bt/shared/types';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { BANK_PROVIDER_TYPE, Cents } from '@bt/shared/types';
+import { BANK_PROVIDER_TYPE } from '@bt/shared/types';
 import { Money } from '@common/types/money';
+import { parseProviderDate } from '@common/utils/date';
 import { t } from '@i18n/index';
 import { BadRequestError, ForbiddenError, ValidationError } from '@js/errors';
 import { logger } from '@js/utils';
 import BankDataProviderConnections from '@models/bank-data-provider-connections.model';
 import { BaseBankDataProvider, ProviderAccount, ProviderMetadata } from '@services/bank-data-providers';
+import { getUserTimezone } from '@services/user-settings/get-user-timezone';
 
 import { PROVIDER_TO_ACCOUNT_TYPE } from '../types';
 import { clampSyncStartToLink } from '../utils/clamp-sync-start-to-link';
@@ -148,11 +150,11 @@ export class LunchFlowProvider extends BaseBankDataProvider {
 
     const accounts = activeAccounts.reduce<ProviderAccount[]>((result, account, index) => {
       const balanceResult = balanceResults[index]!;
-      let balance: Cents | null = null;
+      let balance: Money | null = null;
       // Use account-level currency as fallback; balance response takes precedence
       let currency = account.currency || '';
       if (balanceResult.status === 'fulfilled') {
-        balance = Money.fromDecimal(balanceResult.value.balance.amount).toCents();
+        balance = Money.fromDecimal(balanceResult.value.balance.amount);
         currency = balanceResult.value.balance.currency || currency;
       } else {
         const reason =
@@ -240,11 +242,12 @@ export class LunchFlowProvider extends BaseBankDataProvider {
         // Sort by date ascending
         postedTransactions.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-        // An account with nothing stored yet is a backfill: it imports the whole feed and
+        // An account without a sync anchor is a backfill: it imports the whole feed and
         // must not consume plans. Otherwise only rows since the link date are created, never
         // since the newest stored row: LunchFlow sends the whole feed every sync, and a row
         // the bank reveals later under an earlier date would be dropped for good.
         const hasHistory = (await findSyncAnchor({ account, to: new Date() })) !== null;
+        const timezone = await getUserTimezone({ userId: connection.userId });
         const createFromDate = hasHistory ? clampSyncStartToLink({ account, from: new Date(0) }) : new Date(0);
 
         const { createdTransactionIds, mergedIntoPlannedCount, skippedPreLinkCount } = await persistSyncedTransactions({
@@ -254,7 +257,7 @@ export class LunchFlowProvider extends BaseBankDataProvider {
           checkpoint: this.createBaseCurrencyLockCheckpoint({ userId: connection.userId }),
           rows: postedTransactions.map((tx) => ({
             originalId: tx.id!,
-            time: new Date(tx.date),
+            time: parseProviderDate({ value: tx.date, timezone }),
             amount: tx.amount,
             note: tx.description || tx.merchant || '',
             externalData: {

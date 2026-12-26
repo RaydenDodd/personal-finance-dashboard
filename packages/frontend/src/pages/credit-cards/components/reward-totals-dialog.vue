@@ -18,7 +18,8 @@ const props = defineProps<{
 }>();
 
 const { formatAmountByCurrencyCode } = useFormatCurrency();
-const formatReward = (amount: number) => (props.ready ? formatAmountByCurrencyCode(amount, 'USD') : '—');
+const formatReward = (amount: number) =>
+  props.ready ? formatAmountByCurrencyCode({ amount: amount, currencyCode: 'USD' }) : '—';
 </script>
 
 <template>

@@ -1,8 +1,10 @@
+import { getReportBaseCurrencyDecimals } from '@common/lib/currency-precision';
 import { createController } from '@controllers/helpers/controller-factory';
+import { requestTimezone } from '@controllers/helpers/request-timezone';
 import * as statsController from '@controllers/stats.controller';
 import { authenticateSession } from '@middlewares/better-auth';
-import { getFundingCalendar } from '@services/stats/funding-calendar';
 import { serializePivotReport } from '@root/serializers/stats.serializer';
+import { getFundingCalendar } from '@services/stats/funding-calendar';
 import { getPivotReport } from '@services/stats/get-pivot';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -22,6 +24,7 @@ router.get('/net-worth-drivers', statsController.getNetWorthDrivers);
 router.get('/net-worth-history', statsController.getNetWorthHistory);
 router.get('/investment-contributions', statsController.getInvestmentContributions);
 router.get('/venture-contributions', statsController.getVentureContributions);
+router.get('/loan-principal-out-of-spending', statsController.getLoanPrincipalOutOfSpending);
 router.get('/pivot', statsController.getPivotReport);
 router.get('/cumulative', statsController.getCumulativeData);
 router.get('/earliest-transaction-date', statsController.getEarliestTransactionDate);
@@ -42,8 +45,11 @@ const calendarQuery = z.object({
 
 router.get(
   '/calendar/spending',
-  createController(calendarQuery, async ({ user, query }) => {
+  createController(calendarQuery, async ({ user, query, req }) => {
+    const decimals = await getReportBaseCurrencyDecimals({ userId: user.id });
     const report = await getPivotReport({
+      decimals,
+      timezone: await requestTimezone({ req }),
       userId: user.id,
       ...query,
       granularity: 'daily',
@@ -52,7 +58,12 @@ router.get(
       householdSpending: true,
       includeTransactionIds: true,
     });
-    return { data: { ...serializePivotReport(report), transactionIdsByDay: report.transactionIdsByDay ?? {} } };
+    return {
+      data: {
+        ...serializePivotReport({ result: report, decimals }),
+        transactionIdsByDay: report.transactionIdsByDay ?? {},
+      },
+    };
   }),
 );
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const mounted = vi.hoisted(() => ({ count: 0 }));
 vi.mock('@/components/widgets/widget-registry', () => ({
-  WIDGET_REGISTRY: {
+  PAGE_WIDGET_REGISTRY: {
     'investment-allocation': {
       id: 'investment-allocation',
       name: 'Investment Allocation',
@@ -25,7 +25,7 @@ vi.mock('@/components/widgets/widget-registry', () => ({
   },
 }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (value: string) => value }) }));
-import DashboardWidgetSlot from './dashboard-widget-slot.vue';
+import DashboardWidgetSlot from './page-widget-slot.vue';
 
 describe('dashboard widget component identity', () => {
   it('keeps widget state and its open controls mounted when saved settings replace the configuration object', async () => {

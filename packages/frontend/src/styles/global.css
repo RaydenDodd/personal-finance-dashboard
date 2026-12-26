@@ -5,7 +5,8 @@
 @import './calendar.css';
 @import 'tw-animate-css';
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* A `.theme-scope-*` preview sets its own mode for its subtree. */
+@custom-variant dark (&:where(.dark *:not(.theme-scope-light, .theme-scope-light *), .dark, .theme-scope-dark, .theme-scope-dark *));
 /* Devices without hover (phones, tablets) */
 @custom-variant touch {
   @media (hover: none) {
@@ -35,10 +36,12 @@
   /* Extended breakpoints */
   --breakpoint-xxs: 390px;
   --breakpoint-xs: 550px;
+}
 
-  /* Colors using CSS custom properties */
+/* Inline, so utilities read the raw variables where they are used: a `.theme-scope-*` preview
+   that redeclares them recolors its subtree. */
+@theme inline {
   --color-border: var(--border);
-  --color-input: var(--input);
   --color-ring: var(--ring);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -82,8 +85,6 @@
   --shadow-card: var(--card-shadow);
   --shadow-button: var(--button-shadow);
 
-  --color-input-background: var(--input-background);
-
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-text: var(--success-text);
@@ -96,7 +97,21 @@
   --color-app-savings-color: var(--app-savings-color);
   --color-automation-when: var(--automation-when);
 
+  /* Icon circles for the kinds of review items, always under a white icon. */
+  --color-review-transfer: rgb(47 123 224);
+  --color-review-payment: rgb(132 83 214);
+  --color-review-category: rgb(11 138 128);
+  --color-review-tag: rgb(208 47 120);
+  --color-review-payee: rgb(217 86 15);
+  --color-review-synced: rgb(111 109 102);
+
   --color-heart: var(--heart);
+
+  --color-holiday-tree: var(--holiday-tree);
+  --color-holiday-tree-light: var(--holiday-tree-light);
+  --color-holiday-tree-foreground: var(--holiday-tree-foreground);
+  --color-holiday-berry: var(--holiday-berry);
+  --color-holiday-ribbon: var(--holiday-ribbon);
 
   --color-loan-mortgage: var(--loan-mortgage);
   --color-loan-auto: var(--loan-auto);
@@ -108,6 +123,7 @@
   --color-loan-other: var(--loan-other);
   --color-loan-principal: var(--loan-principal);
   --color-loan-interest: var(--loan-interest);
+  --color-loan-charges: var(--loan-charges);
 
   --color-account-checking: var(--account-checking);
   --color-account-saving: var(--account-saving);
@@ -117,10 +133,31 @@
   --color-account-crypto: var(--account-crypto);
   --color-account-vehicle: var(--account-vehicle);
 
+  --color-tile-teal: var(--tile-teal);
+  --color-tile-blue: var(--tile-blue);
+  --color-tile-red: var(--tile-red);
+  --color-tile-purple: var(--tile-purple);
+  --color-tile-green: var(--tile-green);
+  --color-tile-orange: var(--tile-orange);
+  --color-tile-pink: var(--tile-pink);
+  --color-tile-yellow: var(--tile-yellow);
+
   --color-subscription-type-subscription: var(--subscription-type-subscription);
   --color-subscription-type-bill: var(--subscription-type-bill);
   --color-subscription-type-installment: var(--subscription-type-installment);
+}
 
+/* Not inline: the field rules below re-point these per surface and on hover. */
+@theme {
+  --color-input: var(--input);
+  --color-input-background: var(--input-background);
+}
+.theme-scope-light,
+.theme-scope-dark {
+  --color-input: var(--input);
+}
+
+@theme {
   /* Border radius */
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
@@ -222,6 +259,53 @@
   }
 }
 
+/* Settings search: the opened setting glows, then fades back to its own colors. An animation, not a
+   transition on [data-setting-id], so theme switches stay instant. */
+@keyframes setting-search-highlight {
+  0%,
+  65% {
+    background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+}
+
+[data-setting-id][data-search-highlight] {
+  animation: setting-search-highlight 2000ms ease-out;
+}
+
+/* Onboarding preview: pieces land with a light spring and leave with a fade. */
+.preview-pop-enter-active {
+  transition:
+    transform 420ms linear(0, 0.22 8%, 0.66 20%, 0.96 33%, 1.03 44%, 1.01 60%, 1),
+    opacity 150ms ease-out;
+}
+.preview-pop-leave-active {
+  transition: opacity 150ms ease-out;
+}
+.preview-pop-enter-from {
+  opacity: 0;
+  transform: scale(0.92);
+}
+.preview-pop-leave-to {
+  opacity: 0;
+}
+
+/* Finishing onboarding grows the preview panel into the dashboard layout. */
+.onboarding-handoff [data-onboarding-handoff] {
+  view-transition-name: onboarding-handoff;
+}
+::view-transition-group(onboarding-handoff) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-pop-enter-active,
+  .preview-pop-leave-active {
+    transition: none;
+  }
+}
+
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
@@ -264,7 +348,9 @@
 }
 
 @layer base {
-  :root {
+  /* The theme-scope classes let a preview render one mode inside the app's other mode. */
+  :root,
+  .theme-scope-light {
     --font-sans:
       'Manrope Variable', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
       'Segoe UI Symbol', 'Noto Color Emoji';
@@ -362,11 +448,18 @@
     /* Donation/support heart — a true red, distinct from the coral expense/error red */
     --heart: rgb(220, 38, 38);
 
+    /* Holiday mode decorations, the same in both themes. */
+    --holiday-tree: rgb(56, 124, 64);
+    --holiday-tree-light: rgb(74, 148, 82);
+    --holiday-tree-foreground: rgb(255, 255, 255);
+    --holiday-berry: rgb(172, 40, 40);
+    --holiday-ribbon: rgb(219, 166, 66);
+
     /*
       Per-loan-type category identity colors: one hue per loan type, shared as the single source
       behind the solid badge, the composition-bar/legend dots, and the soft tinted list-row chip so
-      a given loan type reads as the same color everywhere. `principal`/`interest` are the two fixed
-      roles of the cost-split bar (not loan types).
+      a given loan type reads as the same color everywhere. `principal`/`interest`/`charges` are the
+      fixed roles of the cost-split bar (not loan types).
     */
     --loan-mortgage: rgb(59, 130, 246);
     --loan-auto: rgb(245, 158, 11);
@@ -378,6 +471,7 @@
     --loan-other: rgb(100, 116, 139);
     --loan-principal: rgb(59, 130, 246);
     --loan-interest: rgb(245, 158, 11);
+    --loan-charges: rgb(14, 116, 144);
 
     /*
       Per-account-category identity colors: one hue per account category, sitting behind the
@@ -391,6 +485,16 @@
     --account-crypto: rgb(234, 88, 12);
     --account-vehicle: rgb(79, 70, 229);
 
+    /* Plain decorative colors with no meaning, e.g. the tiles in layout previews. */
+    --tile-teal: rgb(45, 140, 130);
+    --tile-blue: rgb(59, 108, 230);
+    --tile-red: rgb(220, 80, 80);
+    --tile-purple: rgb(124, 92, 214);
+    --tile-green: rgb(34, 139, 94);
+    --tile-orange: rgb(214, 112, 30);
+    --tile-pink: rgb(206, 72, 128);
+    --tile-yellow: rgb(176, 136, 10);
+
     /*
       Per-recurring-payment-type identity colors: one hue per type, shared by the type badge and
       the summary card's composition bar and legend dots.
@@ -400,7 +504,8 @@
     --subscription-type-installment: rgb(147, 51, 234);
   }
 
-  :root.dark {
+  :root.dark,
+  .theme-scope-dark {
     --shadow-header: 0 0 10px 2px rgba(0, 0, 0, 0.1);
 
     --background: rgb(11, 9, 8);
@@ -506,6 +611,7 @@
     --loan-other: rgb(148, 163, 184);
     --loan-principal: rgb(96, 165, 250);
     --loan-interest: rgb(245, 158, 11);
+    --loan-charges: rgb(34, 211, 238);
 
     /*
       Per-account-category identity colors, brighter variants for contrast on the near-black dark
@@ -518,6 +624,15 @@
     --account-investment: rgb(167, 139, 250);
     --account-crypto: rgb(251, 146, 60);
     --account-vehicle: rgb(129, 140, 248);
+
+    --tile-teal: rgb(78, 160, 150);
+    --tile-blue: rgb(96, 140, 250);
+    --tile-red: rgb(235, 100, 100);
+    --tile-purple: rgb(155, 127, 230);
+    --tile-green: rgb(69, 184, 132);
+    --tile-orange: rgb(232, 149, 74);
+    --tile-pink: rgb(224, 103, 154);
+    --tile-yellow: rgb(220, 183, 64);
 
     /*
       Per-recurring-payment-type identity colors, brighter variants for contrast on the near-black
@@ -658,9 +773,8 @@
 }
 
 /*
-  Form fields highlight their border on focus rather than showing a separate
-  inner outline. The ring sits flush against the border (no offset gap) and the
-  border takes the ring color, so the two merge into one solid highlighted edge.
+  Form fields on focus: the 1px border takes the ring color and a soft halo sits
+  outside it. Overrides the utility ring classes, so no offset gap is drawn.
   `bg-input-background` is the shared marker for every field surface — native
   inputs plus the custom select / combobox / multi-select triggers (reka
   buttons) — so this covers them all without per-component edits.
@@ -671,8 +785,23 @@ select:focus-visible,
 .bg-input-background:focus-visible,
 .bg-input-background:focus {
   border-color: var(--ring);
-  --tw-ring-inset: inset;
-  --tw-ring-offset-width: 0px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent);
+}
+
+/*
+  Replaces the browser's default focus outline with the same soft halo; `outline-none` utilities still win.
+  The color is set on every element, not only on focus: `transition-colors` animates outline-color, so a
+  currentcolor default would flash dark before fading to the halo.
+*/
+@layer base {
+  * {
+    outline-color: color-mix(in srgb, var(--ring) 25%, transparent);
+  }
+  :focus-visible {
+    outline-width: 3px;
+    outline-style: solid;
+    outline-offset: 0;
+  }
 }
 
 /*

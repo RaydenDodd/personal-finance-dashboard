@@ -229,7 +229,7 @@ const stats = computed(() => [
   {
     label: t('creditCardRewardTotals.earned'),
     breakdown: true,
-    value: dataReady.value ? formatAmountByCurrencyCode(summary.value.earned, 'USD') : '—',
+    value: dataReady.value ? formatAmountByCurrencyCode({ amount: summary.value.earned, currencyCode: 'USD' }) : '—',
     icon: SparklesIcon,
     tone: 'bg-warning/10 text-warning-text',
   },
@@ -417,7 +417,7 @@ function viewRewardPurchases({
                     <span
                       class="absolute top-2.5 right-2.5 rounded-full bg-black/80 px-2.5 py-1 text-xs font-medium text-white tabular-nums"
                     >
-                      {{ formatAmountByCurrencyCode(card.debt, card.account.currencyCode)
+                      {{ formatAmountByCurrencyCode({ amount: card.debt, currencyCode: card.account.currencyCode })
                       }}<span class="sr-only"> owed</span>
                       <span v-if="card.usage"> &middot; {{ card.usage.label }} used</span>
                     </span>
@@ -458,7 +458,10 @@ function viewRewardPurchases({
                       <dd class="font-medium">
                         {{
                           card.account.creditLimit > 0
-                            ? formatAmountByCurrencyCode(card.account.creditLimit, card.account.currencyCode)
+                            ? formatAmountByCurrencyCode({
+                                amount: card.account.creditLimit,
+                                currencyCode: card.account.currencyCode,
+                              })
                             : 'Unset'
                         }}
                       </dd>
@@ -468,10 +471,10 @@ function viewRewardPurchases({
                       <dd class="font-medium">
                         {{
                           card.account.creditLimit > 0
-                            ? formatAmountByCurrencyCode(
-                                Math.max(0, card.account.creditLimit - card.debt),
-                                card.account.currencyCode,
-                              )
+                            ? formatAmountByCurrencyCode({
+                                amount: Math.max(0, card.account.creditLimit - card.debt),
+                                currencyCode: card.account.currencyCode,
+                              })
                             : '—'
                         }}
                       </dd>
@@ -499,7 +502,10 @@ function viewRewardPurchases({
                                 }}</span>
                                 <span class="font-medium tabular-nums">{{
                                   hasRewardData(card)
-                                    ? formatAmountByCurrencyCode(summary.byCard.get(card.id)?.earned ?? 0, 'USD')
+                                    ? formatAmountByCurrencyCode({
+                                        amount: summary.byCard.get(card.id)?.earned ?? 0,
+                                        currencyCode: 'USD',
+                                      })
                                     : '—'
                                 }}</span>
                               </span>
@@ -547,13 +553,13 @@ function viewRewardPurchases({
                         <dd class="text-success-text mt-0.5 text-base font-semibold tabular-nums">
                           {{
                             dataReady && card.rewardsModeled
-                              ? formatAmountByCurrencyCode(
-                                  pointValueInDollars({
+                              ? formatAmountByCurrencyCode({
+                                  amount: pointValueInDollars({
                                     points: summary.byCard.get(card.id)?.units ?? 0,
                                     centsPerPoint: method.centsPerPoint,
                                   }),
-                                  'USD',
-                                )
+                                  currencyCode: 'USD',
+                                })
                               : '—'
                           }}
                         </dd>
@@ -611,7 +617,7 @@ function viewRewardPurchases({
                               </button>
                             </th>
                             <td class="text-right tabular-nums">
-                              {{ formatAmountByCurrencyCode(amounts.spend, 'USD') }}
+                              {{ formatAmountByCurrencyCode({ amount: amounts.spend, currencyCode: 'USD' }) }}
                             </td>
                             <td class="text-right tabular-nums">
                               {{ amounts.units.toLocaleString(undefined, { maximumFractionDigits: 2 }) }}
@@ -647,7 +653,12 @@ function viewRewardPurchases({
                             </span>
                             <span class="text-muted-foreground whitespace-nowrap tabular-nums">
                               {{
-                                spending ? formatAmountByCurrencyCode(spending.spend, card.account.currencyCode) : '—'
+                                spending
+                                  ? formatAmountByCurrencyCode({
+                                      amount: spending.spend,
+                                      currencyCode: card.account.currencyCode,
+                                    })
+                                  : '—'
                               }}
                             </span>
                           </span>
@@ -707,8 +718,8 @@ function viewRewardPurchases({
                               </button>
                               <span v-else class="font-medium">{{ cap.label }}</span>
                               <span class="tabular-nums"
-                                >{{ formatAmountByCurrencyCode(cap.used, 'USD') }} /
-                                {{ formatAmountByCurrencyCode(cap.cap, 'USD') }}</span
+                                >{{ formatAmountByCurrencyCode({ amount: cap.used, currencyCode: 'USD' }) }} /
+                                {{ formatAmountByCurrencyCode({ amount: cap.cap, currencyCode: 'USD' }) }}</span
                               >
                             </div>
                             <div
@@ -735,7 +746,10 @@ function viewRewardPurchases({
                                       })
                                     : cap.remaining
                                       ? $t('creditCardCaps.estimatedRemaining', {
-                                          amount: formatAmountByCurrencyCode(cap.remaining, 'USD'),
+                                          amount: formatAmountByCurrencyCode({
+                                            amount: cap.remaining,
+                                            currencyCode: 'USD',
+                                          }),
                                         })
                                       : 'Cap reached'
                                 }}
@@ -757,9 +771,12 @@ function viewRewardPurchases({
                                 {{
                                   cap.confirmedReached
                                     ? $t('creditCardCaps.trackedOverCap', {
-                                        amount: formatAmountByCurrencyCode(cap.overCap, 'USD'),
+                                        amount: formatAmountByCurrencyCode({
+                                          amount: cap.overCap,
+                                          currencyCode: 'USD',
+                                        }),
                                       })
-                                    : `${formatAmountByCurrencyCode(cap.overCap, 'USD')} over cap`
+                                    : `${formatAmountByCurrencyCode({ amount: cap.overCap, currencyCode: 'USD' })} over cap`
                                 }}
                                 ·
                                 {{ earnRate(card.product, card.product.baseRate) }}
@@ -917,7 +934,7 @@ function viewRewardPurchases({
                             v-if="row.modeledSpend || row.earned"
                             :title="$t(`creditCardSpending.${rewardEvidence(row)}`)"
                           >
-                            <span>{{ formatAmountByCurrencyCode(row.earned, 'USD') }}</span>
+                            <span>{{ formatAmountByCurrencyCode({ amount: row.earned, currencyCode: 'USD' }) }}</span>
                             <span class="sr-only">{{ $t(`creditCardSpending.${rewardEvidence(row)}`) }}</span>
                           </span>
                           <span v-else>—</span>
@@ -931,7 +948,9 @@ function viewRewardPurchases({
                       <tr>
                         <th scope="row" class="py-2 text-left">{{ $t('creditCardSpending.purchaseTotal') }}</th>
                         <td class="text-right">{{ formatBaseCurrency(summary.spend) }}</td>
-                        <td class="text-right">{{ formatAmountByCurrencyCode(purchaseRewards, 'USD') }}</td>
+                        <td class="text-right">
+                          {{ formatAmountByCurrencyCode({ amount: purchaseRewards, currencyCode: 'USD' }) }}
+                        </td>
                         <td class="text-right">{{ percent(purchaseRewards, summary.rewardSpendUsd) }}</td>
                       </tr>
                     </tfoot>

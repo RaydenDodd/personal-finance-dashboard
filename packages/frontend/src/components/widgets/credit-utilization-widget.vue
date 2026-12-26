@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computeCreditUsed, getCreditBalanceMode } from '@/common/utils/account-balance';
+import { computeCreditUsed, getCreditBalanceMode } from '@bt/shared/credit-cards/credit-balance';
 import { getUtilizationColors, summarizeCreditUsage } from '@/common/utils/credit-utilization';
 import AccountLogo from '@/components/common/account-logo.vue';
 import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
@@ -8,14 +8,15 @@ import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
 import { useFormatCurrency } from '@/composable/formatters';
 import { useAnimatedNumber } from '@/composable/use-animated-number';
+import { formatCompactUIAmount } from '@/js/helpers';
 import { ROUTES_NAMES } from '@/routes/constants';
 import { useAccountsStore, useCurrenciesStore } from '@/stores';
-import { ACCOUNT_STATUSES } from '@bt/shared/types';
+import { ACCOUNT_STATUSES, isCashCategory } from '@bt/shared/types';
 import { CircleCheckIcon, InfoIcon } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 
-import CreditUtilizationSkeleton from './components/credit-utilization-skeleton.vue';
+import CreditUtilizationSkeleton from './skeletons/credit-utilization-skeleton.vue';
 import WidgetWrapper from './components/widget-wrapper.vue';
 
 defineOptions({ name: 'credit-utilization-widget' });
@@ -23,25 +24,26 @@ defineOptions({ name: 'credit-utilization-widget' });
 const { accounts, isAccountsFetched } = storeToRefs(useAccountsStore());
 const { baseCurrency } = storeToRefs(useCurrenciesStore());
 const baseCurrencyCode = computed(() => baseCurrency.value?.currency?.code ?? '');
-const { formatBaseCurrency, formatAmountByCurrencyCode, formatCompactAmount } = useFormatCurrency();
+const { formatBaseCurrency, formatAccountAmount, formatCompactAmount } = useFormatCurrency();
 const { data: userSettings } = useUserSettings();
 
 const creditAccounts = computed(() => {
   if (!accounts.value) return [];
 
   return accounts.value
-    .filter((a) => a.status === ACCOUNT_STATUSES.active && !a.excludeFromStats && a.creditLimit > 0)
+    .filter(
+      (a) =>
+        a.status === ACCOUNT_STATUSES.active &&
+        !a.excludeFromStats &&
+        a.creditLimit > 0 &&
+        isCashCategory({ category: a.accountCategory }),
+    )
     .map((a) => {
-      const { balanceIncludesCreditLimit, balanceIsAvailableCredit } = getCreditBalanceMode({
+      const balanceMode = getCreditBalanceMode({
         account: a,
         includeCreditLimit: Boolean(userSettings.value?.includeCreditLimitInStats),
       });
-      const used = computeCreditUsed({
-        balance: a.currentBalance,
-        creditLimit: a.creditLimit,
-        balanceIncludesCreditLimit,
-        balanceIsAvailableCredit,
-      });
+      const used = computeCreditUsed({ balance: a.currentBalance, creditLimit: a.creditLimit, ...balanceMode });
       const limit = a.creditLimit;
       const utilization = limit > 0 ? Math.round((used / limit) * 100) : 0;
 
@@ -56,8 +58,7 @@ const creditAccounts = computed(() => {
         refUsed: computeCreditUsed({
           balance: a.refCurrentBalance,
           creditLimit: a.refCreditLimit,
-          balanceIncludesCreditLimit,
-          balanceIsAvailableCredit,
+          ...balanceMode,
         }),
         refLimit: a.refCreditLimit,
       };
@@ -154,11 +155,24 @@ const isEmpty = computed(() => isAccountsFetched.value && creditAccounts.value.l
                 </span>
                 <div class="flex shrink-0 items-center gap-2">
                   <DesktopOnlyTooltip
-                    :content="`${formatAmountByCurrencyCode(account.used, account.currencyCode)} / ${formatAmountByCurrencyCode(account.limit, account.currencyCode)}`"
+                    :content="`${formatAccountAmount({ amount: account.used, account: account.account })} / ${formatAccountAmount({ amount: account.limit, account: account.account })}`"
                   >
                     <span class="text-muted-foreground text-[10px]">
-                      {{ formatCompactAmount(account.used, account.currencyCode) }}
-                      / {{ formatCompactAmount(account.limit, account.currencyCode) }}
+                      {{
+                        formatCompactUIAmount({
+                          amount: account.used,
+                          currency: account.currencyCode,
+                          meta: account.account.currencyMeta,
+                        })
+                      }}
+                      /
+                      {{
+                        formatCompactUIAmount({
+                          amount: account.limit,
+                          currency: account.currencyCode,
+                          meta: account.account.currencyMeta,
+                        })
+                      }}
                     </span>
                   </DesktopOnlyTooltip>
                   <span

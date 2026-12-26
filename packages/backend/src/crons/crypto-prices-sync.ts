@@ -1,6 +1,7 @@
 import { minutesToCronExpression } from '@common/utils/minutes-to-cron';
 import { logger } from '@js/utils';
 import { securitiesPricesCryptoSync } from '@root/services/investments/securities-price/securities-daily-sync.service';
+import { checkWatchlistAlertsAfterSync } from '@root/services/investments/watchlist/check-watchlist-alerts';
 
 import { createScheduledSync } from './lib/create-scheduled-sync';
 

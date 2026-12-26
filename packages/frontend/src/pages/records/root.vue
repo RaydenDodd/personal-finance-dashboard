@@ -171,6 +171,7 @@
                   :scroll-area-id="SCROLL_AREA_IDS.transactionsPage"
                   :selection-scope-key="selectionScopeKey"
                   :matching="displayMatching"
+                  :day-headers="isNewestFirst"
                   @fetch-next-page="fetchNextPage"
                 />
               </div>
@@ -245,6 +246,7 @@
                   :scroll-area-id="SCROLL_AREA_IDS.transactionsPage"
                   :selection-scope-key="selectionScopeKey"
                   :matching="displayMatching"
+                  :day-headers="isNewestFirst"
                   @fetch-next-page="fetchNextPage"
                 />
               </div>
@@ -402,6 +404,7 @@
               :is-mobile-mode="isMobileMode"
               :selection-scope-key="selectionScopeKey"
               :matching="displayMatching"
+              :leg-filters="filterParams"
               :always-show-locked-cells="alwaysShowLockedCells"
               @update:sorting="onSortingChange"
               @fetch-next-page="fetchNextPage"
@@ -461,6 +464,7 @@ import SavedViewsMenu from './components/saved-views-menu.vue';
 import RewardFiltersPopover from './components/reward-filters-popover.vue';
 import ColumnConfigPopover from '@/components/common/column-config-popover.vue';
 import { DEFAULT_SORTING, type TableSorting } from '@/components/transactions-table/columns';
+import { SORT_DIRECTIONS, TRANSACTION_SORT_FIELD } from '@bt/shared/types';
 import TransactionsTable from '@/components/transactions-table/transactions-table.vue';
 import { useTableColumns } from '@/components/transactions-table/use-table-columns';
 import { useTransactionsView } from './components/use-transactions-view';
@@ -470,6 +474,9 @@ import { type RewardFilters, type RewardSort } from '@/pages/credit-cards/transa
 import { useTransactionRewards } from '@/pages/credit-cards/use-transaction-rewards';
 
 const sorting = ref<TableSorting>({ ...DEFAULT_SORTING });
+const isNewestFirst = computed(
+  () => sorting.value.sortBy === TRANSACTION_SORT_FIELD.time && sorting.value.order === SORT_DIRECTIONS.desc,
+);
 
 const {
   isResetButtonDisabled,
@@ -485,6 +492,7 @@ const {
   isFetched,
   transactionsListRef,
   matching,
+  filterParams,
 } = useTransactionsWithFilters({ sorting, withSummary: true });
 
 const rewardSort = ref<RewardSort>('');

@@ -9,6 +9,7 @@ import {
   TRANSACTION_TYPES,
   TransactionTypeOptionValue,
   asDecimal,
+  asCents,
 } from '@bt/shared/types';
 import { Money } from '@common/types/money';
 import { expect } from '@jest/globals';
@@ -121,7 +122,7 @@ export const rowsBeforeSeam = ({
 
 export const sumCents = ({ rows }: { rows: { cents: number }[] }) => rows.reduce((sum, row) => sum + row.cents, 0);
 
-export const centsToDecimal = ({ cents }: { cents: number }) => Money.fromCents(cents).toNumber();
+export const centsToDecimal = ({ cents }: { cents: number }) => Money.fromCents(asCents(cents)).toNumber();
 
 export const asDatasetUser = async ({ dataset, fn }: { dataset: SeamDatasetKey; fn: () => Promise<void> }) => {
   const config = SEAM_DATASETS[dataset];
@@ -257,17 +258,21 @@ const importRequestOf = ({ dataset, accountId, file, timezone }: DatasetFilePara
 export const reviewDataset = (params: DatasetFileParams) =>
   helpers.detectDuplicates({ payload: importRequestOf(params), raw: true });
 
+/** `skipRowIndices`: file rows left out the way the review step leaves out an unticked row. */
 export const importDataset = async ({
   skipDuplicates = false,
+  skipRowIndices = [],
   ...params
-}: DatasetFileParams & { skipDuplicates?: boolean }) => {
+}: DatasetFileParams & { skipDuplicates?: boolean; skipRowIndices?: number[] }) => {
   const request = importRequestOf(params);
   const preview = await helpers.detectDuplicates({ payload: request, raw: true });
   const { jobId } = await helpers.executeImport({
     payload: {
       ...request,
-      skipDuplicateIndices: skipDuplicates ? preview.duplicates.map((match) => match.rowIndex) : [],
-      skippedAfterBankSeam: preview.skippedAfterBankSeam,
+      skipDuplicateIndices: [
+        ...(skipDuplicates ? preview.duplicates.map((match) => match.rowIndex) : []),
+        ...skipRowIndices,
+      ],
     },
     raw: true,
   });

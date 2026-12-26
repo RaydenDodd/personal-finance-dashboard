@@ -1,4 +1,5 @@
 import { ACCOUNT_TYPES, type RecordId, TRANSACTION_TYPES } from '@bt/shared/types';
+import { toMoneyColumnValue } from '@common/types/money-column';
 import { logger } from '@js/utils';
 import Accounts from '@models/accounts.model';
 import { findTransactions } from '@models/transactions-query';
@@ -61,7 +62,7 @@ function hasRivalLeg({
     if (consumed.has(leg.id)) return false;
     if (leg.transactionType === counterpart.transactionType) return false;
     if (leg.currencyCode !== counterpart.currencyCode) return false;
-    if (leg.amount.toCents() !== counterpart.amount.toCents()) return false;
+    if (!leg.amount.equals(counterpart.amount)) return false;
 
     const legTime = new Date(leg.time);
     if (
@@ -97,7 +98,7 @@ function hasRivalLeg({
  *
  * Matching criteria (all must be true):
  * - Account IBAN matches Walutomat's sourceAccount/destinationAccount
- * - Exact same amount (to the cent)
+ * - Exact same amount
  * - Same currency
  * - Date within ±3 days
  * - Opposite transaction type (PAYOUT→income, PAYIN→expense)
@@ -107,15 +108,15 @@ function hasRivalLeg({
  * Only links when the pair is unambiguous from both sides, and a transaction already linked
  * earlier in the same run is not offered again.
  *
- * With `counterpartIds`, only pairs whose bank leg is among those ids link; other bank rows still
- * count toward the ambiguity check. Returns both legs of every linked pair.
+ * Only pairs with a leg among `syncedIds` link, so a pair the user unlinked stays unlinked. Other
+ * rows still count toward the ambiguity check. Returns both legs of every linked pair.
  */
 async function linkCrossProviderTransfersLocked({
   userId,
-  counterpartIds,
+  syncedIds,
 }: {
   userId: number;
-  counterpartIds?: string[];
+  syncedIds: string[];
 }): Promise<Set<RecordId>> {
   await lockTransferLinking({ userId });
 
@@ -210,8 +211,7 @@ async function linkCrossProviderTransfersLocked({
         transactionType: expectedOppositeType,
         refundLinked: false,
         currencyCode: tx.currencyCode,
-        // amount is stored as cents in DB, tx.amount is a Money object
-        amount: tx.amount.toCents(),
+        amount: toMoneyColumnValue({ money: tx.amount }),
         time: { [Op.between]: [dateFrom, dateTo] },
       },
     });
@@ -222,7 +222,7 @@ async function linkCrossProviderTransfersLocked({
     if (candidates.length !== 1) continue;
 
     const match = candidates[0]!;
-    if (counterpartIds && !counterpartIds.includes(match.id)) continue;
+    if (!syncedIds.includes(tx.id) && !syncedIds.includes(match.id)) continue;
 
     if (hasRivalLeg({ walutomatTxs, tx, counterpart: match, consumed, ibanToAccountIds })) continue;
 

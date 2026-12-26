@@ -11,7 +11,10 @@
           "thisMonth": "This month",
           "last3Months": "Last 3 months",
           "last6Months": "Last 6 months",
-          "last12Months": "Last 12 months"
+          "last12Months": "Last 12 months",
+          "lastMonth": "Last month",
+          "thisYear": "This year",
+          "lastYear": "Last year"
         }
       },
       "transactionType": {
@@ -21,12 +24,11 @@
         "allTypes": "All types"
       },
       "amountRange": {
-        "from": "Amount from (gte)",
-        "to": "To (lte)",
-        "placeholderFrom": ">= than",
-        "placeholderTo": "<= than",
+        "label": "Amount",
         "compactFrom": "Min amount",
-        "compactTo": "Max amount"
+        "compactTo": "Max amount",
+        "baseCurrencyTitle": "Base currency",
+        "baseCurrencyHint": "When enabled, amounts are filtered by their base currency equivalent."
       },
       "refundsFilter": {
         "label": "Refunds"
@@ -53,6 +55,7 @@
         "tagSingular": "tag",
         "tagPlural": "tags",
         "selected": "selected",
+        "excluded": "excluded",
         "searchPlaceholder": "Search tags...",
         "blankOption": "No tags"
       },
@@ -112,6 +115,7 @@
       "cancelButton": "Cancel",
       "confirmApplyButton": "Apply",
       "successMessage": "Successfully updated {count} transactions",
+      "transferredMessage": "– {count} marked as a transfer | – {count} marked as transfers",
       "unexpectedError": "An unexpected error occurred",
       "tagModeLabel": "Tag action",
       "tagModeAdd": "Add to existing tags",
@@ -127,6 +131,14 @@
       "excludeFromStatsDontChange": "Don't change stats",
       "confirmExcludeFromStats": "Exclude from stats",
       "confirmIncludeInStats": "Include in stats",
+      "transferLabel": "Transfer",
+      "transferHint": "Expenses move money to the place you pick, incomes come from it. The other side of each transfer is created for you. If it's already recorded on the other account, use Transfer matching instead, so it isn't added twice.",
+      "transferAccountLabel": "Other account",
+      "transferPortfolioLabel": "Portfolio",
+      "transferRemove": "Don't mark as transfer",
+      "confirmTransferLabel": "Mark as transfer",
+      "transferSkipped": "{count} transaction won't be marked as a transfer | {count} transactions won't be marked as transfers",
+      "transferSkippedHint": "Some transactions can't become transfers: ones that are already transfers, planned, split, linked as a refund, paid from several accounts, with a zero amount, or added by someone you share the account with. Transactions on the picked account or in another currency are skipped too, and so are custom-currency ones when you pick a portfolio.",
       "totals": {
         "income": "Income",
         "expense": "Expense",
@@ -200,7 +212,8 @@
     },
     "excludeFromStats": {
       "label": "Excluded from statistics",
-      "tooltip": "Kept out of the reports, dashboard widgets, budget plans and trackers. It still counts toward your balance and stays in the transaction list."
+      "tooltip": "Kept out of the reports, dashboard widgets, budget plans and trackers. It still counts toward your balance and stays in the transaction list.",
+      "sideTooltip": "The {account} side is excluded from stats"
     },
     "planned": {
       "label": "Planned",
@@ -222,6 +235,9 @@
       "invalid": "Each minimum must be at or below its maximum.",
       "apply": "Apply"
     },
+    "manualMatch": {
+      "tooltip": "Merged with a bank transaction"
+    },
     "table": {
       "columns": {
         "date": "Date",
@@ -240,9 +256,13 @@
         "refund": "Refund",
         "split": "Split"
       },
+      "splitBreakdown": {
+        "label": "Show split breakdown",
+        "total": "Total"
+      },
       "outOfWallet": "Out of wallet",
       "hint": "Click a cell to edit it, or ↗ to open the full transaction. Select rows to bulk edit.",
-      "plannedRows": "{count} planned transactions",
+      "plannedRows": "{count} planned transaction | {count} planned transactions",
       "emptyTitle": "No transactions match these filters",
       "emptyDescription": "Try adjusting or resetting the filters.",
       "columnConfig": {
@@ -273,7 +293,7 @@
     },
     "bulkDelete": {
       "button": "Delete",
-      "externalTooltip": "Selection contains transactions synced from your bank, or dated on or after the day the account was linked, which cannot be deleted.",
+      "externalTooltip": "Selection contains transactions synced from your bank, or balance adjustments made after the account was linked. These can't be deleted.",
       "confirmButton": "Delete",
       "confirmTitle": "Delete {count} transactions?",
       "confirmDescription": "They stay in Trash for 30 days and you can restore them until then. Transfers move both sides.",
@@ -282,15 +302,11 @@
       "noneDeletedMessage": "Nothing moved to Trash: 1 transaction is linked to a payment, portfolio or venture. | Nothing moved to Trash: {count} transactions are linked to a payment, portfolio or venture.",
       "unexpectedError": "Failed to delete transactions. Please try again."
     },
-    "bankSeamDateError": "This account has been synced with your bank since {date}. Pick an earlier date.",
     "inlineEdit": {
       "saveFailed": "Couldn't save {field}. Try again.",
       "bankTitle": "Set by your bank",
       "bankDescription": "Date, account and amount sync from your bank connection. Everything else on this transaction is yours to change.",
-      "bankAccountTitle": "Connected to a bank",
-      "bankAccountDescription": "This account is connected to a bank, so the transaction can't be moved to another account. Everything else on it is yours to change.",
-      "manualAfterLinkTitle": "Locked since the bank link",
-      "manualAfterLinkDescription": "This account has been synced with your bank since {date}, so this transaction can't be deleted and its date and amount can no longer change.",
+      "lockedAdjustmentDescription": "Your bank sets this account's balance, so the date, account and amount of this adjustment can't change. Everything else is yours to change.",
       "managedTitle": "Managed elsewhere",
       "managedDescription": "This transaction belongs to a portfolio, investment, vehicle or loan. Change it from its own page so balances stay correct.",
       "gotIt": "Got it",

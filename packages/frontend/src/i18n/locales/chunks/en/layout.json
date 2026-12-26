@@ -60,18 +60,27 @@
     "personalNetWorth": "Personal net worth",
     "accounts": "Accounts",
     "accountsList": "All accounts",
+    "income": "Income",
+    "investmentAnalytics": "Investment analytics",
+    "investmentOverview": "Overview",
+    "investmentPerformance": "Performance",
+    "investmentHoldings": "Holdings",
+    "investmentAllocation": "Allocation",
+    "investmentDividends": "Dividends",
     "actualIncome": "Actual Income",
     "projectedIncome": "Projected Income",
     "investments": "Investments",
     "loans": "Loans",
     "creditCards": "Credit cards",
     "allTransactions": "All transactions",
+    "review": "Review",
     "transactions": "Transactions",
     "transactionGroups": "Groups",
     "trash": "Trash",
     "analytics": "Analytics",
     "optimizations": "Optimizations",
     "automations": "Automations",
+    "calendar": "Calendar",
     "accountDetails": "Account details",
     "helpAndDocs": "Help & docs",
     "community": "Community",
@@ -92,29 +101,42 @@
   "sidebar": {
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
+    "hideAmounts": "Hide amounts",
     "resize": "Resize sidebar",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "Settings",
-      "sections": {
-        "label": "Sidebar sections",
-        "description": "Pick which sections appear in the sidebar.",
-        "alwaysVisibleTooltip": "This section is always visible."
-      },
       "hideZeroBalances": {
         "label": "Hide zero balances",
         "description": "Hide accounts and groups with a zero balance"
+      },
+      "includeSharedInTotal": {
+        "label": "Include shared accounts in total",
+        "description": "Count accounts shared with you in the Bank accounts total"
       }
     },
     "accountsView": {
       "title": "Accounts",
       "bankAccounts": "Bank accounts",
       "newAccount": "New account",
+      "addAccounts": "Add accounts",
       "newAccountsGroup": "New accounts group",
       "portfolios": "Portfolios",
       "newPortfolio": "New portfolio",
       "noPortfolios": "No portfolios yet",
       "ventures": "Ventures",
       "cars": "Vehicles",
+      "assets": "Assets",
       "loans": "Loans",
       "collapseNavigation": "Collapse navigation",
       "viaHousehold": "Shared via {handle}'s household",
@@ -139,7 +161,7 @@
       "synchronizing": "Synchronizing...",
       "syncedTime": "Synced {time}",
       "connectBank": "Connect bank",
-      "syncingAccounts": "Syncing {count} accounts",
+      "syncingAccounts": "Syncing {count} account | Syncing {count} accounts",
       "stuck": "Sync stuck",
       "failed": "Sync failed, some accounts need attention"
     },
@@ -154,7 +176,13 @@
       "allSkipped": "AI couldn't confidently categorize the transaction | AI couldn't confidently categorize any of the {count} transactions",
       "queued": "Waiting to start...",
       "transactions": "transactions"
-    }
+    },
+    "holidayMode": {
+      "toggle": "Holiday mode",
+      "playMusic": "Play music",
+      "pauseMusic": "Pause music"
+    },
+    "reviewCount": "Review: {count} item | Review: {count} items"
   },
   "themeSelector": {
     "light": "Light",
@@ -389,7 +417,7 @@
           },
           "share-account": {
             "title": "Share an account",
-            "description": "Open any account and use the Share action to grant a single user read or write access."
+            "description": "Open any account and use the Share action to grant a single user view or edit access."
           }
         },
         "ui": {

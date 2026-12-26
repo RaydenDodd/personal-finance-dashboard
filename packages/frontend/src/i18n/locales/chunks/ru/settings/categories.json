@@ -18,6 +18,13 @@
         "placeholder": "Выберите родительскую категорию",
         "hiddenHint": "Категории, которые нельзя использовать как родительские, скрыты из списка."
       },
+      "defaultCategory": {
+        "label": "Default category",
+        "description": "Used when a transaction, such as a loan payment, is saved without a category.",
+        "placeholder": "Select a category",
+        "saveSuccess": "Default category updated",
+        "saveError": "Couldn't update the default category"
+      },
       "moveDialog": {
         "title": "Переместить «{name}»",
         "description": "Выберите новую родительскую категорию.",
@@ -35,6 +42,9 @@
       "notifications": {
         "deleteSuccess": "Категория удалена",
         "deleteFailed": "Не удалось удалить категорию",
+        "archiveSuccess": "{name} archived",
+        "unarchiveSuccess": "{name} unarchived",
+        "archiveFailed": "Couldn't update the category. Try again.",
         "checkFailed": "Не удалось проверить категорию",
         "moveFailed": "Не удалось переместить категорию.",
         "saveSuccess": "Изменения сохранены.",

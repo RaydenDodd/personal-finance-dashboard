@@ -2,6 +2,7 @@ import { FEATURES } from '@bt/shared/types';
 import { Money } from '@common/types/money';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { NotFoundError } from '@js/errors';
+import { getPeriodCashSummary } from '@services/budget-plans/get-period-cash-summary';
 import { getPeriodView } from '@services/budget-plans/get-period-view';
 import { getPlan, listPlans } from '@services/budget-plans/get-plan';
 import { getScheduled } from '@services/budget-plans/get-scheduled';
@@ -9,13 +10,16 @@ import { getTrends } from '@services/budget-plans/get-trends';
 import { listPeriods } from '@services/budget-plans/list-periods';
 import { getSuggestionContext } from '@services/budget-plans/suggested-lines';
 import { isBaseCurrencyChangeLocked } from '@services/currencies/base-currency-lock';
+import { getUserTimezone } from '@services/user-settings/get-user-timezone';
 import { captureTools, makeExtra, parseToolResult } from '@tests/helpers/mcp-tools';
 
 // Block the real services, whose import chains build queues at module scope and would open
 // Redis connections in a unit test.
+jest.mock('@services/user-settings/get-user-timezone', () => ({ getUserTimezone: jest.fn() }));
 jest.mock('@services/budget-plans/get-plan', () => ({ getPlan: jest.fn(), listPlans: jest.fn() }));
 jest.mock('@services/budget-plans/list-periods', () => ({ listPeriods: jest.fn() }));
 jest.mock('@services/budget-plans/get-period-view', () => ({ getPeriodView: jest.fn() }));
+jest.mock('@services/budget-plans/get-period-cash-summary', () => ({ getPeriodCashSummary: jest.fn() }));
 jest.mock('@services/budget-plans/get-scheduled', () => ({ getScheduled: jest.fn() }));
 jest.mock('@services/budget-plans/get-trends', () => ({ getTrends: jest.fn() }));
 jest.mock('@services/budget-plans/suggested-lines', () => ({ getSuggestionContext: jest.fn() }));
@@ -38,6 +42,7 @@ const listPlansService = jest.mocked(listPlans);
 const getPlanService = jest.mocked(getPlan);
 const listPeriodsService = jest.mocked(listPeriods);
 const getPeriodViewService = jest.mocked(getPeriodView);
+const getPeriodCashSummaryService = jest.mocked(getPeriodCashSummary);
 const getScheduledService = jest.mocked(getScheduled);
 const getTrendsService = jest.mocked(getTrends);
 const getSuggestionContextService = jest.mocked(getSuggestionContext);
@@ -73,7 +78,9 @@ const makePlanRow = (patch: Record<string, unknown> = {}) => ({
   carryPolicy: 'carry',
   autoAttachAccounts: true,
   poolFrom: null,
+  includeExpectedRecurringIncome: false,
   zeroSum: false,
+  ignoredCategoryIds: [LINE_ID],
   expectedIncome: Money.fromDecimal(3_500.25),
   createdAt: new Date('2026-01-01T08:00:00.000Z'),
   updatedAt: new Date('2026-02-01T08:00:00.000Z'),
@@ -95,7 +102,9 @@ const presentedPlan = (patch: Record<string, unknown> = {}) => ({
   carryPolicy: 'carry',
   autoAttachAccounts: true,
   poolFrom: null,
+  includeExpectedRecurringIncome: false,
   zeroSum: false,
+  ignoredCategoryIds: [LINE_ID],
   expectedIncome: 3_500.25,
   deletedAt: null,
   ...patch,
@@ -112,6 +121,7 @@ const makePeriods = (count: number) =>
 beforeEach(() => {
   jest.resetAllMocks();
   lockCheck.mockResolvedValue(false);
+  jest.mocked(getUserTimezone).mockResolvedValue('UTC');
 });
 
 describe('list_budget_plans', () => {
@@ -276,6 +286,15 @@ describe('list_budget_plan_periods', () => {
     expect(data.periods).toEqual(periods.slice(6).toReversed());
   });
 
+  it("passes the caller's stored timezone to the service", async () => {
+    jest.mocked(getUserTimezone).mockResolvedValue('Pacific/Auckland');
+    listPeriodsService.mockResolvedValue(makePeriods(1) as never);
+
+    await call({ tool, args: { planId: PLAN_ID } });
+
+    expect(listPeriodsService).toHaveBeenCalledWith({ timezone: 'Pacific/Auckland', userId: 42, planId: PLAN_ID });
+  });
+
   it('pages back through older periods with offset and limit', async () => {
     const periods = makePeriods(30);
     listPeriodsService.mockResolvedValue(periods as never);
@@ -318,7 +337,7 @@ describe('get_budget_plan_period', () => {
     expect(schema.safeParse({ planId: PLAN_ID, periodId: 'nope' }).success).toBe(false);
   });
 
-  it('returns the period view the REST route returns, for the caller', async () => {
+  it('returns the period view and its cash summary the REST routes return, for the caller', async () => {
     const view = {
       period: { id: PERIOD_ID, startDate: '2026-10-01', endDate: '2026-11-01', isCurrent: true },
       header: { totalAssigned: 1_000.5, totalActivity: -400.25, totalAvailable: 600.25, totalCarriedIn: 0 },
@@ -329,31 +348,38 @@ describe('get_budget_plan_period', () => {
       goals: null,
       coverage: null,
     };
+    const cashSummary = {
+      upcoming: { income: 250.5, expense: 80 },
+      scheduledPayments: { received: 1_000, paid: 40.25, incoming: 250.5, outgoing: 80 },
+      cashForecast: {
+        openingBalance: 500,
+        income: 1_250.5,
+        spending: 520.25,
+        otherMovements: 0,
+        closingBalance: 1_230.25,
+      },
+    };
     getPeriodViewService.mockResolvedValue(view as never);
+    getPeriodCashSummaryService.mockResolvedValue(cashSummary);
 
     const data = await call({ tool, args: { planId: PLAN_ID, periodId: PERIOD_ID } });
 
-    expect(getPeriodViewService).toHaveBeenCalledWith({
-      timezone: 'UTC',
-      userId: 42,
-      planId: PLAN_ID,
-      periodId: PERIOD_ID,
-    });
-    expect(data).toEqual(view);
+    const params = { timezone: 'UTC', userId: 42, planId: PLAN_ID, periodId: PERIOD_ID };
+    expect(getPeriodViewService).toHaveBeenCalledWith(params);
+    expect(getPeriodCashSummaryService).toHaveBeenCalledWith(params);
+    expect(data).toEqual({ ...view, ...cashSummary });
   });
 
   it("scopes the read to the caller and passes another user's plan through as the service not-found error", async () => {
     getPeriodViewService.mockRejectedValue(new NotFoundError({ message: 'Budget plan not found' }));
+    getPeriodCashSummaryService.mockRejectedValue(new NotFoundError({ message: 'Budget plan not found' }));
 
     await expect(call({ tool, args: { planId: PLAN_ID, periodId: PERIOD_ID }, extra: OTHER_READER })).rejects.toThrow(
       'Budget plan not found',
     );
-    expect(getPeriodViewService).toHaveBeenCalledWith({
-      timezone: 'UTC',
-      userId: 7,
-      planId: PLAN_ID,
-      periodId: PERIOD_ID,
-    });
+    const params = { timezone: 'UTC', userId: 7, planId: PLAN_ID, periodId: PERIOD_ID };
+    expect(getPeriodViewService).toHaveBeenCalledWith(params);
+    expect(getPeriodCashSummaryService).toHaveBeenCalledWith(params);
   });
 });
 

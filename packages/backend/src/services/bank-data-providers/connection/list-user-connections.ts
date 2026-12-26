@@ -1,7 +1,9 @@
-import { ACCOUNT_STATUSES } from '@bt/shared/types';
+import { ACCOUNT_STATUSES, type EntityLogoFields } from '@bt/shared/types';
 import Accounts from '@models/accounts.model';
 import BankDataProviderConnections from '@models/bank-data-provider-connections.model';
+import { serializeLogoFields } from '@root/serializers/logo-fields.serializer';
 
+import { isManagedConnection } from '../synci/is-managed-connection';
 import { getConnectionBankName, resolveBankLogoDomain } from '../utils/bank-institutions';
 
 export const listUserConnections = async ({
@@ -11,8 +13,15 @@ export const listUserConnections = async ({
 }): Promise<
   (Pick<
     BankDataProviderConnections,
-    'id' | 'providerType' | 'providerName' | 'isActive' | 'lastSyncAt' | 'createdAt'
-  > & { accountsCount: number; bankName: string | null; bankLogoDomain: string | null })[]
+    'id' | 'providerType' | 'providerName' | 'externalUrl' | 'isActive' | 'lastSyncAt' | 'createdAt'
+  > &
+    EntityLogoFields & {
+      accountsCount: number;
+      bankName: string | null;
+      bankLogoDomain: string | null;
+      /** Connected through managed bank sync rather than the user's own provider account. */
+      isManaged: boolean;
+    })[]
 > => {
   const connections = await BankDataProviderConnections.findAll({
     where: { userId },
@@ -33,12 +42,15 @@ export const listUserConnections = async ({
       id: conn.id,
       providerType: conn.providerType,
       providerName: conn.providerName,
+      externalUrl: conn.externalUrl,
       isActive: conn.isActive,
       lastSyncAt: conn.lastSyncAt,
       accountsCount: conn.accounts?.length || 0,
       createdAt: conn.createdAt,
       bankName,
       bankLogoDomain: resolveBankLogoDomain({ bankName }),
+      isManaged: isManagedConnection({ connection: conn }),
+      ...serializeLogoFields({ entity: conn }),
     };
   });
 };

@@ -6,7 +6,7 @@ import { buildGuardedReferenceMap } from './owned-reference-guard';
 /**
  * The user-owned foreign-key columns every restore must validate, transcribed
  * from the live DB's information_schema (user-owned targets only — userId /
- * ownerUserId / currencyCode / securityId are intentionally excluded).
+ * ownerUserId / currencyCode are intentionally excluded).
  * Includes the self-ref parents (categories.parentId, account-groups
  * .parentGroupId, transactions.mergedIntoId / paymentParentId). This is the source of truth: the derived map must match it
  * exactly, so a future FK to a user-owned table that the guard misses fails here.
@@ -19,6 +19,7 @@ const EXPECTED_GUARDED_COLUMNS: Record<string, string[]> = {
   'budget-assignments': ['lineId', 'periodId'],
   'budget-line-categories': ['categoryId', 'lineId'],
   'budget-line-goals': ['lineId'],
+  'budget-line-notes': ['lineId', 'periodId'],
   'budget-line-groups': ['planId'],
   'budget-lines': ['groupId', 'planId'],
   'budget-periods': ['planId'],
@@ -26,10 +27,12 @@ const EXPECTED_GUARDED_COLUMNS: Record<string, string[]> = {
   categories: ['parentId'],
   'goal-accounts': ['accountId', 'goalId'],
   'category-tags': ['categoryId', 'tagId'],
-  holdings: ['portfolioId'],
+  'custom-security-prices': ['securityId'],
+  holdings: ['portfolioId', 'securityId'],
   'import-batch-account-effects': ['accountId', 'importBatchId'],
-  'investment-transactions': ['portfolioId'],
-  'loan-details': ['accountId'],
+  'investment-transactions': ['portfolioId', 'securityId'],
+  'loan-details': ['accountId', 'defaultCategoryId', 'securedByAccountId'],
+  'loan-payment-tags': ['loanDetailsId', 'tagId'],
   'payee-aliases': ['payeeId'],
   'payee-tags': ['payeeId', 'tagId'],
   payees: ['defaultCategoryId'],
@@ -43,20 +46,26 @@ const EXPECTED_GUARDED_COLUMNS: Record<string, string[]> = {
   'subscription-transactions': ['subscriptionId', 'transactionId'],
   subscriptions: ['accountId', 'categoryId', 'payeeId'],
   'tag-reminders': ['tagId'],
+  'tracked-securities': ['securityId'],
   'tracker-categories': ['categoryId', 'trackerId'],
   'tracker-line-categories': ['categoryId', 'lineId'],
   'tracker-lines': ['trackerId'],
   'tracker-suggestions': ['trackerId', 'transactionId'],
   'tracker-tags': ['tagId', 'trackerId'],
   'tracker-transactions': ['trackerId', 'transactionId'],
+  'transaction-attachments': ['transactionId'],
   'transaction-group-items': ['groupId', 'transactionId'],
+  'transaction-split-tags': ['splitId', 'tagId'],
   'transaction-splits': ['categoryId', 'transactionId'],
   'transaction-tags': ['tagId', 'transactionId'],
   'transaction-template-tags': ['tagId', 'templateId'],
   'transaction-templates': ['accountId', 'categoryId', 'payeeId'],
-  transactions: ['accountId', 'categoryId', 'mergedIntoId', 'payeeId', 'paymentParentId'],
+  transactions: ['accountId', 'categoryId', 'linkedAssetId', 'mergedIntoId', 'payeeId', 'paymentParentId'],
   'transfer-suggestion-dismissals': ['expenseTransactionId', 'incomeTransactionId'],
   vehicles: ['accountId'],
+  'watchlist-alerts': ['itemId'],
+  'watchlist-items': ['portfolioId', 'sectionId', 'securityId'],
+  'watchlist-sections': ['portfolioId'],
   'venture-deals': ['platformId'],
   'venture-event-links': ['transactionId', 'ventureEventId'],
   'venture-events': ['dealId'],

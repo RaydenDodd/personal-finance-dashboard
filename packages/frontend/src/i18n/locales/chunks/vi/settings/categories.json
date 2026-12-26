@@ -18,6 +18,13 @@
         "placeholder": "Chọn danh mục cha",
         "hiddenHint": "Các danh mục không thể dùng làm danh mục cha sẽ bị ẩn khỏi danh sách."
       },
+      "defaultCategory": {
+        "label": "Default category",
+        "description": "Used when a transaction, such as a loan payment, is saved without a category.",
+        "placeholder": "Select a category",
+        "saveSuccess": "Default category updated",
+        "saveError": "Couldn't update the default category"
+      },
       "moveDialog": {
         "title": "Di chuyển “{name}”",
         "description": "Chọn danh mục cha mới.",
@@ -35,6 +42,9 @@
       "notifications": {
         "deleteSuccess": "Đã xóa danh mục",
         "deleteFailed": "Không xóa được danh mục",
+        "archiveSuccess": "{name} archived",
+        "unarchiveSuccess": "{name} unarchived",
+        "archiveFailed": "Couldn't update the category. Try again.",
         "checkFailed": "Không kiểm tra được danh mục",
         "moveFailed": "Không di chuyển được danh mục.",
         "saveSuccess": "Đã lưu thay đổi.",

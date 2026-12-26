@@ -1,3 +1,4 @@
+import { roundToCurrency } from '@common/lib/currency-precision';
 import { Money } from '@common/types/money';
 import { logger } from '@js/utils';
 import Accounts from '@models/accounts.model';
@@ -25,12 +26,19 @@ import { startOfDay } from 'date-fns';
  */
 export async function writeBankBalanceWithHistory({
   account,
-  balance,
+  balance: providerBalance,
 }: {
   account: Accounts;
   balance: Money;
 }): Promise<void> {
   const today = startOfDay(new Date());
+
+  const balance = await roundToCurrency({
+    money: providerBalance,
+    userId: account.userId,
+    currencyCode: account.currencyCode,
+    mode: 'half-up',
+  });
 
   // The caller's instance can be stale: sync-created transactions and concurrent
   // account edits change the row behind it, so read the live values separately.
@@ -41,6 +49,7 @@ export async function writeBankBalanceWithHistory({
     calculateRefAmount({
       amount,
       userId: account.userId,
+      definitionOwnerUserId: account.userId,
       date: today,
       baseCode: account.currencyCode,
       bypassCache: true,
@@ -48,10 +57,9 @@ export async function writeBankBalanceWithHistory({
   const refBalance = await measureSpot({ amount: balance });
   const refCreditLimit = creditLimit.isZero() ? Money.zero() : await measureSpot({ amount: creditLimit });
 
-  const previousCents = committed?.currentBalance?.toCents() ?? null;
-  const newCents = balance.toCents();
+  const previous = committed?.currentBalance;
   const signFlipped =
-    previousCents !== null && previousCents !== 0 && newCents !== 0 && previousCents > 0 !== newCents > 0;
+    !!previous && !previous.isZero() && !balance.isZero() && previous.isNegative() !== balance.isNegative();
 
   // Providers hand us balances with unverified signs; this log makes a wrong
   // sign traceable in production logs.
@@ -62,7 +70,7 @@ export async function writeBankBalanceWithHistory({
     connectionId: account.bankDataProviderConnectionId ?? null,
     currency: account.currencyCode,
     signFlipped,
-    newIsNegative: newCents < 0,
+    newIsNegative: balance.isNegative(),
   });
 
   await account.update({

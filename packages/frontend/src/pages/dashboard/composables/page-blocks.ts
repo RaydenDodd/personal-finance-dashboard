@@ -1,4 +1,4 @@
-import type { DashboardWidgetConfig } from '@/api/user-settings';
+import type { PageWidgetConfig } from '@/api/user-settings';
 import type { WidgetLayoutDefinition } from '@/components/widgets/widget-registry';
 
 export function pageBlock(
@@ -22,5 +22,5 @@ export function pageBlock(
     ],
   };
 }
-export const defaultPageLayout = (registry: Record<string, WidgetLayoutDefinition>): DashboardWidgetConfig[] =>
+export const defaultPageLayout = (registry: Record<string, WidgetLayoutDefinition>): PageWidgetConfig[] =>
   Object.values(registry).map((d) => ({ widgetId: d.id, colSpan: d.defaultColSpan, rowSpan: d.defaultRowSpan }));

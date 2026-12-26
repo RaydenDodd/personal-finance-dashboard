@@ -1,4 +1,4 @@
-import type { CurrencyModel, TransactionOptionalField } from '@bt/shared/types';
+import type { CurrencyModel, RecordId, TransactionOptionalField } from '@bt/shared/types';
 import { nextTick, ref } from 'vue';
 
 import type { UI_FORM_STRUCT } from '../types';
@@ -8,37 +8,53 @@ const setup = ({
   form = {},
   isMobileView = true,
   isSavedTransaction = false,
-  isTransferTx = false,
+  isOriginalAmountAvailable = true,
+  isPayeeAvailable = false,
+  isStatsExclusionAvailable = true,
   isRefundAvailable = true,
   isRefundLinked = false,
+  isLinkedAssetAvailable = true,
+  isLoanPaymentAvailable = false,
+  isLoanSet = false,
   disabledFields = [],
 }: {
   form?: Partial<UI_FORM_STRUCT>;
   isMobileView?: boolean;
   isSavedTransaction?: boolean;
-  isTransferTx?: boolean;
+  isOriginalAmountAvailable?: boolean;
+  isPayeeAvailable?: boolean;
+  isStatsExclusionAvailable?: boolean;
   isRefundAvailable?: boolean;
   isRefundLinked?: boolean;
+  isLinkedAssetAvailable?: boolean;
+  isLoanPaymentAvailable?: boolean;
+  isLoanSet?: boolean;
   disabledFields?: TransactionOptionalField[];
 } = {}) => {
   const formRef = ref({ tagIds: [], ...form } as UI_FORM_STRUCT);
   const onLinkRefund = vi.fn();
+  const onLinkLoanPayment = vi.fn();
   const reveal = useFieldReveal({
     form: formRef,
     hasPendingAttachments: false,
     isMobileView,
     isSavedTransaction,
-    isTransferTx,
-    isLoanDestination: false,
+    isOriginalAmountAvailable,
+    isPayeeAvailable,
+    isStatsExclusionAvailable,
     isAttachmentsAvailable: true,
     isRefundAvailable,
     isRefundLinked,
+    isLinkedAssetAvailable,
+    isLoanPaymentAvailable,
+    isLoanSet,
     isOptionalFieldEnabled: (field) => !disabledFields.includes(field),
     onLinkRefund,
+    onLinkLoanPayment,
     onReveal: vi.fn(),
   });
   const chipKeys = () => reveal.chips.value.map((chip) => chip.key);
-  return { ...reveal, form: formRef, onLinkRefund, chipKeys };
+  return { ...reveal, form: formRef, onLinkRefund, onLinkLoanPayment, chipKeys };
 };
 
 describe('useFieldReveal', () => {
@@ -50,6 +66,7 @@ describe('useFieldReveal', () => {
       'externalReference',
       'location',
       'originalAmount',
+      'linkedAsset',
       'excludeFromStats',
       'refund',
     ]);
@@ -67,6 +84,7 @@ describe('useFieldReveal', () => {
     ['externalReference', { externalReference: 'INV-1' }],
     ['location', { latitude: 50.45, longitude: 30.52 }],
     ['originalAmount', { originalAmount: 40 }],
+    ['linkedAsset', { linkedAssetId: 'flat' as RecordId }],
     ['originalAmount', { originalAmount: null, originalCurrency: { code: 'EUR' } as CurrencyModel }],
   ])('shows %s with a value and offers no chip for it', (field, form) => {
     const { chipKeys, shown } = setup({ form });
@@ -82,8 +100,8 @@ describe('useFieldReveal', () => {
     expect(shown.value.location).toBe(true);
   });
 
-  it('offers the excludeFromStats chip on transfers', () => {
-    const { chipKeys, shown } = setup({ isTransferTx: true });
+  it('offers the excludeFromStats chip on an empty form', () => {
+    const { chipKeys, shown } = setup();
     expect(chipKeys()).toContain('excludeFromStats');
     expect(shown.value.excludeFromStats).toBe(false);
   });
@@ -96,8 +114,48 @@ describe('useFieldReveal', () => {
     expect(chipKeys()).not.toContain('excludeFromStats');
   });
 
-  it('offers no originalAmount chip on transfers', () => {
-    expect(setup({ isTransferTx: true }).chipKeys()).not.toContain('originalAmount');
+  it('offers no linkedAsset chip when linking is unavailable', () => {
+    expect(setup({ isLinkedAssetAvailable: false }).chipKeys()).not.toContain('linkedAsset');
+  });
+
+  it('picking an asset reveals the excludeFromStats switch, off, and keeps it after the asset is cleared', async () => {
+    const { form, mount, shown } = setup();
+    mount({ field: 'linkedAsset' });
+    expect(shown.value.excludeFromStats).toBe(false);
+
+    form.value.linkedAssetId = 'flat' as RecordId;
+    await nextTick();
+    expect(shown.value.excludeFromStats).toBe(true);
+    expect(form.value.excludeFromStats).toBeFalsy();
+
+    form.value.linkedAssetId = null;
+    await nextTick();
+    expect(shown.value.excludeFromStats).toBe(true);
+  });
+
+  it('offers originalAmount, payee and stats exclusion only where they apply', () => {
+    expect(setup({ isOriginalAmountAvailable: false }).chipKeys()).not.toContain('originalAmount');
+    expect(setup({ isPayeeAvailable: true }).chipKeys()[0]).toBe('payee');
+
+    const { chipKeys, shown } = setup({ isStatsExclusionAvailable: false, form: { excludeFromStats: true } });
+    expect(chipKeys()).not.toContain('excludeFromStats');
+    expect(shown.value.excludeFromStats).toBe(false);
+  });
+
+  it('shows a field only the "To" side has a value for', () => {
+    const { shown } = setup({
+      form: {
+        toSide: { payeeId: 'payee', tagIds: ['tag'], externalUrl: 'https://a.b', latitude: 1, excludeFromStats: true },
+      },
+    });
+    expect(shown.value).toMatchObject({
+      payee: true,
+      tags: true,
+      externalUrl: true,
+      externalReference: false,
+      location: true,
+      excludeFromStats: true,
+    });
   });
 
   it('shows an already excluded transaction without offering the chip', () => {
@@ -117,6 +175,20 @@ describe('useFieldReveal', () => {
     const { chips, onLinkRefund } = setup();
     chips.value.find((chip) => chip.key === 'refund')!.onClick();
     expect(onLinkRefund).toHaveBeenCalledOnce();
+  });
+
+  it('offers the loan payment chip last and opens the loan dialog through it', () => {
+    const { chipKeys, chips, onLinkLoanPayment } = setup({ isLoanPaymentAvailable: true });
+    expect(chipKeys().at(-1)).toBe('loanPayment');
+    chips.value.find((chip) => chip.key === 'loanPayment')!.onClick();
+    expect(onLinkLoanPayment).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['unavailable', { isLoanPaymentAvailable: false }],
+    ['already set', { isLoanPaymentAvailable: true, isLoanSet: true }],
+  ])('offers no loan payment chip when %s', (_, options) => {
+    expect(setup(options).chipKeys()).not.toContain('loanPayment');
   });
 
   it('never offers tags/attachments chips on desktop', () => {

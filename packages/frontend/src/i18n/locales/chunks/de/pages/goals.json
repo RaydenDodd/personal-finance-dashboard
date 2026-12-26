@@ -17,6 +17,13 @@
         "show": "anzeigen",
         "hide": "ausblenden"
       },
+      "columns": {
+        "goal": "Ziel",
+        "progress": "Fortschritt",
+        "neededMonthly": "Benötigt / Monat",
+        "targetDate": "Zieldatum",
+        "status": "Status"
+      },
       "loadError": "Deine Ziele konnten nicht geladen werden.",
       "emptyState": {
         "title": "Noch keine Ziele",
@@ -281,16 +288,17 @@
       "fixedCurrencyNote": "Festbeträge sind in der Währung des Kontos."
     },
     "feasibility": {
-      "summary": "Deine Ziele benötigen {needed}/Monat, du sparst im Median {saving}/Monat",
-      "short": "Das sind {amount} pro Monat zu wenig.",
-      "showGoals": "Ziele anzeigen",
-      "hideGoals": "Ziele ausblenden",
+      "title": "Ziele vs. Ersparnisse",
+      "pill": "{amount}/Monat zu wenig",
+      "shortBy": "{amount} pro Monat zu wenig",
+      "needVsSave": "Ziele benötigen {needed}/Monat · du sparst {saving}/Monat",
       "perMonth": "{amount}/Mo.",
       "goalFits": "Passt",
       "goalDoesNotFit": "Passt nicht",
-      "footnote": "\"Typischerweise gespart\" ist der mediane monatliche Nettofluss der letzten 12 vollständigen Monate. Umbuchungen zwischen deinen eigenen Konten werden ausgenommen. Ziele werden nach dem nächstgelegenen Datum zuerst geprüft.",
       "dueIn": "Fällig in {count} Tag | Fällig in {count} Tagen",
-      "dueNote": "Ziele, die innerhalb eines Monats fällig oder überfällig sind, sind nicht in der Monatssumme enthalten."
+      "dueNote": "Ziele, die innerhalb eines Monats fällig oder überfällig sind, sind nicht in der Monatssumme enthalten.",
+      "dueSection": "Innerhalb eines Monats fällig",
+      "howCalculated": "Wie wird das berechnet?"
     },
     "whatIf": {
       "monthly": {

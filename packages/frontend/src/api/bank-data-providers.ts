@@ -1,6 +1,15 @@
 import { api } from '@/api/_api';
 import type { BankDataFreshness } from '@bt/shared/types';
-import { BANK_PROVIDER_TYPE, type ConnectionNeedingReauth, type ConnectionStatusSummary } from '@bt/shared/types';
+import {
+  BANK_PROVIDER_TYPE,
+  type ConnectionManagedSync,
+  type ConnectionNeedingReauth,
+  type ConnectionStatusSummary,
+  type DeactivationReason,
+  type EntityLogoFields,
+  type EntityLogoWritePayload,
+  type ManagedSync,
+} from '@bt/shared/types';
 
 export type { ConnectionNeedingReauth, ConnectionStatusSummary };
 
@@ -25,22 +34,26 @@ export interface BankProvider {
   };
 }
 
-export interface BankConnection {
+export interface BankConnection extends EntityLogoFields {
   id: string;
   providerType: BANK_PROVIDER_TYPE;
   providerName: string;
+  externalUrl: string | null;
   isActive: boolean;
   lastSyncAt: string | null;
   accountsCount: number;
   createdAt: string;
   bankName: string | null;
   bankLogoDomain: string | null;
+  /** Connected through managed bank sync rather than the user's own provider account. */
+  isManaged: boolean;
 }
 
-interface BankConnectionDetails {
+interface BankConnectionDetails extends EntityLogoFields {
   id: string;
   providerType: BANK_PROVIDER_TYPE;
   providerName: string;
+  externalUrl: string | null;
   isActive: boolean;
   lastSyncAt: string | null;
   createdAt: string;
@@ -76,7 +89,8 @@ interface BankConnectionDetails {
     isExpired: boolean;
     isExpiringSoon: boolean;
   };
-  deactivationReason?: string | null;
+  deactivationReason?: DeactivationReason | null;
+  managedSync: ConnectionManagedSync | null;
 }
 
 /**
@@ -94,6 +108,7 @@ export interface AvailableAccount {
   creditLimit: number;
   currency: string;
   metadata?: Record<string, unknown>;
+  bankLogoDomain: string | null;
 }
 
 interface SyncedAccount {
@@ -104,10 +119,9 @@ interface SyncedAccount {
   currency: string;
 }
 
-export const listProviders = async (): Promise<BankProvider[]> => {
-  const response = await api.get<{ providers: BankProvider[] }>('/bank-data-providers');
-  return response.providers;
-};
+/** `managedSync` is null while managed bank sync takes no new connections. */
+export const listProviders = (): Promise<{ providers: BankProvider[]; managedSync: ManagedSync | null }> =>
+  api.get('/bank-data-providers');
 
 export const listConnections = async (): Promise<BankConnection[]> => {
   const response = await api.get<{ connections: BankConnection[] }>('/bank-data-providers/connections');
@@ -125,11 +139,13 @@ export const connectProvider = async (
   providerType: BANK_PROVIDER_TYPE,
   credentials: Record<string, unknown>,
   providerName?: string,
+  { silent }: { silent?: boolean } = {},
 ): Promise<{ connectionId: string; authUrl?: string; message: string }> => {
-  const response = await api.post(`/bank-data-providers/${providerType}/connect`, {
-    credentials,
-    providerName,
-  });
+  const response = await api.post(
+    `/bank-data-providers/${providerType}/connect`,
+    { credentials, providerName },
+    { silent },
+  );
   return response;
 };
 
@@ -151,9 +167,17 @@ export const reauthorizeConnection = async (connectionId: string): Promise<{ aut
   return response;
 };
 
+/** Removes a managed connection the user left without connecting a bank; `removed` is false when it has one. */
+export const discardEmptyConnection = (connectionId: string): Promise<{ removed: boolean }> =>
+  api.post(`/bank-data-providers/connections/${connectionId}/discard-empty`);
+
 export const updateConnectionDetails = async (
   connectionId: string,
-  details: { providerName?: string; credentials?: Record<string, unknown> },
+  details: {
+    providerName?: string;
+    credentials?: Record<string, unknown>;
+    externalUrl?: string | null;
+  } & EntityLogoWritePayload,
 ): Promise<{ message: string; connection: BankConnectionDetails }> => {
   const response = await api.patch(`/bank-data-providers/connections/${connectionId}`, details);
   return response;
@@ -226,16 +250,25 @@ export const reconcileDuplicates = async ({
   return response;
 };
 
-export const loadTransactionsForPeriod = async (
-  connectionId: string,
-  accountId: string,
-  from: string,
-  to: string,
-): Promise<SyncJobResult> => {
+export const loadTransactionsForPeriod = async ({
+  connectionId,
+  accountId,
+  from,
+  to,
+  allHistory,
+}: {
+  connectionId: string;
+  accountId: string;
+  from: string;
+  to: string;
+  /** Load backwards from `to` and stop once the account's history ends. */
+  allHistory?: boolean;
+}): Promise<SyncJobResult> => {
   const response = await api.post(`/bank-data-providers/connections/${connectionId}/load-transactions-for-period`, {
     accountId,
     from,
     to,
+    allHistory,
   });
   return response;
 };

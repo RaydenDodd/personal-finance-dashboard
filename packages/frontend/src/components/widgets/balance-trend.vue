@@ -150,6 +150,8 @@
             :is-portfolio-mode="isPortfolioMode"
             :accounts-delta="spikePanel.accountsDelta"
             :portfolios-delta="spikePanel.portfoliosDelta"
+            :real-assets-delta="spikePanel.realAssetsDelta"
+            :is-exchange-rate-driven="isSpikeExchangeRateDriven"
             :selected-balance-type="selectedBalanceType.value"
             :currency-code="baseCurrency?.currency?.code"
             @close="closeSpikePanel"
@@ -207,7 +209,8 @@ import { selectProjectedTotalAccounts, usePlannedDateLabel } from '@/composable/
 import { formatBalanceDelta, formatBalanceDeltaPercent, shouldDisplayBalanceDelta } from './balance-trend-delta';
 import { type BalanceProjection, buildBalanceProjection } from './balance-trend-projection';
 import BalanceTrendSettingsPopover from './components/balance-trend-settings-popover.vue';
-import { readIncludePlanned } from './use-include-planned-config';
+import { isExchangeRateDriven, selectSpikeAccounts } from './balance-trend-spike-scope';
+import { readWidgetConfigFlag } from './use-include-planned-config';
 import EmptyState from './components/empty-state.vue';
 import LoadingState from './components/loading-state.vue';
 import SpikeTransactionsPanel from './components/spike-transactions-panel.vue';
@@ -305,10 +308,13 @@ const includeLoansInTotal = computed<boolean>(() => {
 
 const compositionSettings = computed<NetWorthIncludeSettings>(() => ({
   includeVentures: includeVenturesInTotal.value,
+  includeRealAssets: (widgetConfigRef?.value?.config?.includeRealAssetsInTotal as boolean | undefined) ?? true,
   includeVehicles: includeVehiclesInTotal.value,
   includeLoans: includeLoansInTotal.value,
 }));
-const includePlanned = computed<boolean>(() => readIncludePlanned({ config: widgetConfigRef?.value?.config }));
+const includePlanned = computed<boolean>(() =>
+  readWidgetConfigFlag({ key: 'includePlanned', defaultValue: true, config: widgetConfigRef?.value?.config }),
+);
 
 const getEffectiveTotal = (point: NetWorthComponentBalances): number =>
   composeNetWorth({ point, settings: compositionSettings.value });
@@ -616,7 +622,7 @@ const chartData = computed(() => {
     let value: number;
     switch (selectedBalanceType.value.value) {
       case 'accounts':
-        value = point.accountsBalance;
+        value = point.cashBalance;
         break;
       case 'portfolios':
         value = point.portfoliosBalance;
@@ -638,7 +644,8 @@ const chartData = computed(() => {
       date: balanceTrendObservationTime(point.date),
       historySource: point.historySource,
       value,
-      accountsBalance: point.accountsBalance,
+      accountsBalance: point.cashBalance,
+      realAssetsBalance: point.realAssetsBalance,
       portfoliosBalance: point.portfoliosBalance,
       venturesBalance: point.venturesBalance,
       vehiclesBalance: point.vehiclesBalance,
@@ -738,6 +745,7 @@ const spikePanel = reactive({
   x: 0,
   y: 0,
   spikePoint: null as SpikePoint | null,
+  realAssetsDelta: 0,
   accountsDelta: 0,
   portfoliosDelta: 0,
 });
@@ -768,6 +776,14 @@ const { data: spikeTransactions, isLoading: isSpikeTransactionsLoading } = useQu
   staleTime: Infinity,
 });
 
+const isSpikeExchangeRateDriven = computed(() =>
+  isExchangeRateDriven({
+    accounts:
+      selectSpikeAccounts({ balanceType: selectedBalanceType.value.value, accounts: accounts.value ?? [] }) ?? [],
+    baseCurrencyCode: baseCurrency.value?.currency?.code,
+    transactions: spikeTransactions.value,
+  }),
+);
 function openSpikePanel({ event, spike }: { event: MouseEvent; spike: SpikePoint }) {
   const PANEL_WIDTH = 338;
   const PANEL_HEIGHT_ESTIMATE = 250;
@@ -796,9 +812,13 @@ function openSpikePanel({ event, spike }: { event: MouseEvent; spike: SpikePoint
   if (spikeIndex > 0) {
     const curr = chartData.value[spikeIndex]!;
     const prev = chartData.value[spikeIndex - 1]!;
+    spikePanel.realAssetsDelta = compositionSettings.value.includeRealAssets
+      ? curr.realAssetsBalance - prev.realAssetsBalance
+      : 0;
     spikePanel.accountsDelta = curr.accountsBalance - prev.accountsBalance;
     spikePanel.portfoliosDelta = curr.portfoliosBalance - prev.portfoliosBalance;
   } else {
+    spikePanel.realAssetsDelta = 0;
     spikePanel.accountsDelta = 0;
     spikePanel.portfoliosDelta = 0;
   }
@@ -812,6 +832,7 @@ function openSpikePanel({ event, spike }: { event: MouseEvent; spike: SpikePoint
 function closeSpikePanel() {
   spikePanel.visible = false;
   spikePanel.spikePoint = null;
+  spikePanel.realAssetsDelta = 0;
   spikePanel.accountsDelta = 0;
   spikePanel.portfoliosDelta = 0;
   selectedSpikeDate.value = null;
@@ -1232,8 +1253,8 @@ const displayBalance = computed(() => {
   switch (selectedBalanceType.value!.value) {
     case 'accounts':
       return {
-        current: latestEntry.accountsBalance || 0,
-        previous: prevPeriodLastEntry?.accountsBalance || 0,
+        current: latestEntry.cashBalance || 0,
+        previous: prevPeriodLastEntry?.cashBalance || 0,
       };
     case 'portfolios':
       return {

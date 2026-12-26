@@ -5,7 +5,9 @@ import {
   BANK_PROVIDER_TYPE,
   type LinkResidualTarget,
   type RecordId,
+  isDebtStyleAccount,
 } from '@bt/shared/types';
+import { roundToCurrency } from '@common/lib/currency-precision';
 import { Money } from '@common/types/money';
 import { t } from '@i18n/index';
 import { NotFoundError, ValidationError } from '@js/errors';
@@ -18,10 +20,10 @@ import { namespace } from '@models/connection';
 import Subscriptions from '@models/subscriptions.model';
 import { updateAccount } from '@services/accounts.service';
 import { absorbLinkResidualWithRateFallback } from '@services/accounts/absorb-link-residual';
-import { assertNotDerivedBalanceAccount } from '@services/accounts/derived-balance-guard';
+import { assertNotDerivedBalanceAccount, assertNotValueTracked } from '@services/accounts/derived-balance-guard';
 import { lockAccountRow } from '@services/accounts/lock-account-row';
 import { restoreRelinkedTransactionsAccountType } from '@services/accounts/restore-relinked-transactions-account-type';
-import { stampSeamBalance } from '@services/balances/revalue-balance-history.service';
+import { forgetSeamAccount, stampSeamBalance } from '@services/balances/revalue-balance-history.service';
 import { PROVIDER_TO_ACCOUNT_TYPE, bankProviderRegistry } from '@services/bank-data-providers';
 import {
   assertExternalAccountNotLinkedElsewhere,
@@ -32,6 +34,7 @@ import { SyncStatus, setAccountSyncStatus } from '@services/bank-data-providers/
 import { writeBankBalanceWithHistory } from '@services/bank-data-providers/utils/write-bank-balance-with-history';
 import { withTransaction } from '@services/common/with-transaction';
 import { assertNoUnfinishedImport } from '@services/import-export/core/unfinished-import';
+import { getUserSettings } from '@services/user-settings/get-user-settings';
 
 interface LinkAccountToBankConnectionPayload {
   accountId: string;
@@ -80,6 +83,7 @@ export const linkAccountToBankConnection = withTransaction(
     const account = assertLinkable({ account: await getAccountById({ id: accountId, userId }), accountId });
 
     assertNotDerivedBalanceAccount({ account, actionPhrase: 'be linked to a bank connection' });
+    assertNotValueTracked({ category: account.accountCategory, errorKey: 'accounts.valueTrackedBankLinkNotAllowed' });
 
     const bankConnection = await BankDataProviderConnections.findOne({
       where: {
@@ -125,15 +129,27 @@ export const linkAccountToBankConnection = withTransaction(
       externalId: externalAccountId,
     });
 
-    // Stored balances include the credit limit. Adopting the bank's limit shifts
-    // the stored balance by the same delta so displayed history stays put.
-    const newCreditLimit = Money.fromCents(Number(externalAccount.metadata?.creditLimit) || 0);
-    if (!newCreditLimit.equals(account.creditLimit)) {
+    const newAccountType = PROVIDER_TO_ACCOUNT_TYPE[bankConnection.providerType as BANK_PROVIDER_TYPE];
+    const newCreditLimit = await roundToCurrency({
+      money: externalAccount.creditLimit ?? Money.zero(),
+      userId,
+      currencyCode: account.currencyCode,
+      mode: 'half-up',
+    });
+    const isDebtStyle = isDebtStyleAccount({ accountType: newAccountType });
+    // Debt-style balances never include the limit, so only a reported limit replaces the user's.
+    const creditLimit = isDebtStyle && !newCreditLimit.isPositive() ? account.creditLimit : newCreditLimit;
+    // The stored balance swaps the limit it embeds for the one the new type embeds, so displayed history stays put.
+    const embedsOldLimit = !isDebtStyle || (await getUserSettings({ userId })).includeCreditLimitInStats;
+    const balanceShift = (isDebtStyle ? Money.zero() : creditLimit).subtract(
+      embedsOldLimit ? account.creditLimit : Money.zero(),
+    );
+    if (!creditLimit.equals(account.creditLimit) || !balanceShift.isZero()) {
       await updateAccount({
         id: accountId,
         userId,
-        creditLimit: newCreditLimit,
-        currentBalance: account.currentBalance.add(newCreditLimit.subtract(account.creditLimit)),
+        creditLimit,
+        currentBalance: account.currentBalance.add(balanceShift),
       });
       await account.reload();
     }
@@ -145,9 +161,13 @@ export const linkAccountToBankConnection = withTransaction(
     });
     await assertNoUnfinishedImport({ userId });
 
-    const systemBalance = lockedAccount.currentBalance.toCents();
-    const externalBalance = requireProviderBalance({ providerAccount: externalAccount }).toCents();
-    const balanceDifference = externalBalance - systemBalance;
+    const systemBalance = lockedAccount.currentBalance;
+    const bankBalance = await requireProviderBalance({
+      providerAccount: externalAccount,
+      userId,
+      currencyCode: lockedAccount.currencyCode,
+    });
+    const balanceDifference = bankBalance.subtract(systemBalance).toNumber();
 
     const isQueuedSyncProvider = provider.metadata.features.queuedSync === true;
 
@@ -161,10 +181,9 @@ export const linkAccountToBankConnection = withTransaction(
       ...externalAccount.metadata,
       bankConnection: {
         linkedAt,
-        linkingStrategy: 'forward-only' as const,
         balanceReconciliation: {
-          systemBalance,
-          externalBalance,
+          systemBalance: systemBalance.toNumber(),
+          externalBalance: bankBalance.toNumber(),
           difference: balanceDifference,
           adjustmentTransactionId: null,
           residualTarget,
@@ -173,14 +192,13 @@ export const linkAccountToBankConnection = withTransaction(
       },
     };
 
-    const newAccountType = PROVIDER_TO_ACCOUNT_TYPE[bankConnection.providerType as BANK_PROVIDER_TYPE];
-
     await lockedAccount.update({
       type: newAccountType,
       externalId: externalAccountId,
       externalData: updatedExternalData,
       bankDataProviderConnectionId: connectionId,
     });
+    forgetSeamAccount({ accountId });
 
     await Subscriptions.update({ autoRecord: false }, { where: { accountId, autoRecord: true } });
 
@@ -188,8 +206,6 @@ export const linkAccountToBankConnection = withTransaction(
       accountId,
       providerType: bankConnection.providerType as BANK_PROVIDER_TYPE,
     });
-
-    await bankConnection.update({ lastSyncAt: new Date() });
 
     const connectionGroup = await AccountGroup.findOne({
       where: { bankDataProviderConnectionId: connectionId, userId },
@@ -206,10 +222,12 @@ export const linkAccountToBankConnection = withTransaction(
     }
 
     if (isQueuedSyncProvider) {
+      await bankConnection.update({ lastSyncAt: new Date() });
+
       // The bank balance is already in hand from fetchAccounts; write it now
       // or the account keeps the stale pre-link figure while the queue drains,
       // forever when the sync window returns nothing.
-      await writeBankBalanceWithHistory({ account: lockedAccount, balance: Money.fromCents(externalBalance) });
+      await writeBankBalanceWithHistory({ account: lockedAccount, balance: bankBalance });
 
       // Enqueue only after this transaction commits: the first queue batch
       // runs immediately, and a worker racing an uncommitted link would read
@@ -253,6 +271,7 @@ export const linkAccountToBankConnection = withTransaction(
     // The inline sync's SYNCING lands at once, its COMPLETED only on commit: a rollback would leave SYNCING.
     let updatedAccount: Accounts;
     try {
+      // Don't write the connection row before this: auth tracking updates it outside this transaction and would block on our lock.
       await syncTransactionsForAccount({
         connectionId,
         userId,
@@ -261,7 +280,7 @@ export const linkAccountToBankConnection = withTransaction(
 
       // The sync's own balance write is best-effort; without it S would anchor on the pre-link balance.
       await lockedAccount.reload();
-      await writeBankBalanceWithHistory({ account: lockedAccount, balance: Money.fromCents(externalBalance) });
+      await writeBankBalanceWithHistory({ account: lockedAccount, balance: bankBalance });
 
       const residualOutcome = await absorbLinkResidualWithRateFallback({ accountId, userId, residualTarget });
       await stampSeamBalance({ accountId });

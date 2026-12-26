@@ -5,6 +5,7 @@ import {
   BudgetPlanTypeKey,
   RecordId,
 } from '@bt/shared/types';
+import { CURRENCY_CODE_MAX_LENGTH } from '@common/lib/currency-code-columns';
 import { IdColumn } from '@common/types/id-column';
 import { Money } from '@common/types/money';
 import { MoneyField } from '@common/types/money-column';
@@ -40,8 +41,8 @@ export default class BudgetPlans
   @Column({ type: DataType.STRING(50), allowNull: false })
   type!: BudgetPlanTypeKey;
 
-  /** Base currency at creation; assigned amounts are cents in it. */
-  @Column({ type: DataType.STRING(3), allowNull: false })
+  /** Base currency at creation; assigned amounts are in it. */
+  @Column({ type: DataType.STRING(CURRENCY_CODE_MAX_LENGTH), allowNull: false })
   currencyCode!: string;
 
   @Column({ type: DataType.STRING(20), allowNull: false })
@@ -70,12 +71,19 @@ export default class BudgetPlans
   @Column({ type: DataType.DATEONLY, allowNull: true })
   poolFrom!: string | null;
 
+  @Column({ type: DataType.BOOLEAN, allowNull: false, defaultValue: false })
+  includeExpectedRecurringIncome!: boolean;
+
   /** Keep Ready to Assign at 0. A CHECK requires a pool. */
   @Column({ type: DataType.BOOLEAN, allowNull: false, defaultValue: false })
   zeroSum!: boolean;
 
-  @MoneyField({ storage: 'cents', allowNull: true })
+  @MoneyField({ allowNull: true })
   declare expectedIncome: Money | null;
+
+  /** Their spending (subtrees included) stays out of the outside-lines list but still lowers the pool. */
+  @Column({ type: DataType.ARRAY(DataType.UUID), allowNull: false, defaultValue: [] })
+  ignoredCategoryIds!: RecordId[];
 
   declare createdAt: Date;
   declare updatedAt: Date;

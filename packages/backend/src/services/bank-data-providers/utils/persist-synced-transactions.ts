@@ -43,8 +43,8 @@ async function findPendingSettlementCandidate({
   const merchant = bankMerchant(row.externalData);
   if (!merchant) return null;
   const signedAmount = Money.fromDecimal(row.amount);
-  // Sequelize WHERE values bypass the MoneyField setter. Transactions.amount stores cents.
-  const amount = signedAmount.abs().toCents();
+  // Sequelize WHERE values bypass the MoneyField setter. Match the exact DECIMAL, including sub-cent amounts.
+  const amount = signedAmount.abs().toString();
   const transactionType = signedAmount.toNumber() < 0 ? TRANSACTION_TYPES.expense : TRANSACTION_TYPES.income;
   const candidates = await findTransactions({
     planned: 'exclude',
@@ -137,11 +137,12 @@ async function upgradePendingTransaction({
   // A stable provider ID can settle for a different amount, e.g. a tipped purchase.
   if (existingTx.currencyCode === existingTx.refCurrencyCode) {
     updates.refAmount = signedAmount.abs();
-  } else if (existingTx.amount.toCents() !== signedAmount.abs().toCents() || +existingTx.time !== +row.time) {
+  } else if (!existingTx.amount.equals(signedAmount.abs()) || +existingTx.time !== +row.time) {
     updates.refAmount = await calculateRefAmount({
       amount: signedAmount.abs(),
       baseCode: existingTx.currencyCode,
       quoteCode: existingTx.refCurrencyCode,
+      definitionOwnerUserId: existingTx.userId,
       userId: existingTx.userId,
       date: row.time,
     });
@@ -276,11 +277,11 @@ export const persistSyncedTransactions = async ({
       amount: signedAmount.abs(),
       time: row.time,
       externalData: row.externalData,
-      commissionRate: Money.fromCents(0),
-      cashbackAmount: Money.fromCents(0),
+      commissionRate: Money.zero(),
+      cashbackAmount: Money.zero(),
       accountId: account.id,
       userId,
-      transactionType: signedAmount.toNumber() < 0 ? TRANSACTION_TYPES.expense : TRANSACTION_TYPES.income,
+      transactionType: signedAmount.isNegative() ? TRANSACTION_TYPES.expense : TRANSACTION_TYPES.income,
       categoryId: defaultCategoryId,
       transferNature: TRANSACTION_TRANSFER_NATURE.not_transfer,
       accountType,
@@ -296,7 +297,7 @@ export const persistSyncedTransactions = async ({
       continue;
     } else if (createResult.mergedIntoPlanned) {
       mergedIntoPlannedCount += 1;
-    } else {
+    } else if (!createResult.mergedIntoManual) {
       createdTransactionIds.push(createResult[0].id);
     }
   }

@@ -12,6 +12,7 @@
     "analytics": "Analysen",
     "optimizations": "Optimierungen",
     "automations": "Automatisierungen",
+    "calendar": "Kalender",
     "accountDetails": "Kontodetails",
     "helpAndDocs": "Hilfe & Dokumentation",
     "community": "Community",
@@ -32,29 +33,42 @@
   "sidebar": {
     "collapse": "Seitenleiste einklappen",
     "expand": "Seitenleiste aufklappen",
+    "hideAmounts": "Beträge ausblenden",
     "resize": "Seitenleiste anpassen",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "Einstellungen",
-      "sections": {
-        "label": "Abschnitte der Seitenleiste",
-        "description": "Wähle aus, welche Abschnitte in der Seitenleiste angezeigt werden.",
-        "alwaysVisibleTooltip": "Dieser Abschnitt ist immer sichtbar."
-      },
       "hideZeroBalances": {
         "label": "Null-Salden ausblenden",
         "description": "Konten und Gruppen mit einem Saldo von null ausblenden"
+      },
+      "includeSharedInTotal": {
+        "label": "Geteilte Konten in Summe einbeziehen",
+        "description": "Zählt Konten, die mit dir geteilt wurden, zur Summe der Bankkonten"
       }
     },
     "accountsView": {
       "title": "Konten",
       "bankAccounts": "Bankkonten",
       "newAccount": "Neues Konto",
+      "addAccounts": "Konten hinzufügen",
       "newAccountsGroup": "Neue Kontengruppe",
       "portfolios": "Portfolios",
       "newPortfolio": "Neues Portfolio",
       "noPortfolios": "Noch keine Portfolios",
       "ventures": "Beteiligungen",
       "cars": "Fahrzeuge",
+      "assets": "Vermögenswerte",
       "loans": "Kredite",
       "collapseNavigation": "Navigation einklappen",
       "viaHousehold": "Geteilt über den Haushalt von {handle}",
@@ -79,7 +93,7 @@
       "synchronizing": "Wird synchronisiert...",
       "syncedTime": "Synchronisiert {time}",
       "connectBank": "Bank verbinden",
-      "syncingAccounts": "{count} Konten werden synchronisiert",
+      "syncingAccounts": "{count} Konto wird synchronisiert | {count} Konten werden synchronisiert",
       "stuck": "Synchronisierung hängt",
       "failed": "Synchronisierung fehlgeschlagen, einige Konten erfordern Aufmerksamkeit"
     },
@@ -94,6 +108,11 @@
       "allSkipped": "Die KI konnte die Transaktion nicht sicher kategorisieren | Die KI konnte keine der {count} Transaktionen sicher kategorisieren",
       "queued": "Wartet auf Start...",
       "transactions": "Transaktionen"
+    },
+    "holidayMode": {
+      "toggle": "Feiertagsmodus",
+      "playMusic": "Musik abspielen",
+      "pauseMusic": "Musik pausieren"
     }
   },
   "themeSelector": {
@@ -326,7 +345,7 @@
           },
           "share-account": {
             "title": "Konto teilen",
-            "description": "Öffne ein beliebiges Konto und nutze die Teilen-Funktion, um einem einzelnen Benutzer Lese- oder Schreibzugriff zu gewähren."
+            "description": "Öffne ein beliebiges Konto und nutze die Aktion \"Teilen\", um einer einzelnen Person Lese- oder Bearbeitungszugriff zu gewähren."
           }
         },
         "ui": {

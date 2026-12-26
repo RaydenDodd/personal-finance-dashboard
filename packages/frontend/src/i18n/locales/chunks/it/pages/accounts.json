@@ -2,13 +2,13 @@
   "accounts": {
     "title": "Conti",
     "createAccount": "Crea un conto",
-    "createVehicle": "Aggiungi veicolo",
-    "actionsMenu": "Azioni del conto",
+    "addAsset": "Aggiungi asset",
     "sections": {
       "archived": "Archiviati",
       "manual": "Conti manuali",
       "sharedWithMe": "Condivisi con me",
       "vehicles": "Veicoli",
+      "assets": "Asset",
       "bankConnections": "Connessioni bancarie"
     },
     "empty": {
@@ -22,6 +22,7 @@
       "assets": "Asset",
       "liabilities": "Passività",
       "vehicles": "Veicoli",
+      "realAssets": "Asset reali",
       "projected": "Pianificato {amount} · {count} previsto il {date} | Pianificato {amount} · {count} previsto il {date}"
     },
     "sharedBy": "Condiviso da {handle}",
@@ -31,6 +32,8 @@
     "noBanksConnected": "Nessuna banca collegata: collegarne una per sincronizzare automaticamente i saldi.",
     "reconnect": "Riconnetti",
     "manageConnection": "Gestisci le connessioni",
+    "managedBadge": "Gestito",
+    "managedHint": "Collegato tramite MoneyMatter, senza un profilo personale presso un fornitore",
     "accountsCount": "{count} conto | {count} conti",
     "inGroupSubtitle": "in {name}",
     "sort": {
@@ -48,7 +51,8 @@
     "status": {
       "active": "Attivo",
       "expiringSoon": "In scadenza",
-      "expired": "Scaduti"
+      "expired": "Scaduti",
+      "stopped": "Sincronizzazione interrotta"
     }
   }
 }

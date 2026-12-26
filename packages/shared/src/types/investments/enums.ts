@@ -8,6 +8,8 @@ export enum SECURITY_PROVIDER {
   // custom provider that uses others for different operations because each provider
   // has limitations on a free plan
   composite = 'composite',
+  // defined by a user, who also enters its prices; never fetched from anywhere
+  custom = 'custom',
 }
 
 export enum ASSET_CLASS {
@@ -16,6 +18,17 @@ export enum ASSET_CLASS {
   fixed_income = 'fixed_income',
   options = 'options',
   stocks = 'stocks',
+  other = 'other',
+}
+
+/** The instrument type a provider reports; finer than `ASSET_CLASS`. Null on a security whose provider has not reported one yet. */
+export enum SECURITY_TYPE {
+  stock = 'stock',
+  etf = 'etf',
+  mutual_fund = 'mutual_fund',
+  bond = 'bond',
+  crypto = 'crypto',
+  option = 'option',
   other = 'other',
 }
 

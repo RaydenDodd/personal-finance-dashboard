@@ -114,9 +114,13 @@ const controlClass = 'border-input bg-background min-h-10 w-full min-w-0 rounded
               </span>
             </span>
             <span class="shrink-0 text-right tabular-nums">
-              {{ formatAmountByCurrencyCode(item.net, 'USD') }}
+              {{ formatAmountByCurrencyCode({ amount: item.net, currencyCode: 'USD' }) }}
               <span v-if="item.fee" class="text-muted-foreground block text-xs">
-                {{ t('dashboard.widgets.cardRewards.fee', { amount: formatAmountByCurrencyCode(item.fee, 'USD') }) }}
+                {{
+                  t('dashboard.widgets.cardRewards.fee', {
+                    amount: formatAmountByCurrencyCode({ amount: item.fee, currencyCode: 'USD' }),
+                  })
+                }}
               </span>
             </span>
           </li>

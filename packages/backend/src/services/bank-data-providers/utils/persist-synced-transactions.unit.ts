@@ -89,6 +89,12 @@ describe('late-posting SimpleFIN transactions', () => {
 });
 
 describe('SimpleFIN pending settlement', () => {
+  it('queries the exact pending amount without rounding fractional units to cents', async () => {
+    jest.mocked(createTransaction).mockResolvedValue([{ id: 'booked' }] as any);
+    await sync([{ ...row, amount: '-12.345', externalData: { settlementStatus: 'BOOK', syncNote: 'Merchant' } }]);
+    expect(jest.mocked(findTransactions).mock.calls[0]![0].where).toMatchObject({ amount: '12.345' });
+  });
+
   it('preserves eight equal fares through partial settlement, ID changes, replay and stale echoes', async () => {
     const fares = Array.from({ length: 8 }, (_, i) => ({
       ...row,
@@ -102,7 +108,7 @@ describe('SimpleFIN pending settlement', () => {
       originalId: i === 7 ? fare.originalId : `posted-${i}`,
       externalData: { settlementStatus: 'BOOK', syncNote: 'TRANSIT METRO' },
     }));
-    // Simulate the cents column and all three provider-ID lookups, including pendingHash.
+    // Simulate the decimal column and all three provider-ID lookups, including pendingHash.
     const ledger: any[] = [];
     jest.mocked(findOneTransaction).mockImplementation(async ({ where }: any) => {
       if (where.originalId) return ledger.find((tx) => tx.originalId === where.originalId) ?? null;
@@ -115,7 +121,7 @@ describe('SimpleFIN pending settlement', () => {
     jest
       .mocked(findTransactions)
       .mockImplementation(async ({ where }: any) =>
-        ledger.filter((tx) => tx.amount.toCents() === where.amount && tx.externalData.settlementStatus === 'PDNG'),
+        ledger.filter((tx) => tx.amount.toString() === where.amount && tx.externalData.settlementStatus === 'PDNG'),
       );
     jest.mocked(createTransaction).mockImplementation(async (values) => {
       const tx = { ...values, id: String(ledger.length), update: async (patch: object) => Object.assign(tx, patch) };
@@ -162,7 +168,7 @@ describe('SimpleFIN pending settlement', () => {
     }
     expect(update).not.toHaveBeenCalled();
     expect(createTransaction).toHaveBeenCalledTimes(3);
-    expect(jest.mocked(findTransactions).mock.calls[0]![0].where).toMatchObject({ amount: 1234 });
+    expect(jest.mocked(findTransactions).mock.calls[0]![0].where).toMatchObject({ amount: '12.34' });
   });
 
   it('recalculates a changed settlement amount in the base currency without replacing an edited note', async () => {
@@ -183,6 +189,7 @@ describe('SimpleFIN pending settlement', () => {
     expect(calculateRefAmount).toHaveBeenCalledWith({
       amount: Money.fromDecimal(12.34),
       userId: 1,
+      definitionOwnerUserId: 1,
       baseCode: 'EUR',
       quoteCode: 'USD',
       date: row.time,

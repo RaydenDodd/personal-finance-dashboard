@@ -4,20 +4,27 @@ import { accountSyncWorker } from '@services/bank-data-providers/sync/account-sy
 
 import { aiUsageMonthEndCron } from './crons/ai-usage-month-end';
 import { attachmentsOrphanSweepCron } from './crons/attachments-orphan-sweep';
+import { automaticBackupsCron } from './crons/automatic-backups';
 import { balanceRevalueSweepCron } from './crons/balance-revalue-sweep';
 import { bankAccountsSyncCron } from './crons/bank-accounts-sync';
 import { budgetPlansPurgeCron } from './crons/budget-plans-purge';
+import { churnFeedbackEmailsCron } from './crons/churn-feedback-emails';
+import { coingeckoRatesSyncCron } from './crons/coingecko-rates-sync';
 import { cryptoPricesSyncCron } from './crons/crypto-prices-sync';
 import { demoCleanupCron } from './crons/demo-cleanup';
 import { demoTemplateRefreshCron } from './crons/demo-template-refresh';
 import { loadCurrencyRatesJob } from './crons/exchange-rates';
 import { fundCompositionRefreshCron } from './crons/fund-composition-refresh';
+import { giftDeliveryCron } from './crons/gift-delivery';
 import { goalsReachedCheckCron } from './crons/goals-reached-check';
-import { investmentReadModelCron } from './crons/investment-read-model';
+import { httpRatesSyncCron } from './crons/http-rates-sync';
 import { investmentHistoryCron } from './crons/investment-history';
+import { investmentReadModelCron } from './crons/investment-read-model';
+import { managedBankSyncLifecycleCron } from './crons/managed-bank-sync-lifecycle';
 import { personalFinanceMonthlyJob } from './crons/personal-finance-monthly';
 import { personalFinancePrincipalJob } from './crons/personal-finance-principal';
 import { personalFinanceSheetsCron } from './crons/personal-finance-sheets';
+import { priceHistoryBackfillCron } from './crons/price-history-backfill';
 import { publicPortfolioSyncCron } from './crons/public-portfolio-sync';
 import { purgeDeletedPortfoliosCron } from './crons/purge-deleted-portfolios';
 import {
@@ -35,6 +42,7 @@ import { tagRemindersCron } from './crons/tag-reminders-check';
 import { trackerRulesSyncCron } from './crons/tracker-rules-sync';
 import { trackerSmartScanCron } from './crons/tracker-smart-scan';
 import { transactionsTrashPurgeCron } from './crons/transactions-trash-purge';
+import { watchlistAlertEmailsCron } from './crons/watchlist-alert-emails';
 import { initializeHistoricalRates } from './services/exchange-rates/initialize-historical-rates.service';
 
 const allEnvCrons = [demoCleanupCron, demoTemplateRefreshCron];
@@ -47,7 +55,10 @@ const prodOnlyCrons = [
   investmentHistoryCron,
   investmentReadModelCron,
   publicPortfolioSyncCron,
+  priceHistoryBackfillCron,
   cryptoPricesSyncCron,
+  coingeckoRatesSyncCron,
+  httpRatesSyncCron,
   tagRemindersCron,
   stuckPendingCheckCron,
   goalsReachedCheckCron,
@@ -61,10 +72,15 @@ const prodOnlyCrons = [
   transactionsTrashPurgeCron,
   balanceRevalueSweepCron,
   attachmentsOrphanSweepCron,
+  automaticBackupsCron,
   bankAccountsSyncCron,
+  managedBankSyncLifecycleCron,
   trackerSmartScanCron,
   trackerRulesSyncCron,
   aiUsageMonthEndCron,
+  watchlistAlertEmailsCron,
+  giftDeliveryCron,
+  churnFeedbackEmailsCron,
 ];
 
 export function initializeBackgroundJobs() {
@@ -88,8 +104,11 @@ export function initializeBackgroundJobs() {
 
   if (process.env.NODE_ENV === 'production') {
     for (const cron of prodOnlyCrons) {
-      if (process.env.INVESTMENT_WORKER_EXTERNAL === 'true' &&
-          (cron === investmentReadModelCron || cron === investmentHistoryCron)) continue;
+      if (
+        process.env.INVESTMENT_WORKER_EXTERNAL === 'true' &&
+        (cron === investmentReadModelCron || cron === investmentHistoryCron)
+      )
+        continue;
       cron.startCron();
     }
     // Resume due, explicitly enabled composition checks after a restart.

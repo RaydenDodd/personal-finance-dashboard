@@ -2,10 +2,14 @@ import { expo } from '@better-auth/expo';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { passkey } from '@better-auth/passkey';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@bt/shared/const/auth';
-import { OAUTH_PROVIDER, type SocialOAuthProvider } from '@bt/shared/types';
+import { SIGNUP_ATTRIBUTION_COOKIE, parseSignupAttribution } from '@bt/shared/signup-attribution';
+import { OAUTH_PROVIDER, SocialOAuthProvider } from '@bt/shared/types';
 import { EnvVar, isEnvConfigured } from '@common/utils/env';
 import { getAppleClientSecretFromEnv } from '@config/apple-client-secret';
+import { nativeAppPlugin } from '@config/auth-hooks/native-app-plugin';
 import { createSessionHooks } from '@config/auth-hooks/session-hooks';
+import { isSelfHost } from '@config/is-self-host';
+import { getAppCallbackOrigins, getNativeAppleAudience, resolveServerAuthority } from '@config/native-app-auth';
 import { oidcConfig } from '@config/oidc';
 import { configuredPublicAuthOrigin, originAwareAuth } from '@config/public-auth-origin';
 import { shouldUseSecureCookies } from '@config/should-use-secure-cookies';
@@ -18,17 +22,18 @@ import { CLIENT_IP_HEADER } from '@middlewares/client-ip-header';
 import { redisClient } from '@root/redis-client';
 import { appName, fromEmail, isEmailEnabled } from '@services/email';
 import { sendEmail } from '@services/email/send-email';
+import { OAUTH_PROVIDER_SCOPES } from '@services/mcp/oauth-scopes';
 import { createAppUserWithUniqueUsername, seedUserDefaults } from '@services/user/create-user-with-defaults.service';
-import { sendPasswordResetEmail } from '@services/user/send-password-reset-email';
+import { sendPasswordResetEmail } from '@services/user/emails/send-password-reset-email';
+import { buildVerificationEmailHtml, verificationEmailSubject } from '@services/user/emails/verification-email';
 import { signupEmailAllowed } from '@services/user/signup-email-policy';
 import { areSignupsOpen } from '@services/user/signups-open.service';
 import bcrypt from 'bcryptjs';
 import { APIError, betterAuth } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
 import { genericOAuth, jwt } from 'better-auth/plugins';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-
-import { OAUTH_PROVIDER_SCOPES } from '../services/mcp/oauth-scopes';
 
 // Fail-fast: AUTH_ORIGIN must be set in production. Without it, OAuth error
 // redirects, login/consent pages, and trusted origins all fall back to
@@ -51,6 +56,9 @@ const pool = new Pool({
     process.env.NODE_ENV === 'test' && process.env.JEST_WORKER_ID
       ? `${process.env.APPLICATION_DB_DATABASE}-${process.env.JEST_WORKER_ID}`
       : process.env.APPLICATION_DB_DATABASE,
+  keepAlive: true,
+  max: 10,
+  idleTimeoutMillis: 30_000,
 });
 
 // Without a listener, an idle client killed by Postgres (e.g. DB restart) crashes the process.
@@ -71,6 +79,7 @@ const SESSION_COOKIE_CACHE_MAX_AGE = 5 * 60;
 
 const OAUTH_BASE_URL = process.env.BETTER_AUTH_URL || 'https://localhost:8081';
 const OAUTH_MCP_URL = process.env.MCP_BASE_URL || OAUTH_BASE_URL;
+const SERVER_AUTHORITY = resolveServerAuthority({ baseUrl: OAUTH_BASE_URL });
 // MCP clients send the resource URL (e.g. https://mcp.moneymatter.app/mcp) as the token audience.
 export const OAUTH_RESOURCE_IDENTIFIERS = [...new Set([OAUTH_BASE_URL, OAUTH_MCP_URL, `${OAUTH_MCP_URL}/mcp`])];
 const DEFAULT_SESSION_CACHE_VERSION = '1';
@@ -84,28 +93,42 @@ const DEV_TRUSTED_ORIGINS =
 // ponytail: signed once at boot and valid for 6 months; a process running longer breaks web Apple sign-in.
 // Re-sign on a timer if deploys ever get that rare.
 const appleClientSecret = getAppleClientSecretFromEnv();
-export const ENABLED_SOCIAL_PROVIDERS = (
-  [OAUTH_PROVIDER.google, OAUTH_PROVIDER.github, OAUTH_PROVIDER.apple] as SocialOAuthProvider[]
-).filter((provider) =>
-  provider === OAUTH_PROVIDER.apple
-    ? Boolean(appleClientSecret)
-    : isEnvConfigured(
-        provider === OAUTH_PROVIDER.google ? EnvVar.GOOGLE_CLIENT_ID : EnvVar.GITHUB_CLIENT_ID,
-        provider === OAUTH_PROVIDER.google ? process.env.GOOGLE_CLIENT_ID : process.env.GITHUB_CLIENT_ID,
-      ) &&
-      isEnvConfigured(
-        provider === OAUTH_PROVIDER.google ? EnvVar.GOOGLE_CLIENT_SECRET : EnvVar.GITHUB_CLIENT_SECRET,
-        provider === OAUTH_PROVIDER.google ? process.env.GOOGLE_CLIENT_SECRET : process.env.GITHUB_CLIENT_SECRET,
-      ),
+const nativeAppleAudience = getNativeAppleAudience();
+const appleServicesId = isEnvConfigured(EnvVar.APPLE_CLIENT_ID, process.env.APPLE_CLIENT_ID)
+  ? process.env.APPLE_CLIENT_ID!
+  : null;
+
+const SOCIAL_PROVIDER_CONFIGURED: Record<SocialOAuthProvider, boolean> = {
+  [OAUTH_PROVIDER.google]:
+    isEnvConfigured(EnvVar.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_ID) &&
+    isEnvConfigured(EnvVar.GOOGLE_CLIENT_SECRET, process.env.GOOGLE_CLIENT_SECRET),
+  [OAUTH_PROVIDER.github]:
+    isEnvConfigured(EnvVar.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_ID) &&
+    isEnvConfigured(EnvVar.GITHUB_CLIENT_SECRET, process.env.GITHUB_CLIENT_SECRET),
+  [OAUTH_PROVIDER.apple]: Boolean(appleClientSecret),
+};
+
+export const ENABLED_SOCIAL_PROVIDERS = (Object.keys(SOCIAL_PROVIDER_CONFIGURED) as SocialOAuthProvider[]).filter(
+  (provider) => SOCIAL_PROVIDER_CONFIGURED[provider],
 );
 
+export const AUTH_COOKIE_PREFIX = process.env.BETTER_AUTH_COOKIE_PREFIX || 'bt_auth';
+
+const revokeUserOAuthTokens = async ({ userId }: { userId: string }) => {
+  await pool.query('DELETE FROM ba_oauth_access_token WHERE "userId" = $1', [userId]);
+  await pool.query('DELETE FROM ba_oauth_refresh_token WHERE "userId" = $1', [userId]);
+};
+
+// offline_access grants outlive sessions, so a password change or "sign out other devices" would leave
+// a connected app an attacker authorized still working.
+const OAUTH_REVOKING_PATHS = ['/change-password', '/revoke-sessions', '/revoke-other-sessions'];
+
 const createAuthProfile = (publicOrigin: string | null) => {
-  const profileBaseURL = publicOrigin || process.env.BETTER_AUTH_URL || 'https://localhost:8081';
   const profileOrigin = publicOrigin || process.env.AUTH_ORIGIN || 'https://localhost:8100';
   return betterAuth({
     database: pool,
     basePath: '/api/v1/auth',
-    baseURL: profileBaseURL,
+    baseURL: publicOrigin || process.env.BETTER_AUTH_URL || 'https://localhost:8081',
     trustedOrigins: [
       profileOrigin,
       ...(publicOrigin ? '' : process.env.ALLOWED_ORIGINS || '')
@@ -113,9 +136,9 @@ const createAuthProfile = (publicOrigin: string | null) => {
         .map((o) => o.trim())
         .filter(Boolean),
       ...DEV_TRUSTED_ORIGINS,
-      // Native iOS app: callback scheme, and the `expo-origin` value its cookie-bearing requests must send.
+      // Native iOS app: callback schemes, and the `expo-origin` value its cookie-bearing requests must send.
       // Kept out of ALLOWED_ORIGINS, which also feeds browser CORS.
-      'moneymatter://',
+      ...getAppCallbackOrigins({ selfHost: isSelfHost() }),
       // Apple posts the OAuth callback (response_mode=form_post) from its own origin.
       ...(appleClientSecret ? ['https://appleid.apple.com'] : []),
     ],
@@ -128,14 +151,11 @@ const createAuthProfile = (publicOrigin: string | null) => {
       modelName: 'ba_session',
       expiresIn: 60 * 60 * 24 * 7, // 7 days
       updateAge: 60 * 60 * 24, // Refresh session daily
-      // Required by @better-auth/oauth-provider â€“ sessions must be persisted in DB
+      // Required by @better-auth/oauth-provider – sessions must be persisted in DB
       storeSessionInDatabase: true,
       // Cache session data in a signed cookie to avoid DB lookups on every request.
       // Reduces ba_user queries from ~3.7k/week to ~100-200 (once per 5min per session).
       cookieCache: {
-        // Public sessions are checked against the existing store on every request
-        // so logout/revocation takes effect immediately. Keep private MCP/LAN
-        // cookie-cache behavior unchanged.
         enabled: !publicOrigin,
         maxAge: SESSION_COOKIE_CACHE_MAX_AGE,
         // Bumped on password reset so cached cookies minted before it stop being trusted immediately.
@@ -198,14 +218,7 @@ const createAuthProfile = (publicOrigin: string | null) => {
       onPasswordReset: async ({ user }) => {
         const steps: [string, () => Promise<unknown>][] = [
           ['delete sessions', () => pool.query('DELETE FROM ba_session WHERE "userId" = $1', [user.id])],
-          [
-            'revoke OAuth access tokens',
-            () => pool.query('DELETE FROM ba_oauth_access_token WHERE "userId" = $1', [user.id]),
-          ],
-          [
-            'revoke OAuth refresh tokens',
-            () => pool.query('DELETE FROM ba_oauth_refresh_token WHERE "userId" = $1', [user.id]),
-          ],
+          ['revoke OAuth tokens', () => revokeUserOAuthTokens({ userId: user.id })],
           // Only needs to outlive cookies minted before the reset; after expiry the default version is harmless.
           [
             'bump session cache version',
@@ -244,25 +257,8 @@ const createAuthProfile = (publicOrigin: string | null) => {
           const result = await sendEmail({
             from: `${appName} <${fromEmail}>`,
             to: user.email,
-            subject: `Verify your ${appName} email`,
-            html: `
-            <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2>Welcome to ${appName}!</h2>
-              <p>Please verify your email address by clicking the button below:</p>
-              <p style="margin: 24px 0;">
-                <a href="${url}" style="background-color: #0070f3; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">
-                  Verify Email
-                </a>
-              </p>
-              <p style="color: #666; font-size: 14px;">
-                Or copy and paste this link: <br/>
-                <a href="${url}" style="color: #0070f3;">${url}</a>
-              </p>
-              <p style="color: #999; font-size: 12px; margin-top: 32px;">
-                If you didn't create an account, you can safely ignore this email.
-              </p>
-            </div>
-          `,
+            subject: verificationEmailSubject,
+            html: buildVerificationEmailHtml({ url }),
           });
           if (result) {
             logger.info(`Verification email sent to ${user.email}, resendId: ${result.data?.id}`);
@@ -279,26 +275,21 @@ const createAuthProfile = (publicOrigin: string | null) => {
       google: {
         clientId: process.env.GOOGLE_CLIENT_ID || '',
         clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-        enabled:
-          isEnvConfigured(EnvVar.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_ID) &&
-          isEnvConfigured(EnvVar.GOOGLE_CLIENT_SECRET, process.env.GOOGLE_CLIENT_SECRET),
+        enabled: SOCIAL_PROVIDER_CONFIGURED[OAUTH_PROVIDER.google],
       },
       github: {
         clientId: process.env.GITHUB_CLIENT_ID || '',
         clientSecret: process.env.GITHUB_CLIENT_SECRET || '',
-        enabled:
-          isEnvConfigured(EnvVar.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_ID) &&
-          isEnvConfigured(EnvVar.GITHUB_CLIENT_SECRET, process.env.GITHUB_CLIENT_SECRET),
+        enabled: SOCIAL_PROVIDER_CONFIGURED[OAUTH_PROVIDER.github],
       },
       apple: {
-        clientId: process.env.APPLE_CLIENT_ID || '',
+        // A native-only server has no Services ID; without a client id better-auth warns on every boot.
+        clientId: appleServicesId ?? nativeAppleAudience ?? '',
         clientSecret: appleClientSecret ?? '',
         // Web ID tokens are issued to the Services ID, native iOS ones to the app bundle ID.
-        audience: [EnvVar.APPLE_CLIENT_ID, EnvVar.APPLE_APP_BUNDLE_IDENTIFIER].flatMap((name) => {
-          const value = process.env[name];
-          return isEnvConfigured(name, value) ? [value!] : [];
-        }),
-        enabled: Boolean(appleClientSecret),
+        audience: [appleServicesId, nativeAppleAudience].filter((id): id is string => id !== null),
+        // Native ID tokens are verified with Apple's public keys, so they need no client secret.
+        enabled: SOCIAL_PROVIDER_CONFIGURED[OAUTH_PROVIDER.apple] || nativeAppleAudience !== null,
       },
     },
 
@@ -341,19 +332,14 @@ const createAuthProfile = (publicOrigin: string | null) => {
       oauthProvider({
         loginPage: `${profileOrigin}/sign-in`,
         consentPage: `${profileOrigin}/oauth/authorize`,
-        // 'claudeai' is a no-op scope required as a workaround: Claude.ai adds it to
-        // client registration requests and better-auth rejects unknown scopes with 400.
-        // See: https://github.com/anthropics/claude-ai-mcp/issues/111
-        // finance:write and finance:delete gate mutation tools. They're accepted by the
-        // consent flow but not advertised in public metadata until the first tool using
-        // them ships â€“ see oauth-metadata.route.ts and the static .well-known mirrors.
+        // The MCP scopes plus the 'claudeai' workaround; see oauth-scopes.ts.
         scopes: [...OAUTH_PROVIDER_SCOPES],
         accessTokenExpiresIn: 72 * 60 * 60, // 72 hours
         refreshTokenExpiresIn: 60 * 24 * 60 * 60, // 60 days
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         grantTypes: ['authorization_code', 'refresh_token'],
-        // Use opaque tokens stored in DB (not JWTs) â€“ our MCP auth verifies via DB lookup
+        // Use opaque tokens stored in DB (not JWTs) – our MCP auth verifies via DB lookup
         disableJwtPlugin: true,
         resources: OAUTH_RESOURCE_IDENTIFIERS,
         // Clients self-register (Claude.ai etc.) and get no ba_oauth_client_resource links,
@@ -382,6 +368,10 @@ const createAuthProfile = (publicOrigin: string | null) => {
       // Native iOS app: /expo-authorization-proxy for OAuth, and the session cookie appended
       // as ?cookie= on redirects to non-http trusted callbacks. Web flows are untouched.
       expo(),
+      nativeAppPlugin({
+        authority: SERVER_AUTHORITY,
+        appleWebFlowEnabled: SOCIAL_PROVIDER_CONFIGURED[OAUTH_PROVIDER.apple],
+      }),
     ],
 
     // Enable rate limiting in production only. Disable in test/dev/preview
@@ -414,8 +404,8 @@ const createAuthProfile = (publicOrigin: string | null) => {
       // shared prefix means signing into one worktree overwrites another's session
       // cookie. Each worktree sets a distinct prefix (see scripts/docker-dev.sh) so
       // their session cookies coexist.
-      cookiePrefix: `${process.env.BETTER_AUTH_COOKIE_PREFIX || 'bt_auth'}${publicOrigin ? '_public' : ''}`,
-      // Secure cookies only when the app is actually served over https â€“ a
+      cookiePrefix: publicOrigin ? AUTH_COOKIE_PREFIX + '_public' : AUTH_COOKIE_PREFIX,
+      // Secure cookies only when the app is actually served over https – a
       // production build served over plain http (self-host trial on a LAN IP)
       // would otherwise have its session cookie silently dropped by the
       // browser. Rationale in shouldUseSecureCookies.
@@ -438,7 +428,25 @@ const createAuthProfile = (publicOrigin: string | null) => {
         }
         logger.error({ message: 'better-auth API error', error: error as Error });
       },
-      errorURL: `${profileOrigin}/auth/callback`,
+      errorURL: profileOrigin + '/auth/callback',
+    },
+
+    hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        if (!OAUTH_REVOKING_PATHS.includes(ctx.path) || ctx.context.returned instanceof APIError) return;
+        const userId = ctx.context.session?.user.id;
+        if (!userId) return;
+        // The password or sessions already changed; a failed revocation must not turn that into an error.
+        try {
+          await revokeUserOAuthTokens({ userId });
+        } catch (error) {
+          logger.error(
+            { message: `Failed to revoke OAuth tokens after ${ctx.path}`, error: error as Error },
+            { userId },
+          );
+          captureException({ error });
+        }
+      }),
     },
 
     // Callbacks for user lifecycle events
@@ -469,22 +477,22 @@ const createAuthProfile = (publicOrigin: string | null) => {
           //
           //   1. App-user creation fails (no Users row at all). The user is
           //      unusable: they can't retry signup (email taken in ba_user) and
-          //      can't sign in (no app user â†’ 401). We delete the orphan
+          //      can't sign in (no app user → 401). We delete the orphan
           //      ba_user (cascades to ba_account/ba_session) and re-throw so
           //      the signup endpoint returns 5xx and the client can retry.
           //
           //   2. Default seeding fails AFTER the user row exists. The account
           //      is usable; categories/tags can be reconciled manually. We log
-          //      to Sentry and return â€“ better than locking out a working
+          //      to Sentry and return – better than locking out a working
           //      account because of a non-critical seed step.
-          after: async (user) => {
+          after: async (user, context) => {
             // Trim user.name at the source so whitespace-only values (e.g. " ")
-            // are treated as missing â€“ without this they're truthy and skip
+            // are treated as missing – without this they're truthy and skip
             // the email-prefix fallback, producing a generic "user" slug.
             const trimmedName = typeof user.name === 'string' ? user.name.trim() : '';
             // `username` becomes the slug; `fullName` becomes firstName/lastName.
             // We deliberately don't pass the email-prefix or "user" fallbacks as
-            // fullName â€“ those aren't real human names and would clutter the
+            // fullName – those aren't real human names and would clutter the
             // display fields.
             const usernameSource = trimmedName || user.email?.split('@')[0] || 'user';
             let appUser: Awaited<ReturnType<typeof createAppUserWithUniqueUsername>>;
@@ -500,7 +508,7 @@ const createAuthProfile = (publicOrigin: string | null) => {
               logger.info(`Successfully created app user profile with id: ${appUser.id}`);
             } catch (error) {
               logger.error({
-                message: 'Failed to create app user â€“ rolling back ba_user',
+                message: 'Failed to create app user – rolling back ba_user',
                 error: error as Error,
               });
               captureException({
@@ -508,8 +516,6 @@ const createAuthProfile = (publicOrigin: string | null) => {
                 context: {
                   stage: 'createAppUserWithUniqueUsername',
                   authUserId: user.id,
-                  email: user.email,
-                  requestedName: user.name,
                   errorName: error instanceof Error ? error.name : 'unknown',
                 },
               });
@@ -532,7 +538,6 @@ const createAuthProfile = (publicOrigin: string | null) => {
                   context: {
                     stage: 'rollbackOrphanBaUser',
                     authUserId: user.id,
-                    email: user.email,
                     originalError: error instanceof Error ? error.message : String(error),
                   },
                 });
@@ -566,7 +571,6 @@ const createAuthProfile = (publicOrigin: string | null) => {
                 userId: appUser.id,
                 properties: {
                   email: user.email,
-                  username: appUser.username,
                   createdAt: new Date().toISOString(),
                 },
               });
@@ -578,8 +582,8 @@ const createAuthProfile = (publicOrigin: string | null) => {
               trackSignup({
                 userId: appUser.id,
                 email: user.email,
-                username: appUser.username,
                 method: 'email',
+                attribution: parseSignupAttribution({ raw: context?.getCookie(SIGNUP_ATTRIBUTION_COOKIE) }),
               });
             } catch (analyticsError) {
               logger.warn('Analytics tracking failed during signup (non-fatal)', {
@@ -594,7 +598,6 @@ const createAuthProfile = (publicOrigin: string | null) => {
     },
   });
 };
-
 const publicOrigin = configuredPublicAuthOrigin(process.env.FINANCE_PUBLIC_ORIGIN);
 const privateAuth = createAuthProfile(null);
 export const auth = originAwareAuth(privateAuth, publicOrigin ? createAuthProfile(publicOrigin) : null, publicOrigin);

@@ -5,7 +5,7 @@
     <!-- Overlay link keeps the whole row clickable without nesting the restore button inside an anchor. -->
     <RouterLink
       :to="{ name: ROUTES_NAMES.loanDetail, params: { id: loan.id } }"
-      class="focus-visible:ring-ring/40 absolute inset-0 rounded-none focus-visible:ring-2 focus-visible:outline-none"
+      class="focus-visible:ring-ring/25 absolute inset-0 rounded-none focus-visible:ring-[3px] focus-visible:outline-none"
       :aria-label="loan.name"
     />
 
@@ -59,7 +59,7 @@ import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
 import { useUnarchiveLoan } from '../composables/use-unarchive-loan';
-import { outstandingAmount } from '../utils/outstanding-amount';
+import { outstandingAmount } from '@/common/utils/loan-outstanding-amount';
 
 const props = defineProps<{ loan: LoanApi }>();
 
@@ -68,7 +68,10 @@ const { t } = useI18n();
 const { unarchive, isPending } = useUnarchiveLoan();
 
 const outstandingDisplay = computed(() =>
-  formatAmountByCurrencyCode(outstandingAmount({ balance: props.loan.currentBalance }), props.loan.currencyCode),
+  formatAmountByCurrencyCode({
+    amount: outstandingAmount({ balance: props.loan.currentBalance }),
+    currencyCode: props.loan.currencyCode,
+  }),
 );
 
 const subLine = computed(() => {

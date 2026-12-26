@@ -118,8 +118,12 @@
           <TagFilter
             hide-clear-button
             allow-blank
+            allow-exclude
             :tag-ids="filters.tagIds"
-            @update:tag-ids="emitFilters({ ...filters, tagIds: $event })"
+            :excluded-tag-ids="filters.excludedTagIds"
+            @update:selection="
+              emitFilters({ ...filters, tagIds: $event.tagIds, excludedTagIds: $event.excludedTagIds })
+            "
           />
         </div>
 
@@ -141,14 +145,15 @@
           />
         </div>
 
-        <div v-else-if="filterKey === 'amount'" class="w-64">
+        <div v-else-if="filterKey === 'amount'" class="w-72">
           <AmountRangeFilter
             compact
-            joined
             :amount-gte="filters.amountGte"
             :amount-lte="filters.amountLte"
+            :amount-currency="filters.amountCurrency"
             @update:amount-gte="emitFilters({ ...filters, amountGte: $event })"
             @update:amount-lte="emitFilters({ ...filters, amountLte: $event })"
+            @update:amount-currency="emitFilters({ ...filters, amountCurrency: $event })"
           />
         </div>
 

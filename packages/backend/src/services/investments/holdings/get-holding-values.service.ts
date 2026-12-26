@@ -14,6 +14,7 @@ import Securities from '@models/investments/securities.model';
 import SecurityPricing from '@models/investments/security-pricing.model';
 import * as UsersCurrencies from '@models/users-currencies.model';
 import { calculateRefAmountFromParams } from '@services/calculate-ref-amount.service';
+import { INVESTMENT_CONVERSION_DECIMALS } from '@services/calculate-ref-amount.utils';
 import { withDeduplication } from '@services/common/with-deduplication';
 import { latestSnapshot } from '@services/investments/broker-records/schema';
 import { calculateAllGains } from '@services/investments/gains/gains-calculator.utils';
@@ -26,8 +27,8 @@ import { Op, WhereOptions, fn, col } from 'sequelize';
 import { computeHoldingTotals } from './holding-totals';
 
 interface GetHoldingValuesParams {
+  date?: Date;
   portfolioId: string;
-  date?: Date; // If not provided, uses latest available prices
   userId?: number; // For reference currency conversion
 }
 
@@ -90,7 +91,7 @@ interface HoldingValue {
  * Gets holdings with dynamically calculated market values based on prices.
  * This replaces the need to store stale value fields in the Holdings model.
  */
-const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingValuesParams): Promise<HoldingValue[]> => {
+const getHoldingValuesImpl = async ({ portfolioId, userId, date }: GetHoldingValuesParams): Promise<HoldingValue[]> => {
   // Get all holdings for the portfolio
   const holdings = await Holdings.findAll({
     where: { portfolioId },
@@ -148,18 +149,9 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
     {} as Record<string, GainsTransactionRow[]>,
   );
 
-  // Build price query - fetch only the latest price per security
-  const priceWhere: WhereOptions = {
-    securityId: { [Op.in]: securityIds },
-  };
-
-  if (date) {
-    priceWhere.date = { [Op.lte]: date };
-  }
-
   // Step 1: Get the latest price date for each security (fast GROUP BY on index)
   const latestPriceDates = (await SecurityPricing.findAll({
-    where: priceWhere,
+    where: { securityId: { [Op.in]: securityIds } },
     attributes: ['securityId', [fn('MAX', col('date')), 'date']],
     group: ['securityId'],
     raw: true,
@@ -257,7 +249,7 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       try {
         const { rate } = await userExchangeRateService.getExchangeRate({
           userId,
-          date: date || new Date(),
+          date: new Date(),
           baseCode: holdingCurrencyCode,
           quoteCode: baseCurrencyCode,
           requireUserConnection: false,
@@ -285,7 +277,7 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       try {
         const { rate } = await userExchangeRateService.getExchangeRate({
           userId,
-          date: date || new Date(),
+          date: new Date(),
           baseCode: holdingCurrencyCode,
           quoteCode: displayCurrencyCode,
           requireUserConnection: false,
@@ -306,7 +298,7 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
 
   // oxlint-disable-next-line unicorn/consistent-function-scoping
   const toDisplay = ({ decimal, rate }: { decimal: string; rate: number }): string =>
-    calculateRefAmountFromParams({ amount: Money.fromDecimal(decimal), rate })
+    calculateRefAmountFromParams({ amount: Money.fromDecimal(decimal), rate, ...INVESTMENT_CONVERSION_DECIMALS })
       .toNumber()
       .toFixed(2);
 
@@ -349,7 +341,8 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       broker.data.historyComplete ||
       (position ? position.costBasis !== null : !!anchored && quantity.eq(0));
 
-    let marketValue = '0';
+    // A holding without a price is valued at cost, like in the value history and net worth.
+    let marketValue = holding.costBasis.toDecimalString(INVESTMENT_DECIMAL_SCALE);
     let refMarketValue = '0';
     let latestPrice: string | undefined;
     let priceDate: Date | undefined;
@@ -363,15 +356,16 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
       valuationSource = price.source ?? holding.security?.providerName;
       const priceClose = valuationPrice.toBig();
       marketValue = quantity.times(priceClose).toFixed(10);
+    }
 
-      if (parseFloat(marketValue) > 0) {
-        baseRate = await getBaseRate(holding.currencyCode);
-        if (baseRate !== null) {
-          refMarketValue = calculateRefAmountFromParams({
-            amount: Money.fromDecimal(marketValue),
-            rate: baseRate,
-          }).toDecimalString(INVESTMENT_DECIMAL_SCALE);
-        }
+    if (parseFloat(marketValue) > 0) {
+      baseRate = await getBaseRate(holding.currencyCode);
+      if (baseRate !== null) {
+        refMarketValue = calculateRefAmountFromParams({
+          amount: Money.fromDecimal(marketValue),
+          rate: baseRate,
+          ...INVESTMENT_CONVERSION_DECIMALS,
+        }).toDecimalString(INVESTMENT_DECIMAL_SCALE);
       }
     }
     // Broker quotes stay scoped to this account: never overwrite shared market pricing.
@@ -390,6 +384,7 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
         refMarketValue = calculateRefAmountFromParams({
           amount: Money.fromDecimal(marketValue),
           rate: baseRate,
+          ...INVESTMENT_CONVERSION_DECIMALS,
         }).toDecimalString(INVESTMENT_DECIMAL_SCALE);
     }
 
@@ -464,8 +459,8 @@ const getHoldingValuesImpl = async ({ portfolioId, date, userId }: GetHoldingVal
 // It is read-only, so a run without `withTransaction` leaves nothing to undo.
 
 export const getHoldingValues = withDeduplication(getHoldingValuesImpl, {
-  keyGenerator: ({ portfolioId, date, userId }) =>
-    `holdings-${portfolioId}-${userId || 'no-user'}-${date?.toISOString() || 'latest'}`,
+  keyGenerator: ({ portfolioId, userId, date }) =>
+    (date?.toISOString() ?? 'current') + `holdings-${portfolioId}-${userId || 'no-user'}`,
   ttl: 1000, // 1 second cache to handle concurrent requests, yet not that much to be stale
   maxCacheSize: 5, // Reasonable limit for portfolio operations. It's not expected to have huge amount of calls
 });

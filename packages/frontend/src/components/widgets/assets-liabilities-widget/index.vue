@@ -22,6 +22,7 @@ import WidgetWrapper from '../components/widget-wrapper.vue';
 import { type Bucket, type BucketKey, computeAssetsLiabilities, formatShareLabel } from './helpers';
 
 const BUCKETS: Record<BucketKey, { colorClass: string; labelKey: string }> = {
+  realAssets: { colorClass: 'bg-account-asset', labelKey: 'dashboard.widgets.assetsLiabilities.buckets.realAssets' },
   investments: {
     colorClass: 'bg-[var(--financial-investments)]',
     labelKey: 'dashboard.widgets.assetsLiabilities.buckets.investments',

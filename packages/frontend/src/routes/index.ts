@@ -1,3 +1,4 @@
+import { config } from '@/common/config';
 import { i18nChunkGuard } from '@/i18n/route-guard';
 import { shouldOpenDashboardAtLaunch } from '@/lib/pwa-start-route';
 import { RESET_PASSWORD_PATH } from '@/lib/reset-password-token';
@@ -10,6 +11,7 @@ import { authPageGuard, baseCurrencyExists, billingPageGuard, redirectRouteGuard
 
 export { ROUTES_NAMES } from './constants';
 
+// A new first path segment must also go into nginx.conf, or the page answers 404 in production.
 const routes: RouteRecordRaw[] = [
   {
     path: '/app',
@@ -21,8 +23,9 @@ const routes: RouteRecordRaw[] = [
       // Layout chunks loaded for all dashboard pages. `pages/payees` is in here
       // because PayeeSelectField / the New Payee dialog can be reached from any
       // route via the transaction-create dialog; loading it lazily races the
-      // first render and leaves option labels stuck on raw keys.
-      i18nChunks: ['layout', 'dialogs', 'forms', 'errors', 'pages/payees'],
+      // first render and leaves option labels stuck on raw keys. `pages/review`
+      // is here for the review icons in that dialog and on the payee pages.
+      i18nChunks: ['layout', 'dialogs', 'forms', 'errors', 'pages/payees', 'pages/review'],
     },
     children: [
       {
@@ -86,26 +89,33 @@ const routes: RouteRecordRaw[] = [
         path: '/dashboard',
         name: ROUTES_NAMES.home,
         component: () => import('@/pages/dashboard/dashboard.vue'),
-        meta: { i18nChunks: ['pages/dashboard', 'pages/transactions'] },
+        meta: { navItem: 'dashboard', i18nChunks: ['pages/dashboard', 'pages/transactions'] },
+      },
+      {
+        // Target of every push notification: resolves the notification by id, marks it read and
+        // replaces itself with the type's real route.
+        path: '/notifications/:id',
+        name: ROUTES_NAMES.notificationOpen,
+        component: () => import('@/pages/notification-open/index.vue'),
       },
       {
         path: '/accounts',
         name: ROUTES_NAMES.accounts,
         component: () => import('@/pages/accounts/accounts.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/accounts'] },
+        meta: { navItem: 'accountsList', i18nChunks: ['pages/accounts', 'pages/account-integrations'] },
       },
       {
         path: '/account/:id',
         name: ROUTES_NAMES.account,
         component: () => import('@/pages/account/account.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/account', 'pages/transactions'] },
+        meta: { navItem: 'accountsList', i18nChunks: ['pages/account', 'pages/transactions'] },
       },
       {
         path: '/accounts/vehicles/:id',
         name: ROUTES_NAMES.accountsVehicleDetails,
         component: () => import('@/pages/accounts/vehicle-details.vue'),
         meta: {
-          navSection: 'accounts',
+          navItem: 'accountsList',
           i18nChunks: ['pages/accounts', 'pages/account', 'pages/transactions'],
         },
       },
@@ -117,7 +127,7 @@ const routes: RouteRecordRaw[] = [
         path: '/accounts/integrations/:connectionId',
         name: ROUTES_NAMES.accountIntegrationDetails,
         component: () => import('@/pages/accounts/integrations/details.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/account-integrations'] },
+        meta: { navItem: 'accountsList', i18nChunks: ['pages/account-integrations'] },
       },
       {
         path: '/bank-callback',
@@ -126,22 +136,28 @@ const routes: RouteRecordRaw[] = [
         meta: { i18nChunks: ['pages/account-integrations'] },
       },
       {
+        path: '/plaid-callback',
+        name: ROUTES_NAMES.plaidCallback,
+        component: () => import('@/pages/accounts/integrations/plaid-callback.vue'),
+        meta: { i18nChunks: ['pages/account-integrations'] },
+      },
+      {
         path: '/loans',
         name: ROUTES_NAMES.loans,
         component: () => import('@/pages/loans/index.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/loans'] },
+        meta: { navItem: 'loans', i18nChunks: ['pages/loans'] },
       },
       {
         path: '/loans/:id',
         name: ROUTES_NAMES.loanDetail,
         component: () => import('@/pages/loans/detail.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/loans', 'pages/transactions'] },
+        meta: { navItem: 'loans', i18nChunks: ['pages/loans', 'pages/transactions', 'pages/account'] },
       },
       {
         path: '/investments',
         name: ROUTES_NAMES.investments,
         component: () => import('@/pages/investments/investments.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/investments'] },
+        meta: { navItem: 'investments', i18nChunks: ['pages/investments'] },
       },
       {
         path: '/credit-cards',
@@ -154,7 +170,16 @@ const routes: RouteRecordRaw[] = [
         name: ROUTES_NAMES.portfolioDetail,
         component: () => import('@/pages/portfolios/portfolio-detail.vue'),
         meta: {
-          navSection: 'accounts',
+          navItem: 'investments',
+          i18nChunks: ['pages/portfolio-detail', 'pages/investments', 'pages/transactions'],
+        },
+      },
+      {
+        path: '/portfolios/:portfolioId/holdings/:securityId',
+        name: ROUTES_NAMES.portfolioHolding,
+        component: () => import('@/pages/portfolios/holding-detail.vue'),
+        meta: {
+          navItem: 'investments',
           i18nChunks: ['pages/portfolio-detail', 'pages/investments', 'pages/transactions'],
         },
       },
@@ -163,7 +188,7 @@ const routes: RouteRecordRaw[] = [
         name: ROUTES_NAMES.portfolioTransactionsImport,
         component: () => import('@/pages/portfolios/transactions-import/page.vue'),
         meta: {
-          navSection: 'accounts',
+          navItem: 'investments',
           i18nChunks: ['pages/investments-import', 'pages/portfolio-detail'],
         },
       },
@@ -171,19 +196,19 @@ const routes: RouteRecordRaw[] = [
         path: '/venture',
         name: ROUTES_NAMES.venture,
         component: () => import('@/pages/venture/venture.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/venture'] },
+        meta: { navItem: 'venture', i18nChunks: ['pages/venture'] },
       },
       {
         path: '/venture/platforms',
         name: ROUTES_NAMES.venturePlatformsList,
         component: () => import('@/pages/venture/platforms.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/venture'] },
+        meta: { navItem: 'venture', i18nChunks: ['pages/venture'] },
       },
       {
         path: '/venture/deals/:dealId',
         name: ROUTES_NAMES.ventureDealDetail,
         component: () => import('@/pages/venture/deal-detail.vue'),
-        meta: { navSection: 'accounts', i18nChunks: ['pages/venture', 'pages/transactions'] },
+        meta: { navItem: 'venture', i18nChunks: ['pages/venture', 'pages/transactions'] },
       },
       {
         path: '/finances/income/history',
@@ -194,7 +219,7 @@ const routes: RouteRecordRaw[] = [
         path: '/analytics',
         name: ROUTES_NAMES.analytics,
         component: () => import('@/pages/analytics/index.vue'),
-        meta: { i18nChunks: ['pages/analytics', 'pages/transactions'] },
+        meta: { navItem: 'analytics', i18nChunks: ['pages/analytics', 'pages/transactions'] },
         children: [
           {
             path: '/reports/income',
@@ -253,42 +278,45 @@ const routes: RouteRecordRaw[] = [
         path: '/budget',
         name: ROUTES_NAMES.budget,
         component: () => import('@/pages/budget/budget.vue'),
-        meta: { navSection: 'planned', i18nChunks: ['pages/budget-plans'] },
+        meta: { navItem: 'budget', i18nChunks: ['pages/budget-plans'] },
       },
       {
         path: '/budget/:planId',
         name: ROUTES_NAMES.budgetPlan,
         component: () => import('@/pages/budget/budget-plan.vue'),
-        meta: { navSection: 'planned', i18nChunks: ['pages/budget-plans'] },
+        meta: { navItem: 'budget', i18nChunks: ['pages/budget-plans', 'pages/transactions'] },
       },
       {
         path: '/planned',
         name: ROUTES_NAMES.planned,
         component: () => import('@/pages/planned/index.vue'),
         redirect: { name: ROUTES_NAMES.plannedSubscriptions },
-        meta: { navSection: 'planned', i18nChunks: ['pages/planned'] },
+        meta: { i18nChunks: ['pages/planned'] },
         children: [
           {
             path: 'recurring-payments',
             name: ROUTES_NAMES.plannedSubscriptions,
             component: () => import('@/pages/planned/subscriptions/index.vue'),
+            meta: { navItem: 'recurringPayments' },
           },
           {
             path: 'recurring-payments/:id',
             name: ROUTES_NAMES.plannedSubscriptionDetails,
             component: () => import('@/pages/planned/subscriptions/subscription-details.vue'),
+            meta: { navItem: 'recurringPayments' },
           },
           {
             path: 'trackers',
             name: ROUTES_NAMES.plannedTrackers,
             component: () => import('@/pages/trackers/trackers.vue'),
-            meta: { i18nChunks: ['pages/budgets'] },
+            meta: { navItem: 'trackers', i18nChunks: ['pages/budgets'] },
           },
           {
             path: 'trackers/:id',
             name: ROUTES_NAMES.plannedTrackerDetails,
             component: () => import('@/pages/trackers/trackers-info/index.vue'),
             meta: {
+              navItem: 'trackers',
               i18nChunks: ['pages/budgets', 'pages/budget-details', 'pages/transactions'],
             },
           },
@@ -298,13 +326,13 @@ const routes: RouteRecordRaw[] = [
         path: '/goals',
         name: ROUTES_NAMES.goals,
         component: () => import('@/pages/goals/goals.vue'),
-        meta: { navSection: 'planned', i18nChunks: ['pages/goals'] },
+        meta: { navItem: 'goals', i18nChunks: ['pages/goals'] },
       },
       {
         path: '/goals/:goalId',
         name: ROUTES_NAMES.goalDetails,
         component: () => import('@/pages/goals/goal-details.vue'),
-        meta: { navSection: 'planned', i18nChunks: ['pages/goals'] },
+        meta: { navItem: 'goals', i18nChunks: ['pages/goals'] },
       },
       // Backward-compat redirects for the old /planned/subscriptions URLs, so links
       // already sent (e.g. payment reminder emails) still resolve after the rename
@@ -326,26 +354,41 @@ const routes: RouteRecordRaw[] = [
         path: '/transactions',
         name: ROUTES_NAMES.transactions,
         component: () => import('@/pages/records/root.vue'),
-        meta: { navSection: 'transactions', i18nChunks: ['pages/transactions'] },
+        meta: { navItem: 'transactionsList', i18nChunks: ['pages/transactions'] },
       },
       {
         path: '/transactions/trash',
         name: ROUTES_NAMES.transactionsTrash,
         component: () => import('@/pages/transactions-trash/index.vue'),
-        meta: { navSection: 'transactions', i18nChunks: ['pages/transactions'] },
+        meta: { navItem: 'transactionsList', i18nChunks: ['pages/transactions'] },
+      },
+      {
+        path: '/transactions/review',
+        name: ROUTES_NAMES.review,
+        component: () => import('@/pages/review/index.vue'),
+        meta: {
+          navItem: 'review',
+          i18nChunks: ['pages/review', 'pages/transactions', 'pages/loans'],
+        },
+      },
+      {
+        path: '/calendar',
+        name: ROUTES_NAMES.calendar,
+        component: () => import('@/pages/calendar/index.vue'),
+        meta: { navItem: 'calendar', i18nChunks: ['pages/calendar', 'pages/transactions'] },
       },
       {
         path: '/transaction-groups',
         name: ROUTES_NAMES.transactionGroups,
         component: () => import('@/pages/transaction-groups/index.vue'),
-        meta: { navSection: 'transactions', i18nChunks: ['pages/transactions'] },
+        meta: { navItem: 'transactionGroups', i18nChunks: ['pages/transactions'] },
       },
       {
         path: '/transactions/optimizations',
         name: ROUTES_NAMES.optimizations,
         component: () => import('@/pages/optimizations/index.vue'),
         meta: {
-          navSection: 'transactions',
+          navItem: 'optimizations',
           i18nChunks: ['pages/optimizations', 'pages/automations', 'pages/transactions'],
         },
       },
@@ -354,7 +397,7 @@ const routes: RouteRecordRaw[] = [
         name: ROUTES_NAMES.optimizationsTransfers,
         component: () => import('@/pages/optimizations/transfers/index.vue'),
         meta: {
-          navSection: 'transactions',
+          navItem: 'optimizations',
           i18nChunks: ['pages/optimizations', 'pages/transactions'],
         },
       },
@@ -363,7 +406,7 @@ const routes: RouteRecordRaw[] = [
         name: ROUTES_NAMES.optimizationsAiCategorization,
         component: () => import('@/pages/optimizations/ai-categorization/index.vue'),
         meta: {
-          navSection: 'transactions',
+          navItem: 'optimizations',
           i18nChunks: ['pages/optimizations', 'pages/transactions'],
         },
       },
@@ -372,7 +415,7 @@ const routes: RouteRecordRaw[] = [
         name: ROUTES_NAMES.optimizationsReconciliation,
         component: () => import('@/pages/optimizations/reconciliation/index.vue'),
         meta: {
-          navSection: 'transactions',
+          navItem: 'optimizations',
           i18nChunks: ['pages/optimizations', 'pages/transactions'],
         },
       },
@@ -380,19 +423,19 @@ const routes: RouteRecordRaw[] = [
         path: '/transactions/automations',
         name: ROUTES_NAMES.automations,
         component: () => import('@/pages/automations/index.vue'),
-        meta: { navSection: 'transactions', i18nChunks: ['pages/automations'] },
+        meta: { navItem: 'automations', i18nChunks: ['pages/automations'] },
       },
       {
         path: '/transactions/automations/new',
         name: ROUTES_NAMES.automationCreate,
         component: () => import('@/pages/automations/editor.vue'),
-        meta: { navSection: 'transactions', i18nChunks: ['pages/automations'] },
+        meta: { navItem: 'automations', i18nChunks: ['pages/automations'] },
       },
       {
         path: '/transactions/automations/:id',
         name: ROUTES_NAMES.automationDetails,
         component: () => import('@/pages/automations/editor.vue'),
-        meta: { navSection: 'transactions', i18nChunks: ['pages/automations'] },
+        meta: { navItem: 'automations', i18nChunks: ['pages/automations'] },
       },
       {
         path: '/settings',
@@ -404,6 +447,7 @@ const routes: RouteRecordRaw[] = [
             'settings/categories',
             'settings/tags',
             'settings/currencies',
+            'settings/custom-investments',
             'settings/accounts-groups',
             'settings/data-management',
             'settings/appearance',
@@ -411,8 +455,12 @@ const routes: RouteRecordRaw[] = [
             'settings/general',
             'settings/ai',
             'settings/security',
+            'settings/notifications',
             'settings/admin',
+            'settings/ai-integrations',
+            'settings/plan-billing',
             'pages/shared-with-me',
+            'pages/household',
           ],
         },
         children: [
@@ -465,6 +513,18 @@ const routes: RouteRecordRaw[] = [
             name: ROUTES_NAMES.settingsCurrencies,
             component: () => import('@/pages/settings/subpages/currencies/index.vue'),
             meta: { i18nChunks: ['settings/currencies'] },
+          },
+          {
+            path: 'custom-investments',
+            name: ROUTES_NAMES.settingsCustomInvestments,
+            component: () => import('@/pages/settings/subpages/custom-investments/index.vue'),
+            meta: { i18nChunks: ['settings/custom-investments', 'pages/portfolio-detail'] },
+          },
+          {
+            path: 'custom-investments/:id',
+            name: ROUTES_NAMES.settingsCustomInvestmentDetail,
+            component: () => import('@/pages/settings/subpages/custom-investments/detail.vue'),
+            meta: { i18nChunks: ['settings/custom-investments', 'pages/portfolio-detail'] },
           },
           {
             path: 'accounts',
@@ -562,10 +622,30 @@ const routes: RouteRecordRaw[] = [
             meta: { i18nChunks: ['settings/language'] },
           },
           {
-            path: 'general',
-            name: ROUTES_NAMES.settingsGeneral,
-            component: () => import('@/pages/settings/subpages/general/index.vue'),
+            path: 'transactions',
+            name: ROUTES_NAMES.settingsTransactions,
+            component: () => import('@/pages/settings/subpages/transactions/index.vue'),
             meta: { i18nChunks: ['settings/general'] },
+          },
+          { path: 'general', redirect: { name: ROUTES_NAMES.settingsTransactions } },
+          {
+            path: 'notifications',
+            name: ROUTES_NAMES.settingsNotifications,
+            component: () => import('@/pages/settings/subpages/notifications/index.vue'),
+            meta: { i18nChunks: ['settings/general', 'settings/notifications'] },
+          },
+          {
+            path: 'bank-sync',
+            name: ROUTES_NAMES.settingsBankSync,
+            beforeEnter: () => (config.isBankLinkingDisabled ? { name: ROUTES_NAMES.settings } : true),
+            component: () => import('@/pages/settings/subpages/bank-sync/index.vue'),
+            meta: { i18nChunks: ['settings/general'] },
+          },
+          {
+            path: 'backup',
+            name: ROUTES_NAMES.settingsBackup,
+            component: () => import('@/pages/settings/subpages/backup/index.vue'),
+            meta: { i18nChunks: ['settings/security'] },
           },
           {
             path: 'reports',
@@ -628,11 +708,7 @@ const routes: RouteRecordRaw[] = [
                 name: ROUTES_NAMES.settingsSecurityPassword,
                 component: () => import('@/pages/settings/subpages/security/pages/password.vue'),
               },
-              {
-                path: 'backup',
-                name: ROUTES_NAMES.settingsSecurityBackup,
-                component: () => import('@/pages/settings/subpages/security/pages/backup.vue'),
-              },
+              { path: 'backup', redirect: { name: ROUTES_NAMES.settingsBackup } },
               {
                 path: 'danger',
                 name: ROUTES_NAMES.settingsSecurityDanger,
@@ -645,17 +721,13 @@ const routes: RouteRecordRaw[] = [
             redirect: { name: ROUTES_NAMES.settingsAiConnectedApps },
           },
           {
-            path: 'shared-with-me',
-            name: ROUTES_NAMES.settingsSharedWithMe,
-            component: () => import('@/pages/shared-with-me/shared-with-me.vue'),
-            meta: { i18nChunks: ['pages/shared-with-me'] },
+            path: 'sharing',
+            name: ROUTES_NAMES.settingsSharing,
+            component: () => import('@/pages/settings/subpages/sharing/index.vue'),
+            meta: { i18nChunks: ['pages/shared-with-me', 'pages/household'] },
           },
-          {
-            path: 'household',
-            name: ROUTES_NAMES.settingsHousehold,
-            component: () => import('@/pages/settings/subpages/household/index.vue'),
-            meta: { i18nChunks: ['pages/household'] },
-          },
+          { path: 'shared-with-me', redirect: { name: ROUTES_NAMES.settingsSharing } },
+          { path: 'household', redirect: { name: ROUTES_NAMES.settingsSharing } },
         ],
       },
     ],
@@ -704,7 +776,10 @@ const routes: RouteRecordRaw[] = [
         name: ROUTES_NAMES.welcome,
         beforeEnter: redirectRouteGuard,
         component: () => import('@/pages/auth/welcome.vue'),
-        meta: { i18nChunks: ['auth/welcome', 'forms'] },
+        meta: {
+          i18nChunks: ['auth/welcome', 'forms', 'layout', 'pages/dashboard', 'settings/appearance'],
+          ownsLanguageSelector: true,
+        },
       },
       {
         path: '/auth/callback',

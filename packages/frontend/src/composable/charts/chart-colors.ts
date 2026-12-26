@@ -1,4 +1,5 @@
 import { currentTheme } from '@/common/utils/color-theme';
+import { themeSignature } from '@/common/utils/color-theme';
 import { FINANCIAL_COLORS, NET_WORTH_COLORS } from '@bt/shared/financial-colors';
 import { computed } from 'vue';
 
@@ -30,7 +31,7 @@ export function getChartColors() {
 /** Same palette, re-read whenever the theme flips. */
 export function useChartColors() {
   return computed(() => {
-    void currentTheme.value;
+    void themeSignature.value;
     return getChartColors();
   });
 }

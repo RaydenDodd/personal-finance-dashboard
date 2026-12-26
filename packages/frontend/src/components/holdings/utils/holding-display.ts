@@ -1,42 +1,29 @@
+import { isCustomSecurity } from '@/common/utils/security-logo-url';
 import type { HoldingModel } from '@bt/shared/types/investments';
 import { differenceInCalendarDays } from 'date-fns';
 
-export type HoldingSortKey =
-  | 'symbol'
-  | 'quantity'
-  | 'value'
-  | 'avgCost'
-  | 'totalCost'
-  | 'unrealizedGain'
-  | 'realizedGain';
+export type HoldingSortKey = 'symbol' | 'quantity' | 'value' | 'unrealizedGain';
 
 type SortDirection = 'asc' | 'desc';
 
-export const getPrice = (holding: HoldingModel) => {
-  if (holding.latestPrice) {
-    return Number(holding.latestPrice);
-  }
-  const quantity = Number(holding.quantity);
-  const marketValue = Number(holding.marketValue || 0);
-  return quantity > 0 && marketValue > 0 ? marketValue / quantity : 0;
-};
+/** Null without a price: the market value is then the cost basis and says nothing about the price. */
+export const getPrice = (holding: HoldingModel) => (holding.latestPrice ? Number(holding.latestPrice) : null);
 
-export const getAverageCost = (holding: HoldingModel) => {
-  const quantity = Number(holding.quantity);
-  const costBasis = Number(holding.costBasis);
-  return quantity > 0 && costBasis > 0 ? costBasis / quantity : 0;
-};
-
-export const getTotalCost = (holding: HoldingModel) => Number(holding.costBasis);
+/** Its market value is its cost basis, so an unrealized gain of 0 would mean nothing. */
+export const isValuedAtCost = ({ holding }: { holding: HoldingModel }) =>
+  getPrice(holding) === null && Number(holding.quantity) > 0;
 
 // Fixed calendar-day window – wide enough for a weekend plus a market
 // holiday and the provider's one-day EOD lag. Per-exchange calendars if it misfires.
 const STALE_PRICE_DAYS = 5;
+/** Hand-entered prices older than this are due for an update. */
+export const CUSTOM_PRICE_STALE_DAYS = 30;
 
 export const isPriceStale = ({ holding, now = new Date() }: { holding: HoldingModel; now?: Date }) =>
   !!holding.priceDate &&
   Number(holding.quantity) !== 0 &&
-  differenceInCalendarDays(now, holding.priceDate) > STALE_PRICE_DAYS;
+  differenceInCalendarDays(now, holding.priceDate) >
+    (holding.security && isCustomSecurity(holding.security) ? CUSTOM_PRICE_STALE_DAYS : STALE_PRICE_DAYS);
 
 /**
  * A position is "closed" once its quantity reaches zero AND the holding has
@@ -53,6 +40,9 @@ export const isClosedPosition = (holding: HoldingModel) => {
   const realizedGain = Number(holding.realizedGainValue ?? '0');
   return costBasis > 0 || realizedGain !== 0;
 };
+
+const getComparableMarketValue = ({ holding }: { holding: HoldingModel }) =>
+  Number(holding.displayMarketValue ?? holding.refMarketValue ?? holding.marketValue ?? 0);
 
 const compareHoldings = ({
   a,
@@ -78,24 +68,12 @@ const compareHoldings = ({
       bv = Number(b.quantity);
       break;
     case 'value':
-      av = Number(a.marketValue || 0);
-      bv = Number(b.marketValue || 0);
-      break;
-    case 'avgCost':
-      av = getAverageCost(a);
-      bv = getAverageCost(b);
-      break;
-    case 'totalCost':
-      av = getTotalCost(a);
-      bv = getTotalCost(b);
+      av = getComparableMarketValue({ holding: a });
+      bv = getComparableMarketValue({ holding: b });
       break;
     case 'unrealizedGain':
       av = Number(a.unrealizedGainValue || 0);
       bv = Number(b.unrealizedGainValue || 0);
-      break;
-    case 'realizedGain':
-      av = Number(a.realizedGainValue || 0);
-      bv = Number(b.realizedGainValue || 0);
       break;
   }
 
@@ -155,4 +133,27 @@ export const groupHoldings = ({
     active: sortHoldings({ holdings: active, sortKey, sortDir }),
     closed: sortHoldings({ holdings: closed, sortKey, sortDir }),
   };
+};
+
+// A holding with a value but a zero base value means the FX conversion failed, not that it's worthless.
+const getBaseMarketValue = ({ holding }: { holding: HoldingModel }) => {
+  if (!holding.refMarketValue) return null;
+  const value = Number(holding.refMarketValue);
+  if (value === 0 && Number(holding.marketValue || 0) > 0) return null;
+  return value;
+};
+
+/**
+ * Share of the portfolio's holdings value, measured in the base currency so mixed-currency holdings compare.
+ * Null for a holding without a base-currency value; those stay out of the total.
+ */
+export const getHoldingWeights = ({ holdings }: { holdings: HoldingModel[] }): Map<string, number | null> => {
+  const values = holdings.map((holding) => ({ id: holding.securityId, value: getBaseMarketValue({ holding }) }));
+  const total = values.reduce((sum, { value }) => sum + (value ?? 0), 0);
+  return new Map(
+    values.map(({ id, value }) => {
+      if (value === null) return [id, null];
+      return [id, total > 0 ? value / total : 0];
+    }),
+  );
 };

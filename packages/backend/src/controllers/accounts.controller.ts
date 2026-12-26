@@ -7,10 +7,15 @@ import { serializeAccount, serializeAccounts } from '@root/serializers';
 import { getAccountVisibility } from '@services/account-visibility';
 import * as accountsService from '@services/accounts.service';
 import { assertAccountUpdateAllowed } from '@services/accounts/assert-account-update-allowed';
+import { attachAccountCurrencyMeta } from '@services/currencies/effective-currency';
 import { refreshStaleVehicleValuesForUser } from '@services/vehicles/refresh-vehicle-value.service';
 import { z } from 'zod';
 
-import { createAccountBodySchema, updateAccountBodySchema } from './accounts/account-body.schema';
+import {
+  createAccountBodySchema,
+  purchaseFieldsToMoney,
+  updateAccountBodySchema,
+} from './accounts/account-body.schema';
 import { createController } from './helpers/controller-factory';
 
 export const getAccounts = createController(
@@ -22,7 +27,7 @@ export const getAccounts = createController(
     // breaks the response.
     await refreshStaleVehicleValuesForUser({ userId });
     const accounts = await accountsService.getAccounts({ userId });
-    // Serialize: convert cents to decimal for API response
+    await attachAccountCurrencyMeta({ accounts });
     const hidden = query.visibleOnly ? new Set((await getAccountVisibility(userId)).hiddenAccountIds) : null;
     return { data: serializeAccounts(hidden ? accounts.filter((a) => !hidden.has(a.id)) : accounts) };
   },
@@ -39,7 +44,7 @@ export const getAccountById = createController(
     const { id: userId } = user;
 
     const account = await accountsService.getAccountById({ userId, id });
-    // Serialize: convert cents to decimal for API response
+    if (account) await attachAccountCurrencyMeta({ accounts: [account] });
     return { data: account ? serializeAccount(account) : null };
   },
 );
@@ -56,11 +61,17 @@ export const createAccount = createController(
       name,
       type,
       initialBalance,
+      valueAsOf,
       creditLimit,
+      externalUrl,
+      purchasePrice,
+      otherPurchaseCosts,
+      purchaseDate,
       logoDomain,
       logoInitials,
       logoColor,
       logoIcon,
+      logoImage,
     } = body;
     const { id: userId } = user;
 
@@ -70,7 +81,6 @@ export const createAccount = createController(
       });
     }
 
-    // Convert decimal amounts to cents
     const account = await accountsService.createAccount({
       accountCategory,
       defaultPaymentType,
@@ -79,14 +89,18 @@ export const createAccount = createController(
       type,
       creditLimit: Money.fromDecimal(creditLimit),
       initialBalance: Money.fromDecimal(initialBalance),
+      valueAsOf,
       userId,
+      externalUrl,
+      ...purchaseFieldsToMoney({ purchasePrice, otherPurchaseCosts, purchaseDate }),
       logoDomain,
       logoInitials,
       logoColor,
       logoIcon,
+      logoImage,
     });
 
-    // Serialize: convert cents to decimal for API response
+    if (account) await attachAccountCurrencyMeta({ accounts: [account] });
     return { data: account ? serializeAccount(account) : null };
   },
 );
@@ -110,10 +124,15 @@ export const updateAccount = createController(
       excludeFromStats,
       currentBalance,
       initialBalance,
+      externalUrl,
+      purchasePrice,
+      otherPurchaseCosts,
+      purchaseDate,
       logoDomain,
       logoInitials,
       logoColor,
       logoIcon,
+      logoImage,
     } = body;
 
     await assertAccountUpdateAllowed({ userId, id, accountCategory, currentBalance });
@@ -122,7 +141,6 @@ export const updateAccount = createController(
     // guard lives in `accountsService.updateAccount` (not here) so every caller
     // — HTTP, MCP, internal — is covered, not just this controller.
 
-    // Convert decimal amounts to cents
     const result = await accountsService.updateAccount({
       id,
       userId,
@@ -137,14 +155,17 @@ export const updateAccount = createController(
         initialBalance: initialBalance !== undefined ? Money.fromDecimal(initialBalance) : undefined,
         name,
         creditLimit: creditLimit !== undefined ? Money.fromDecimal(creditLimit) : undefined,
+        externalUrl,
+        ...purchaseFieldsToMoney({ purchasePrice, otherPurchaseCosts, purchaseDate }),
         logoDomain,
         logoInitials,
         logoColor,
         logoIcon,
+        logoImage,
       }),
     });
 
-    // Serialize: convert cents to decimal for API response
+    if (result) await attachAccountCurrencyMeta({ accounts: [result] });
     return { data: result ? serializeAccount(result) : null };
   },
 );

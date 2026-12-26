@@ -8,32 +8,46 @@ import type {
   CreditCardPointReport,
   CreditCardRewardMerchantRules,
   CreditCardIssuerBonus,
+  ColorThemeSettings,
+  DashboardDensity,
   FireSettings,
   FireSettingsSnapshot,
   PAYMENT_TYPES,
   TransactionOptionalField,
+  SidebarNavConfig,
+  SidebarNavLayoutItem,
   SidebarSectionsConfig,
+  CalendarLayersConfig,
   SavedPivotView,
   SavedTransactionView,
   CurrencyDisplayPreference,
+  NotificationPreferences,
+  ReviewSettings,
   UnrealizedLossAlertsSettings,
 } from '@bt/shared/types';
 
 export interface DashboardWidgetConfig {
+  /** The widget type, a `WIDGET_REGISTRY` key. */
   widgetId: string;
-  /** Unique instance identity; older layouts continue using widgetId. */
   instanceId?: string;
-  colSpan: number;
+  /** This widget on the dashboard; a type can appear more than once. */
+  id: string;
+  colSpan?: number;
   rowSpan?: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
   config?: Record<string, unknown>;
 }
 
-/** Optional links under the sidebar's Accounts nav group. Each is visible when unset. */
-export interface SidebarNavConfig {
-  loans?: boolean;
-  investments?: boolean;
-  venture?: boolean;
-}
+export type PageWidgetConfig = Omit<DashboardWidgetConfig, 'id' | 'colSpan'> & { id?: string; colSpan: number };
+export type PlacedDashboardWidget = DashboardWidgetConfig & { x: number; y: number; w: number; h: number };
+
+/** Widgets saved before widget ids existed, or by shipped iOS builds, have no `id`. */
+export type StoredDashboardWidget = Omit<DashboardWidgetConfig, 'id'> & { id?: string };
+
+export type { DashboardDensity };
 
 export type TransactionsView = 'list' | 'table';
 
@@ -95,7 +109,7 @@ export type DashboardPage =
 export interface UiSettings {
   /** Presentation only; hiding a portfolio never changes its net-worth inclusion. */
   hiddenPortfolioIds?: string[];
-  pageLayouts?: Partial<Record<DashboardPage, { widgets: DashboardWidgetConfig[] }>>;
+  pageLayouts?: Partial<Record<DashboardPage, { widgets: PageWidgetConfig[] }>>;
   transactionsTable?: TransactionsTableSettings;
   transactionsList?: TransactionsListSettings;
   transactionForm?: TransactionFormSettings;
@@ -114,7 +128,11 @@ export interface UserSettingsSchema {
   effectiveHiddenPortfolioIds?: string[];
   locale?: SupportedLocale;
   dashboard?: {
-    widgets: DashboardWidgetConfig[];
+    widgets: StoredDashboardWidget[];
+    /** Gap between widgets. Standard when unset. */
+    density?: DashboardDensity;
+    /** Widgets stay where they are dropped instead of stacking upward. Off when unset. */
+    freePlacement?: boolean;
   };
   /** Data-import preferences shared by the CSV and Budget Bakers Wallet wizards. */
   import?: {
@@ -147,7 +165,13 @@ export interface UserSettingsSchema {
   /** UTC hours of the scheduled bank sync, at most two. 06:00 and 18:00 when unset. */
   bankSyncHoursUtc?: number[];
   sidebarSections?: SidebarSectionsConfig;
+  calendarLayers?: CalendarLayersConfig;
   sidebarNav?: SidebarNavConfig;
+  /** Order and nesting of the sidebar menu. The default arrangement when unset or empty. */
+  sidebarNavLayout?: SidebarNavLayoutItem[];
+  /** Order of the optional account list sections. The default order when unset or empty. */
+  sidebarSectionsOrder?: string[];
+  review?: ReviewSettings;
   payeeExtractionUsesDescription?: boolean;
   /** Transactions sharing a raw merchant name before a Payee is auto-created. Defaults to 2. */
   payeePromotionThreshold?: 1 | 2 | 3;
@@ -158,6 +182,7 @@ export interface UserSettingsSchema {
   weeklyTransactionEmail?: boolean;
   /** Optional report destination; null or unset uses the account email. */
   weeklyTransactionEmailRecipient?: string | null;
+  notifications?: NotificationPreferences;
   ui?: UiSettings;
   savedPivotViews?: SavedPivotView[];
   savedTransactionViews?: SavedTransactionView[];
@@ -170,6 +195,8 @@ export interface UserSettingsSchema {
    * Accounts panel. Defaults to visible/off when unset.
    */
   hideZeroBalances?: boolean;
+  /** The sidebar Bank Accounts total counts accounts shared with the user. On when unset. */
+  includeSharedAccountsInSidebarTotal?: boolean;
   /** Hides the "turn on smart tracking" tip on every tracker. */
   hideSmartTrackingTip?: boolean;
   accounts?: {
@@ -184,6 +211,8 @@ export interface UserSettingsSchema {
    * expense. Subcategories inherit from their parent. Empty or unset leaves cash flow unchanged.
    */
   savingsCategoryIds?: string[];
+  /** Dashboard widgets (except Spending pace) include planned transactions and recurring payments. Off when unset. */
+  forceIncludeScheduled?: boolean;
   /**
    * Categories whose spending is a tax. The money-flow chart shows it as its own branch instead
    * of as an expense. Subcategories inherit from their parent.
@@ -198,6 +227,9 @@ export interface UserSettingsSchema {
   /** Custom category order: parent id (or `CATEGORY_ORDER_ROOT_KEY`) → child ids in display order. */
   categoryOrder?: CategoryOrder;
   currencyDisplay?: CurrencyDisplayPreference;
+  colorTheme?: ColorThemeSettings;
+  /** The user's IANA zone: decides which day transactions, reminders and analytics fall on. */
+  timezone?: string;
   fire?: FireSettings;
   /** Server-written monthly FIRE settings snapshots, read by the pace comparison. */
   fireHistory?: FireSettingsSnapshot[];

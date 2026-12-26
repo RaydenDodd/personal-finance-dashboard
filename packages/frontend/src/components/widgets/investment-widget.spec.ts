@@ -1,4 +1,4 @@
-import type { DashboardWidgetConfig } from '@/api/user-settings';
+import type { PageWidgetConfig } from '@/api/user-settings';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, nextTick, ref, toValue } from 'vue';
@@ -82,7 +82,7 @@ describe('investment widget adapters use shared live analytics', () => {
     period?: ReturnType<typeof ref>,
     fullPage = false,
   ) => {
-    const widget = ref<DashboardWidgetConfig>({
+    const widget = ref<PageWidgetConfig>({
       widgetId: `investment-${kind}`,
       instanceId: 'instance-b',
       colSpan: 2,
@@ -283,7 +283,7 @@ describe('investment widget adapters use shared live analytics', () => {
 
 it('follows the Dashboard month without persisting it into each widget configuration', async () => {
   const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
-  const widget = ref<DashboardWidgetConfig>({
+  const widget = ref<PageWidgetConfig>({
     widgetId: 'investment-performance',
     instanceId: 'test-period',
     colSpan: 2,
@@ -323,7 +323,7 @@ it('does not send a future Dashboard month-end to the holding-performance endpoi
   const date = new Date(),
     year = date.getFullYear();
   const period = ref({ from: new Date(year, 0, 1), to: new Date(year, 11, 31) });
-  const widget = ref<DashboardWidgetConfig>({ widgetId: 'investment-heatmap', instanceId: 'range-test', colSpan: 2 });
+  const widget = ref<PageWidgetConfig>({ widgetId: 'investment-heatmap', instanceId: 'range-test', colSpan: 2 });
   const wrapper = mount(InvestmentWidget, {
     global: {
       provide: { 'dashboard-widget-config': widget, 'dashboard-period': period },
@@ -380,7 +380,7 @@ it.each([
       periodReturnPercent: ['0.83'],
     },
   };
-  const widget = ref<DashboardWidgetConfig>({
+  const widget = ref<PageWidgetConfig>({
     widgetId: 'investment-' + kind,
     instanceId: 'performance-header',
     colSpan: 2,
@@ -435,7 +435,7 @@ it.each([
 
 it('persists the 1D dashboard period from its header button', async () => {
   const period = ref({ from: new Date(2026, 9, 1), to: new Date(2026, 9, 31) });
-  const widget = ref<DashboardWidgetConfig>({
+  const widget = ref<PageWidgetConfig>({
     widgetId: 'investment-performance',
     instanceId: 'performance-period',
     colSpan: 2,

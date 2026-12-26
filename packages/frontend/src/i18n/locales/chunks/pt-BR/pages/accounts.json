@@ -2,13 +2,13 @@
   "accounts": {
     "title": "Contas",
     "createAccount": "Criar conta",
-    "createVehicle": "Adicionar veículo",
-    "actionsMenu": "Ações da conta",
+    "addAsset": "Add asset",
     "sections": {
       "archived": "Arquivadas",
       "manual": "Contas manuais",
       "sharedWithMe": "Compartilhadas comigo",
       "vehicles": "Veículos",
+      "assets": "Assets",
       "bankConnections": "Conexões bancárias"
     },
     "empty": {
@@ -22,6 +22,7 @@
       "assets": "Bens",
       "liabilities": "Dívidas",
       "vehicles": "Veículos",
+      "realAssets": "Real assets",
       "projected": "Projeção: {amount} · {count} lançamento agendado até {date} | Projeção: {amount} · {count} lançamentos agendados até {date}"
     },
     "sharedBy": "Compartilhada por {handle}",
@@ -31,6 +32,8 @@
     "noBanksConnected": "Nenhum banco conectado ainda — conecte um para sincronizar os saldos automaticamente.",
     "reconnect": "Reconectar",
     "manageConnection": "Gerenciar conexão",
+    "managedBadge": "Managed",
+    "managedHint": "Connected through MoneyMatter, without a provider account of your own",
     "accountsCount": "{count} conta | {count} contas",
     "inGroupSubtitle": "em “{name}”",
     "sort": {
@@ -48,7 +51,8 @@
     "status": {
       "active": "Ativa",
       "expiringSoon": "Expira em breve",
-      "expired": "Expirada"
+      "expired": "Expirada",
+      "stopped": "Not syncing"
     }
   }
 }

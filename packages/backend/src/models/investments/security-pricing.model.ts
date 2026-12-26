@@ -53,10 +53,10 @@ export default class SecurityPricing extends Model {
    * financial analysis and reporting as they represent the final price at which the security was traded
    * during the trading session.
    */
-  @MoneyField({ storage: 'decimal', precision: 20, scale: 10 })
+  @MoneyField({ precision: 20, scale: 10 })
   declare priceClose: Money;
   /** Original-share close for dated position valuation; priceClose remains split-adjusted for charts. */
-  @MoneyField({ storage: 'decimal', precision: 20, scale: 10, allowNull: true })
+  @MoneyField({ precision: 20, scale: 10, allowNull: true })
   declare unadjustedClose: Money | null;
   /** Prior close in the current quote's share units, not a backdated historical observation. */
   @Column({ type: DataType.JSONB, allowNull: true })

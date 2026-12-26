@@ -11,11 +11,12 @@
         ref="textareaRef"
         :class="
           cn(
-            'border-input bg-input-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex max-h-48 w-full resize-none rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
+            'border-input bg-input-background placeholder:text-muted-foreground focus-visible:ring-ring/25 flex max-h-48 w-full resize-none rounded-md border px-3 py-2 text-sm focus-visible:ring-[3px] focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
             $attrs.class ?? '',
           )
         "
         :placeholder="placeholder || ''"
+        :aria-label="inputAriaLabel"
         :value="modelValue"
         :disabled="disabled"
         :name="name"
@@ -55,6 +56,8 @@ const emit = defineEmits<{
 const props = withDefaults(
   defineProps<{
     label?: string;
+    /** Names the input where a parent renders the visible label. */
+    inputAriaLabel?: string;
     modelValue?: string | number;
     errorMessage?: string;
     // proxies
@@ -73,6 +76,7 @@ const props = withDefaults(
   }>(),
   {
     label: undefined,
+    inputAriaLabel: undefined,
     autocomplete: 'off',
     autofocus: false,
     rows: 2,

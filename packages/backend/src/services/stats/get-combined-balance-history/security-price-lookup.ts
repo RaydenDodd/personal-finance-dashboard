@@ -5,7 +5,8 @@ import { formatDateKey } from './types';
 
 // Loaded via raw SQL (no Money hydration), so priceClose is a raw DECIMAL
 // string; Money is still allowed for hydrated callers (unit tests).
-export type SecurityPriceRow = Pick<SecurityPricing, 'securityId' | 'date'> & {
+export type SecurityPriceRow = Pick<SecurityPricing, 'securityId'> & {
+  date: string | Date;
   priceClose: Money | string;
   unadjustedClose?: Money | string | null;
   source?: string | null;

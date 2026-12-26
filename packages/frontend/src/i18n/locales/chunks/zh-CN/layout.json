@@ -12,6 +12,7 @@
     "analytics": "统计分析",
     "optimizations": "优化",
     "automations": "自动化",
+    "calendar": "Calendar",
     "accountDetails": "账户详情",
     "helpAndDocs": "Help & docs",
     "community": "Community",
@@ -32,29 +33,42 @@
   "sidebar": {
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
+    "hideAmounts": "Hide amounts",
     "resize": "Resize sidebar",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "Settings",
-      "sections": {
-        "label": "侧边栏小组",
-        "description": "选择在侧边栏中显示哪些小组。",
-        "alwaysVisibleTooltip": "本组总是可见。"
-      },
       "hideZeroBalances": {
         "label": "隐藏零余额",
         "description": "隐藏零余额的账户和账户组"
+      },
+      "includeSharedInTotal": {
+        "label": "Include shared accounts in total",
+        "description": "Count accounts shared with you in the Bank accounts total"
       }
     },
     "accountsView": {
       "title": "账户",
       "bankAccounts": "银行账户",
       "newAccount": "新建账户",
+      "addAccounts": "Add accounts",
       "newAccountsGroup": "新建账户组",
       "portfolios": "投资组合",
       "newPortfolio": "新建投资组合",
       "noPortfolios": "无投资组合",
       "ventures": "风险投资",
       "cars": "车辆",
+      "assets": "Assets",
       "loans": "Loans",
       "collapseNavigation": "折叠导航栏",
       "viaHousehold": "由 {handle} 的家庭账户共享",
@@ -94,6 +108,11 @@
       "allSkipped": "AI couldn't confidently categorize the transaction | AI couldn't confidently categorize any of the {count} transactions",
       "queued": "正在等待开始……",
       "transactions": "交易记录"
+    },
+    "holidayMode": {
+      "toggle": "Holiday mode",
+      "playMusic": "Play music",
+      "pauseMusic": "Pause music"
     }
   },
   "themeSelector": {

@@ -49,7 +49,7 @@ export async function reconcileHistoricalProviderRow({
       originalId: { [Op.like]: 'history:%' },
       time: { [Op.between]: [new Date(time.valueOf() - 4 * 86_400_000), new Date(time.valueOf() + 4 * 86_400_000)] },
       [Op.and]: [
-        sqlWhere(col('Transactions.amount'), Op.eq, amount.toCents()),
+        sqlWhere(col('Transactions.amount'), Op.eq, amount.toString()),
         literal(`"Transactions"."externalData"->'historicalSources' IS NOT NULL`),
       ],
     },

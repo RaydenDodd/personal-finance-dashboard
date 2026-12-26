@@ -97,7 +97,7 @@ export async function getBankHistoryContext(userId: number): Promise<BankHistory
       if (balances.length !== mapping.nativeAccountIds.length) continue;
       const delta =
         values.reduce((sum, value) => sum + cents(value!.balance), 0) -
-        balances.reduce((sum, value) => sum + Number(value.amount), 0);
+        balances.reduce((sum, value) => sum + cents(Number(value.amount)), 0);
       manualAdjustments[date] = (manualAdjustments[date] ?? 0) + delta;
     }
   return {
@@ -114,6 +114,7 @@ export function mergeImportedBankHistory<
   T extends {
     date: string;
     accountsBalance: number;
+    cashBalance?: number;
     portfoliosBalance: number;
     venturesBalance: number;
     vehiclesBalance: number;
@@ -126,6 +127,8 @@ export function mergeImportedBankHistory<
     .map((p) => ({
       date: p.date,
       accountsBalance: cents(p.balance),
+      cashBalance: cents(p.balance),
+      realAssetsBalance: 0,
       portfoliosBalance: 0,
       venturesBalance: 0,
       vehiclesBalance: 0,
@@ -144,6 +147,7 @@ export function mergeImportedBankHistory<
           ? {
               ...p,
               accountsBalance: p.accountsBalance + delta,
+              cashBalance: (p.cashBalance ?? p.accountsBalance) + delta,
               totalBalance: p.totalBalance + delta,
               historySource: 'manual' as const,
             }

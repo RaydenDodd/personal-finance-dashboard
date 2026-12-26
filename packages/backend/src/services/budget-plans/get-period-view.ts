@@ -8,7 +8,8 @@ import {
   BudgetPlanPeriodViewLineGoal,
   BudgetPlanPool,
 } from '@bt/shared/types';
-import { centsToApiDecimal, centsToApiDecimalOrNull } from '@common/types/money';
+import { getCurrencyDecimals } from '@common/lib/currency-precision';
+import { minorUnitsToApiDecimal, moneyToApiDecimalOrNull } from '@common/types/money';
 import { toUtcDateString, toZonedDateString } from '@common/utils/date';
 import { t } from '@i18n/index';
 import { NotFoundError } from '@js/errors';
@@ -16,81 +17,88 @@ import { logger } from '@js/utils/logger';
 import BudgetAssignments from '@models/budget-assignments.model';
 import BudgetLineCategories from '@models/budget-line-categories.model';
 import BudgetLineGoals from '@models/budget-line-goals.model';
+import BudgetLineNotes from '@models/budget-line-notes.model';
 import BudgetLines from '@models/budget-lines.model';
 import BudgetPlans from '@models/budget-plans.model';
 import { Op } from 'sequelize';
 
 import { getPlanActivity } from './activity/get-plan-activity';
-import { getPlanCash } from './activity/get-plan-cash';
-import { addUtcDays } from './date-ranges';
+import { getPlanCash, type PlanCash } from './activity/get-plan-cash';
+import { periodCutoffs } from './date-ranges';
 import { findPlan } from './find-plan';
-import { FoldedPeriodView, foldPlan } from './fold/fold-plan';
+import { FoldedPeriodView, foldPlan, lineOwnerResolver } from './fold/fold-plan';
 import { foldPool } from './fold/fold-pool';
 import { GoalEvaluation, GoalPeriodAssigned, GoalSpec, evaluateGoal } from './fold/goal-ask';
-import { assignmentCents } from './fold/resolve-assigned';
+import { assignmentMinorUnits } from './fold/resolve-assigned';
+import { type RecurringTotalsByPeriod, getRecurringPaymentTotals } from './get-recurring-payment-totals';
+import { planAccountIds } from './get-scheduled';
 import { goalSpecToApi, toGoalSpec } from './line-goals';
 import { loadGroups } from './line-groups';
 import { periodPaces } from './period-pace';
 import { ensurePeriods, loadLines } from './periods/ensure-periods';
 import { ownerCategories } from './validate-line-categories';
 
-const poolToApi = ({ pool }: { pool: BudgetPlanPool }): BudgetPlanPool => ({
-  readyToAssign: centsToApiDecimal(pool.readyToAssign),
-  committedLater: centsToApiDecimal(pool.committedLater),
-  flow: {
-    leftOver: centsToApiDecimal(pool.flow.leftOver),
-    income: centsToApiDecimal(pool.flow.income),
-    outsideSpending: centsToApiDecimal(pool.flow.outsideSpending),
-    fromLines: centsToApiDecimal(pool.flow.fromLines),
-    assigned: centsToApiDecimal(pool.flow.assigned),
-  },
-  balance: {
-    cash: centsToApiDecimal(pool.balance.cash),
-    inLines: centsToApiDecimal(pool.balance.inLines),
-    drift: centsToApiDecimal(pool.balance.drift),
-  },
-});
+const poolToApi = ({ pool, decimals }: { pool: BudgetPlanPool; decimals: number }): BudgetPlanPool => {
+  const decimal = (value: number) => minorUnitsToApiDecimal({ value, decimals });
+  const { readyToAssign, expectedRecurringIncome, committedLater, flow, balance } = pool;
+  return {
+    readyToAssign: decimal(readyToAssign),
+    expectedRecurringIncome: expectedRecurringIncome === null ? null : decimal(expectedRecurringIncome),
+    committedLater: decimal(committedLater),
+    flow: {
+      leftOver: decimal(flow.leftOver),
+      income: decimal(flow.income),
+      outsideSpending: decimal(flow.outsideSpending),
+      fromLines: decimal(flow.fromLines),
+      assigned: decimal(flow.assigned),
+    },
+    balance: {
+      cash: decimal(balance.cash),
+      inLines: decimal(balance.inLines),
+      drift: decimal(balance.drift),
+      ...(balance.expectedRecurringIncome === undefined
+        ? {}
+        : { expectedRecurringIncome: decimal(balance.expectedRecurringIncome) }),
+    },
+  };
+};
 
-/** `null` before `poolFrom` or with no pool. `views` come from the explicit-future fold; cents in, cents out. */
-const periodPool = async ({
-  plan,
+/** `views` come from the explicit-future fold. Minor units in, minor units out. */
+const periodPool = ({
   views,
   periodId,
-  today,
-  timezone,
+  poolFrom,
+  cash,
+  recurringByPeriod,
 }: {
-  plan: BudgetPlans;
   views: FoldedPeriodView[];
   periodId: RecordId;
-  today: string;
-  timezone: string;
-}): Promise<{ pool: BudgetPlanPool; nextReadyToAssign: number | null } | null> => {
-  if (!plan.poolFrom) return null;
-  const poolFrom = toUtcDateString(plan.poolFrom);
-  const view = views.find((entry) => entry.period.id === periodId)!;
-  if (view.period.startDate < poolFrom) return null;
-
+  poolFrom: string;
+  cash: Pick<PlanCash, 'opening' | 'closing'>;
+  /** `null` when no forecast applies: the setting is off or the period has ended. */
+  recurringByPeriod: RecurringTotalsByPeriod | null;
+}): { pool: BudgetPlanPool; nextReadyToAssign: number | null } => {
   const poolViews = views.filter((entry) => entry.period.startDate >= poolFrom);
-  const tomorrow = addUtcDays({ date: today, days: 1 });
-  const { opening, closing: cash } = await getPlanCash({
-    plan,
-    opening: poolFrom,
-    closing: view.period.endDate < tomorrow ? view.period.endDate : tomorrow,
-    timezone,
-  });
-
-  const entries = foldPool({ periods: poolViews, openingCash: opening });
-  const index = poolViews.indexOf(view);
+  const index = poolViews.findIndex(({ period }) => period.id === periodId);
+  const inLines = poolViews[index]!.header.totalAvailable;
+  const forecast = recurringByPeriod !== null;
+  const expected = ({ period }: FoldedPeriodView) => recurringByPeriod?.get(period.id)?.poolIncome ?? 0;
+  const poolPeriods = forecast
+    ? poolViews.map((entry) => ({ ...entry, expectedRecurringIncome: expected(entry) }))
+    : poolViews;
+  const entries = foldPool({ periods: poolPeriods, openingCash: cash.opening });
   const entry = entries[index]!;
-  const inLines = view.header.totalAvailable;
+  const totalExpected = forecast ? poolViews.slice(0, index + 1).reduce((sum, period) => sum + expected(period), 0) : 0;
 
   return {
     pool: {
       ...entry,
+      expectedRecurringIncome: forecast ? expected(poolViews[index]!) : null,
       balance: {
-        cash,
+        cash: cash.closing,
         inLines,
-        drift: cash - inLines - entry.readyToAssign - entry.committedLater,
+        drift: cash.closing + totalExpected - inLines - entry.readyToAssign - entry.committedLater,
+        ...(forecast ? { expectedRecurringIncome: totalExpected } : {}),
       },
     },
     nextReadyToAssign: entries[index + 1]?.readyToAssign ?? null,
@@ -98,6 +106,10 @@ const periodPool = async ({
 };
 
 type LineGoal = GoalSpec & { lineId: RecordId };
+
+/** A goal counts an auto-cover amount like any other assigned money. */
+const goalAssigned = ({ line }: { line: Pick<FoldedPeriodView['lines'][number], 'assigned' | 'autoAssigned'> }) =>
+  line.assigned + line.autoAssigned;
 
 const goalHistories = ({
   views,
@@ -109,13 +121,13 @@ const goalHistories = ({
   const histories = new Map<string, GoalPeriodAssigned[]>([...goals.keys()].map((lineId) => [lineId, []]));
   for (const view of views) {
     for (const line of view.lines) {
-      histories.get(line.lineId)?.push({ start: view.period.startDate, assigned: line.assigned });
+      histories.get(line.lineId)?.push({ start: view.period.startDate, assigned: goalAssigned({ line }) });
     }
   }
   return histories;
 };
 
-/** Cents. `assignedSetAside: false` asks as if nothing were assigned yet, which is what a coverage target needs. */
+/** Minor units. `assignedSetAside: false` asks as if nothing were assigned yet, which is what a coverage target needs. */
 const evaluateGoals = ({
   plan,
   view,
@@ -135,7 +147,10 @@ const evaluateGoals = ({
   for (const line of view.lines) {
     const goal = goals.get(line.lineId);
     if (!goal) continue;
-    const figures = assignedSetAside ? line : { ...line, assigned: 0, available: line.available - line.assigned };
+    const assigned = goalAssigned({ line });
+    const figures = assignedSetAside
+      ? { ...line, assigned }
+      : { ...line, assigned: 0, available: line.available - assigned };
     results.set(line.lineId, evaluateGoal({ goal, line: figures, period, history: histories.get(line.lineId)!, plan }));
   }
   return results;
@@ -144,19 +159,24 @@ const evaluateGoals = ({
 const goalsSummary = ({
   plan,
   asks,
+  decimals,
 }: {
   plan: BudgetPlans;
   asks: Map<string, GoalEvaluation>;
+  decimals: number;
 }): BudgetPlanGoalsSummary => {
   const results = [...asks.entries()];
   return {
     count: results.length,
-    totalTarget: centsToApiDecimal(results.reduce((sum, [, result]) => sum + result.periodTarget, 0)),
-    stillNeeded: centsToApiDecimal(results.reduce((sum, [, result]) => sum + result.ask, 0)),
+    totalTarget: minorUnitsToApiDecimal({
+      value: results.reduce((sum, [, result]) => sum + result.periodTarget, 0),
+      decimals,
+    }),
+    stillNeeded: minorUnitsToApiDecimal({ value: results.reduce((sum, [, result]) => sum + result.ask, 0), decimals }),
     underfunded: results
       .filter(([, result]) => result.status === 'underfunded')
-      .map(([lineId, result]) => ({ lineId, ask: centsToApiDecimal(result.ask) })),
-    expectedIncome: centsToApiDecimalOrNull(plan.expectedIncome),
+      .map(([lineId, result]) => ({ lineId, ask: minorUnitsToApiDecimal({ value: result.ask, decimals }) })),
+    expectedIncome: moneyToApiDecimalOrNull(plan.expectedIncome),
   };
 };
 
@@ -173,12 +193,14 @@ const nextCoverage = ({
   history,
   goals,
   nextReadyToAssign,
+  decimals,
 }: {
   plan: BudgetPlans;
   next: FoldedPeriodView;
   history: FoldedPeriodView[];
   goals: Map<string, LineGoal>;
   nextReadyToAssign: number;
+  decimals: number;
 }): BudgetPlanCoverage => {
   const asks = evaluateGoals({ plan, view: next, views: history, goals, assignedSetAside: false });
   const recent = history.slice(-HISTORY_PERIODS);
@@ -205,33 +227,41 @@ const nextCoverage = ({
     periodId: next.period.id,
     startDate: next.period.startDate,
     endDate: next.period.endDate,
-    target: centsToApiDecimal(target),
-    linedUp: centsToApiDecimal(linedUp),
+    target: minorUnitsToApiDecimal({ value: target, decimals }),
+    linedUp: minorUnitsToApiDecimal({ value: linedUp, decimals }),
     percent: target > 0 ? Math.min(100, Math.floor((linedUp * 100) / target)) : 0,
-    left: centsToApiDecimal(left),
+    left: minorUnitsToApiDecimal({ value: left, decimals }),
     state,
   };
 };
 
-const goalToApi = ({ goal, result }: { goal: LineGoal; result: GoalEvaluation }): BudgetPlanPeriodViewLineGoal => {
-  const { lineId: _lineId, snoozedPeriodStart: _snoozedPeriodStart, ...settings } = goalSpecToApi({ goal });
+const goalToApi = ({
+  goal,
+  result,
+  decimals,
+}: {
+  goal: LineGoal;
+  result: GoalEvaluation;
+  decimals: number;
+}): BudgetPlanPeriodViewLineGoal => {
+  const { lineId: _lineId, snoozedPeriodStart: _snoozedPeriodStart, ...settings } = goalSpecToApi({ goal, decimals });
   return {
     ...settings,
     dueDate: result.dueDate,
-    ask: centsToApiDecimal(result.ask),
-    target: centsToApiDecimal(result.target),
-    periodTarget: centsToApiDecimal(result.periodTarget),
-    progress: centsToApiDecimal(result.progress),
+    ask: minorUnitsToApiDecimal({ value: result.ask, decimals }),
+    target: minorUnitsToApiDecimal({ value: result.target, decimals }),
+    periodTarget: minorUnitsToApiDecimal({ value: result.periodTarget, decimals }),
+    progress: minorUnitsToApiDecimal({ value: result.progress, decimals }),
     status: result.status,
-    budgetAmount: centsToApiDecimal(result.budgetAmount),
+    budgetAmount: minorUnitsToApiDecimal({ value: result.budgetAmount, decimals }),
     occurrences: result.occurrences,
     fundedThrough: result.fundedThrough,
     nextNeededDate: result.nextNeededDate,
     fundingPlan:
       result.fundingPlan?.map((row) => ({
         periodStart: row.periodStart,
-        amount: centsToApiDecimal(row.amount),
-        leftAfter: centsToApiDecimal(row.leftAfter),
+        amount: minorUnitsToApiDecimal({ value: row.amount, decimals }),
+        leftAfter: minorUnitsToApiDecimal({ value: row.leftAfter, decimals }),
       })) ?? null,
   };
 };
@@ -246,61 +276,73 @@ const toApi = ({
   asks,
   goalsSummary: summary,
   coverage,
+  decimals,
   paces,
+  notes,
 }: {
   view: FoldedPeriodView;
   groups: BudgetPlanLineGroup[];
   groupIds: Map<string, string | null>;
   pool: BudgetPlanPool | null;
-  /** Cents by line id; `null` when the pool doesn't cover the period. */
+  /** Minor units by line id; `null` when the pool doesn't cover the period. */
   poolAssigned: Map<string, number> | null;
   goals: Map<string, LineGoal>;
   asks: Map<string, GoalEvaluation>;
   goalsSummary: BudgetPlanGoalsSummary | null;
   coverage: BudgetPlanCoverage | null;
+  decimals: number;
   paces: Map<string, BudgetPlanLinePace>;
-}): BudgetPlanPeriodView => ({
-  period: view.period,
-  header: {
-    totalAssigned: centsToApiDecimal(view.header.totalAssigned),
-    totalActivity: centsToApiDecimal(view.header.totalActivity),
-    totalAvailable: centsToApiDecimal(view.header.totalAvailable),
-    totalCarriedIn: centsToApiDecimal(view.header.totalCarriedIn),
-  },
-  groups,
-  lines: view.lines.map((line) => ({
-    lineId: line.lineId,
-    name: line.name,
-    sortOrder: line.sortOrder,
-    groupId: groupIds.get(line.lineId) ?? null,
-    categoryIds: line.categoryIds,
-    assigned: centsToApiDecimal(line.assigned),
-    poolAssigned: centsToApiDecimal(poolAssigned?.get(line.lineId) ?? line.assigned),
-    assignedSource: line.assignedSource,
-    activity: centsToApiDecimal(line.activity),
-    carriedIn: centsToApiDecimal(line.carriedIn),
-    available: centsToApiDecimal(line.available),
-    carryPolicy: line.carryPolicy,
-    goal: asks.has(line.lineId) ? goalToApi({ goal: goals.get(line.lineId)!, result: asks.get(line.lineId)! }) : null,
-    pace: paces.get(line.lineId) ?? null,
-  })),
-  unbudgeted: view.unbudgeted.map((entry) => ({
-    categoryId: entry.categoryId,
-    activity: centsToApiDecimal(entry.activity),
-  })),
-  pool: pool && poolToApi({ pool }),
-  goals: summary,
-  coverage,
-});
-
-const loadGoals = async ({ planId }: { planId: RecordId }): Promise<Map<string, LineGoal>> => {
-  const rows = await BudgetLineGoals.findAll({
-    include: [{ model: BudgetLines, where: { planId }, attributes: [] }],
-  });
-  return new Map(rows.map((row) => [row.lineId, toGoalSpec({ row })]));
+  notes: Map<string, string>;
+}): BudgetPlanPeriodView => {
+  return {
+    period: view.period,
+    header: {
+      totalAssigned: minorUnitsToApiDecimal({ value: view.header.totalAssigned, decimals }),
+      totalActivity: minorUnitsToApiDecimal({ value: view.header.totalActivity, decimals }),
+      totalAvailable: minorUnitsToApiDecimal({ value: view.header.totalAvailable, decimals }),
+      totalCarriedIn: minorUnitsToApiDecimal({ value: view.header.totalCarriedIn, decimals }),
+    },
+    groups,
+    lines: view.lines.map((line) => ({
+      lineId: line.lineId,
+      name: line.name,
+      sortOrder: line.sortOrder,
+      groupId: groupIds.get(line.lineId) ?? null,
+      categoryIds: line.categoryIds,
+      assigned: minorUnitsToApiDecimal({ value: line.assigned, decimals }),
+      autoAssigned: minorUnitsToApiDecimal({ value: line.autoAssigned, decimals }),
+      autoCover: line.autoCover,
+      poolAssigned: minorUnitsToApiDecimal({ value: poolAssigned?.get(line.lineId) ?? line.assigned, decimals }),
+      assignedSource: line.assignedSource,
+      activity: minorUnitsToApiDecimal({ value: line.activity, decimals }),
+      carriedIn: minorUnitsToApiDecimal({ value: line.carriedIn, decimals }),
+      available: minorUnitsToApiDecimal({ value: line.available, decimals }),
+      carryPolicy: line.carryPolicy,
+      goal: asks.has(line.lineId)
+        ? goalToApi({ goal: goals.get(line.lineId)!, result: asks.get(line.lineId)!, decimals })
+        : null,
+      pace: paces.get(line.lineId) ?? null,
+      note: notes.get(line.lineId) ?? null,
+    })),
+    unbudgeted: view.unbudgeted.map((entry) => ({
+      categoryId: entry.categoryId,
+      activity: minorUnitsToApiDecimal({ value: entry.activity, decimals }),
+    })),
+    pool: pool && poolToApi({ pool, decimals }),
+    goals: summary,
+    coverage,
+  };
 };
 
-/** Everything `foldPlan` needs for the whole plan, periods ensured through today. */
+const loadGoalRows = ({ planId }: { planId: RecordId }): Promise<BudgetLineGoals[]> =>
+  BudgetLineGoals.findAll({
+    include: [{ model: BudgetLines, where: { planId }, attributes: [] }],
+  });
+
+/**
+ * Everything `foldPlan` needs for the whole plan, periods ensured through today, plus the plan
+ * currency's `decimals` its minor units are at.
+ */
 export const loadFoldInput = async ({
   plan,
   today,
@@ -311,11 +353,12 @@ export const loadFoldInput = async ({
   timezone: string;
 }) => {
   const periods = await ensurePeriods({ plan, today });
+  const decimals = await getCurrencyDecimals({ userId: plan.userId, code: plan.currencyCode });
 
   const [lines, { categories }, activityRows] = await Promise.all([
     loadLines({ planId: plan.id }),
     ownerCategories({ userId: plan.userId }),
-    getPlanActivity({ plan, periods, timezone }),
+    getPlanActivity({ plan, periods, decimals, timezone }),
   ]);
 
   const lineIds = lines.map((line) => line.id);
@@ -326,13 +369,14 @@ export const loadFoldInput = async ({
 
   return {
     plan,
+    decimals,
     periods,
     lines,
     lineCategories,
     assignments: assignments.map((row) => ({
       periodId: row.periodId,
       lineId: row.lineId,
-      ...assignmentCents(row),
+      ...assignmentMinorUnits({ row, decimals }),
     })),
     activityRows,
     categories: categories.map((category) => ({
@@ -344,6 +388,70 @@ export const loadFoldInput = async ({
 };
 
 export type FoldInput = Awaited<ReturnType<typeof loadFoldInput>>;
+
+/** The plain fold, with the index and view of one period in it. */
+export const foldPeriod = ({ foldInput, periodId }: { foldInput: FoldInput; periodId: RecordId }) => {
+  const index = foldInput.periods.findIndex((period) => period.id === periodId);
+  if (index === -1) {
+    throw new NotFoundError({
+      message: t({ key: 'budgetPlans.periodNotFound' }),
+    });
+  }
+
+  const views = foldPlan(foldInput);
+  return { index, views, view: views[index]! };
+};
+
+/** Each view's period, with `lineOf` mapping a category to the line owning it there. */
+export const forecastPeriods = ({ foldInput, views }: { foldInput: FoldInput; views: FoldedPeriodView[] }) => {
+  const byId = new Map(foldInput.categories.map((category) => [category.id, category]));
+  return views.map(({ period, lines }) => ({
+    period,
+    lineOf: lineOwnerResolver({
+      membership: lines.flatMap(({ lineId, categoryIds }) => categoryIds.map((categoryId) => ({ lineId, categoryId }))),
+      byId,
+    }),
+  }));
+};
+
+/**
+ * Pool forecast only: the explicit periods still running from `forecastFrom`, through the
+ * next one and the last whose shortfall future funding can change.
+ */
+const getPeriodRecurringTotals = ({
+  plan,
+  accountIds,
+  foldInput,
+  index,
+  explicitViews,
+  forecastFrom,
+  today,
+  timezone,
+}: {
+  plan: BudgetPlans;
+  accountIds: string[];
+  foldInput: FoldInput;
+  index: number;
+  explicitViews: FoldedPeriodView[];
+  forecastFrom: string;
+  today: string;
+  timezone: string;
+}): Promise<RecurringTotalsByPeriod> => {
+  const lastShortfall = explicitViews.findLastIndex(
+    ({ header, uncovered }) => header.totalAssigned > uncovered.income + uncovered.spending,
+  );
+  const views = explicitViews
+    .slice(0, Math.max(index + 2, lastShortfall + 1))
+    .filter(({ period }) => period.endDate > today && period.startDate >= forecastFrom);
+  return getRecurringPaymentTotals({
+    plan,
+    accountIds,
+    today,
+    timezone,
+    decimals: foldInput.decimals,
+    periods: forecastPeriods({ foldInput, views }),
+  });
+};
 
 /** Folds the whole plan from the epoch to answer for one period. */
 export const getPeriodView = async ({
@@ -360,28 +468,41 @@ export const getPeriodView = async ({
   const plan = await findPlan({ planId, userId });
 
   const today = toZonedDateString({ date: new Date(), timezone });
-  const [foldInput, goals, groups] = await Promise.all([
+  const [foldInput, groups, goalRows, accountIds] = await Promise.all([
     loadFoldInput({ plan, today, timezone }),
-    loadGoals({ planId: plan.id }),
     loadGroups({ planId: plan.id }),
+    loadGoalRows({ planId: plan.id }),
+    planAccountIds({ plan }),
   ]);
-  const index = foldInput.periods.findIndex((period) => period.id === periodId);
-  if (index === -1) {
-    throw new NotFoundError({
-      message: t({ key: 'budgetPlans.periodNotFound' }),
-    });
-  }
-
-  const views = foldPlan(foldInput);
-  const view = views[index]!;
-  const explicitViews = plan.poolFrom ? foldPlan({ ...foldInput, explicitFutureOnly: true }) : [];
-  const [poolResult, paces] = await Promise.all([
-    plan.poolFrom ? periodPool({ plan, views: explicitViews, periodId, today, timezone }) : null,
-    periodPaces({ plan, foldInput, index, view, today, timezone }).catch((error) => {
+  const { decimals } = foldInput;
+  const goals = new Map(goalRows.map((row) => [row.lineId, toGoalSpec({ row, decimals })]));
+  const { index, views, view } = foldPeriod({ foldInput, periodId });
+  const { startDate: start, endDate: end } = view.period;
+  const poolStart = plan.poolFrom ? toUtcDateString(plan.poolFrom) : null;
+  const poolFrom = poolStart !== null && poolStart <= start ? poolStart : null;
+  const explicitViews = poolFrom !== null ? foldPlan({ ...foldInput, explicitFutureOnly: true }) : [];
+  const forecastFrom = plan.includeExpectedRecurringIncome && end > today ? poolFrom : null;
+  const [cash, paces, noteRows, recurringByPeriod] = await Promise.all([
+    poolFrom !== null
+      ? getPlanCash({ plan, opening: poolFrom, closing: periodCutoffs({ today, end }).closing, decimals, timezone })
+      : null,
+    periodPaces({ plan, accountIds, foldInput, index, view, today, timezone }).catch((error) => {
       logger.error({ message: 'Failed to compute budget line paces', error }, { planId: plan.id, periodId });
       return new Map<string, BudgetPlanLinePace>();
     }),
+    BudgetLineNotes.findAll({
+      where: { periodId, lineId: { [Op.in]: view.lines.map((line) => line.lineId) } },
+      attributes: ['lineId', 'note'],
+    }),
+    forecastFrom !== null
+      ? getPeriodRecurringTotals({ plan, accountIds, foldInput, index, explicitViews, forecastFrom, today, timezone })
+      : null,
   ]);
+
+  const poolResult =
+    cash && poolFrom !== null
+      ? periodPool({ views: explicitViews, periodId, poolFrom, cash, recurringByPeriod })
+      : null;
 
   const asks = evaluateGoals({ plan, view, views, goals });
   const next = explicitViews[index + 1];
@@ -393,6 +514,7 @@ export const getPeriodView = async ({
           history: views.slice(0, index + 1),
           goals,
           nextReadyToAssign: poolResult.nextReadyToAssign,
+          decimals,
         })
       : null;
 
@@ -404,8 +526,10 @@ export const getPeriodView = async ({
     poolAssigned: poolResult && new Map(explicitViews[index]!.lines.map((line) => [line.lineId, line.assigned])),
     goals,
     asks,
-    goalsSummary: goals.size ? goalsSummary({ plan, asks }) : null,
+    goalsSummary: goals.size ? goalsSummary({ plan, asks, decimals }) : null,
     coverage,
+    decimals,
     paces,
+    notes: new Map(noteRows.map((row) => [row.lineId, row.note])),
   });
 };

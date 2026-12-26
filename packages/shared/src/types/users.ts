@@ -39,6 +39,10 @@ export interface AuthFeaturesResponse {
   socialProviders: SocialOAuthProvider[];
   /** Generic OIDC sign-in; null when the server has no OIDC provider configured. */
   oidc: { name: string } | null;
+  /** Release version of the server; null for a build made without one (e.g. built from source). */
+  serverVersion: string | null;
+  /** Whether the iOS app can sign in with a native Apple ID token. Separate from `socialProviders`, which lists the web flows. */
+  nativeAppleSignIn: boolean;
 }
 
 export interface UserModel {
@@ -61,6 +65,8 @@ export interface UserModel {
   createdAt: Date;
   /** Present on `GET /user` only. */
   entitlements?: Entitlements;
+  /** Present on `GET /user` only. False while the Premium kill switch is off. */
+  premiumOnSale?: boolean;
 }
 
 /** `GET /user` payload. Email comes from better-auth's ba_user, not the Users table. */

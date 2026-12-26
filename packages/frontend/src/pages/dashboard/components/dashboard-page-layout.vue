@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import type { DashboardWidgetConfig, DashboardPage } from '@/api/user-settings';
+import type { PageWidgetConfig, DashboardPage } from '@/api/user-settings';
 import type { WidgetLayoutDefinition } from '@/components/widgets/widget-registry';
-import DashboardGrid from './dashboard-grid.vue';
+import DashboardGrid from './page-grid.vue';
 import DashboardEditToolbar from './dashboard-edit-toolbar.vue';
 
 defineProps<{
   page: DashboardPage;
   registry: Record<string, WidgetLayoutDefinition>;
-  defaultLayout: DashboardWidgetConfig[];
+  defaultLayout: PageWidgetConfig[];
   columns?: 3 | 4;
 }>();
 const grid = ref<InstanceType<typeof DashboardGrid> | null>(null);

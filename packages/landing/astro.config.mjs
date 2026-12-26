@@ -3,6 +3,9 @@ import vue from '@astrojs/vue';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { lastmodOf, newestCommit } from './scripts/lastmod.mjs';
 
 // URL segment -> BCP 47 code. Mirror changes in the locale regexes of packages/frontend/nginx.conf.
 export const LANDING_LOCALES = { en: 'en', uk: 'uk', es: 'es', it: 'it', de: 'de', fr: 'fr', 'pt-br': 'pt-BR' };
@@ -31,11 +34,18 @@ export default defineConfig({
       // Pages on the legal layout and /demo render <meta name="robots" content="noindex">.
       // Sitemaps must only contain canonical, indexable URLs (Google docs).
       filter: (page) => !['/privacy-policy', '/terms-of-use', '/support', '/demo'].some((path) => page.endsWith(path)),
+      // Dates only the index entry: serialize replaces it on every page.
+      lastmod: newestCommit,
+      serialize: (item) => ({ ...item, lastmod: lastmodOf({ url: item.url, locales: TRANSLATED_LOCALES }) }),
     }),
   ],
   vite: {
     plugins: [tailwindcss()],
+    resolve: { alias: { '@bt/shared': fileURLToPath(new URL('../shared/src', import.meta.url)) } },
     envDir: '../../',
     envPrefix: 'VITE_',
+    // Prerender chunks in dist/ resolve externals from the repo root, where the backend's cookie@0.x
+    // shadows the cookie@2 Astro needs (a frontend+landing-only install, like Docker's, doesn't hit this).
+    environments: { prerender: { resolve: { noExternal: ['cookie'] } } },
   },
 });

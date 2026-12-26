@@ -12,20 +12,24 @@ import {
   TRANSACTION_TRANSFER_NATURE,
   TRANSACTION_TYPES,
 } from '@bt/shared/types';
+import { getCurrencyDecimals, getMaxAmountForDecimals } from '@common/lib/currency-precision';
 import { Money } from '@common/types/money';
 import { ValidationError } from '@js/errors';
 import { logger } from '@js/utils';
 import { trackImportCompleted } from '@js/utils/posthog';
 import * as Accounts from '@models/accounts.model';
-import { getCurrencies } from '@models/currencies.model';
 import * as Users from '@models/users.model';
-import { assertNotDerivedBalanceAccount } from '@services/accounts/derived-balance-guard';
-import { getSeamStart } from '@services/accounts/seam';
+import { assertNotDerivedBalanceAccount, assertNotValueTracked } from '@services/accounts/derived-balance-guard';
 import { CATEGORIZATION_SCOPE, queueCategorizationJob } from '@services/ai-categorization';
-import { assertImportTargetNotBankLinked } from '@services/import-export/core/assert-import-target-not-bank-linked';
-import { assertBankLinksUnchanged, isFromBankSeam } from '@services/import-export/core/bank-seam';
+import { resolveVisibleCurrencies } from '@services/currencies/assert-currency-codes-visible';
+import {
+  assertImportTargetSyncSettled,
+  lockImportTargets,
+  mayConfirmPlan,
+} from '@services/import-export/core/assert-import-target-sync-settled';
 import { type OpenImportBatch, withImportBatchRecord } from '@services/import-export/core/import-batch-record';
 import { anchorImportDate } from '@services/import-export/core/parse/anchor-import-date';
+import { enqueueTransactionsForReview } from '@services/review/enqueue-transactions';
 import { createTransaction } from '@services/transactions';
 import { accountHasPlannedRows } from '@services/transactions/planned-matching';
 import { v4 as uuidv4 } from 'uuid';
@@ -85,7 +89,6 @@ async function executeImportImpl({
       imported: 0,
       merged: 0,
       skipped: skipIndices.length,
-      skippedAfterBankSeam: 0,
       errors: [],
       newTransactionIds: [],
       batchId,
@@ -101,30 +104,28 @@ async function executeImportImpl({
     });
   }
   assertNotDerivedBalanceAccount({ account, actionPhrase: 'be an import target' });
-  assertImportTargetNotBankLinked({ account, allowSeam: true });
-  const seamStart = getSeamStart({ account });
+  assertNotValueTracked({ category: account.accountCategory, errorKey: 'transactions.assetAccountReadonly' });
+  assertImportTargetSyncSettled({ account });
 
   // Get user's default category
   const defaultCategoryId = await Users.getUserDefaultCategory({ id: userId });
 
-  // One probe for the whole run instead of one per row.
-  const matchPlanned = !seamStart && (await accountHasPlannedRows({ accountId }));
+  const decimals = await getCurrencyDecimals({ userId, code: account.currencyCode });
+  const maxAmount = Money.fromDecimal(Math.min(1_000_000_000, getMaxAmountForDecimals({ decimals }).toNumber()));
 
-  // A code missing from Currencies would fail the row on its foreign key, so its pair is dropped instead.
+  // A code the user cannot use (unknown, or another user's custom currency) would fail the row, so
+  // its pair is dropped instead.
   const originalCurrencyCodes = [
     ...new Set(transactionsToImport.flatMap((tx) => (tx.originalCurrencyCode ? [tx.originalCurrencyCode] : []))),
   ];
   const knownOriginalCurrencyCodes = new Set(
-    originalCurrencyCodes.length
-      ? (await getCurrencies({ codes: originalCurrencyCodes })).map((currency) => currency.code)
-      : [],
+    (await resolveVisibleCurrencies({ userId, codes: originalCurrencyCodes })).visible.map((currency) => currency.code),
   );
 
   // Create transactions
   const errors: StatementImportError[] = [];
   const newTransactionIds: string[] = [];
   let mergedCount = 0;
-  let skippedAfterBankSeam = 0;
 
   let processedCount = 0;
   const tick = async () => {
@@ -133,11 +134,9 @@ async function executeImportImpl({
   };
 
   await openImportBatch({ userId, importDetails });
-  await assertBankLinksUnchanged({
-    userId,
-    accountIds: [accountId],
-    seamStartByAccountId: new Map(seamStart ? [[accountId, seamStart]] : []),
-  });
+  const seamStartByAccountId = await lockImportTargets({ userId, accountIds: [accountId] });
+  // One probe for the whole run instead of one per row.
+  const accountHasPlans = await accountHasPlannedRows({ accountId });
 
   for (let i = 0; i < transactions.length; i++) {
     // Skip if in skip list
@@ -166,26 +165,23 @@ async function executeImportImpl({
         continue;
       }
 
-      if (isFromBankSeam({ seamStart, time: txDate })) {
-        skippedAfterBankSeam += 1;
-        continue;
-      }
+      // Note: tx.amount is in decimal format from AI extraction (e.g., 35 means 35.00)
+      const amount = Money.fromDecimal(tx.amount).round(decimals);
 
       // Validate: amount must be positive (type determines income/expense direction)
-      if (tx.amount <= 0) {
+      if (!amount.isPositive()) {
         errors.push({ transactionIndex: i, code: 'AMOUNT_NOT_POSITIVE', params: { amount: tx.amount } });
         continue;
       }
 
-      // Validate: amount should not exceed reasonable threshold (1 billion)
-      const MAX_AMOUNT = 1_000_000_000;
-      if (tx.amount > MAX_AMOUNT) {
-        errors.push({ transactionIndex: i, code: 'AMOUNT_TOO_LARGE', params: { amount: tx.amount, max: MAX_AMOUNT } });
+      if (amount.greaterThan(maxAmount)) {
+        errors.push({
+          transactionIndex: i,
+          code: 'AMOUNT_TOO_LARGE',
+          params: { amount: tx.amount, max: maxAmount.toNumber() },
+        });
         continue;
       }
-
-      // Note: tx.amount is in decimal format from AI extraction (e.g., 35 means 35.00)
-      const amount = Money.fromDecimal(tx.amount);
 
       const original =
         tx.originalAmount !== undefined &&
@@ -217,7 +213,7 @@ async function executeImportImpl({
         rawMerchantName: tx.merchant?.trim() || null,
         externalReference: tx.externalReference?.trim() || null,
         ...original,
-        matchPlanned,
+        matchPlanned: accountHasPlans && mayConfirmPlan({ seamStartByAccountId, accountId, time: txDate }),
       });
       const [transaction] = createResult;
 
@@ -250,11 +246,12 @@ async function executeImportImpl({
     });
   }
 
+  await enqueueTransactionsForReview({ userId, transactionIds: newTransactionIds });
+
   return {
     imported: newTransactionIds.length,
     merged: mergedCount,
     skipped: skipIndices.length,
-    skippedAfterBankSeam,
     errors,
     newTransactionIds,
     batchId,

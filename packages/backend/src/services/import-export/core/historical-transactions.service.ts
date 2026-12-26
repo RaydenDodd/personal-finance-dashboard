@@ -1,3 +1,4 @@
+import { asCents } from '@bt/shared/types';
 import {
   ACCOUNT_CATEGORIES,
   ACCOUNT_TYPES,
@@ -165,7 +166,7 @@ export const executeHistoricalImport = withTransaction(
             userId,
             accountId: row.accountId,
             accountType: ACCOUNT_TYPES.simplefin,
-            amount: Money.fromCents(Math.abs(row.signedAmountCents)),
+            amount: Money.fromCents(asCents(Math.abs(row.signedAmountCents))),
             transactionType: row.signedAmountCents > 0 ? TRANSACTION_TYPES.income : TRANSACTION_TYPES.expense,
             time: new Date(`${row.date}T12:00:00.000Z`),
             note: row.description,

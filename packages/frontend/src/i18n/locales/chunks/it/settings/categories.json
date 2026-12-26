@@ -18,6 +18,13 @@
         "placeholder": "Selezionare una categoria principale",
         "hiddenHint": "Le categorie che non possono essere usate come principali sono nascoste dalla lista."
       },
+      "defaultCategory": {
+        "label": "Categoria predefinita",
+        "description": "Usata quando una transazione, ad esempio il pagamento di un prestito, viene salvata senza categoria.",
+        "placeholder": "Selezionare una categoria",
+        "saveSuccess": "Categoria predefinita aggiornata",
+        "saveError": "Impossibile aggiornare la categoria predefinita"
+      },
       "moveDialog": {
         "title": "Sposta «{name}»",
         "description": "Scegli una nuova categoria principale.",
@@ -35,6 +42,9 @@
       "notifications": {
         "deleteSuccess": "Categoria eliminata",
         "deleteFailed": "Impossibile eliminare la categoria",
+        "archiveSuccess": "{name} archiviata",
+        "unarchiveSuccess": "{name} ripristinata",
+        "archiveFailed": "Impossibile aggiornare la categoria. Riprovare.",
         "checkFailed": "Impossibile recuperare la categoria",
         "moveFailed": "Impossibile spostare la categoria.",
         "saveSuccess": "Modifiche salvate.",

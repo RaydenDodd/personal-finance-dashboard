@@ -18,7 +18,7 @@
       },
       "reconciliation": {
         "title": "Abgleich",
-        "description": "Führe doppelte Banktransaktionen zusammen, entferne falsche Einträge und kläre ausstehende Transaktionen, die die Bank nie gebucht hat."
+        "description": "Führe doppelte Transaktionen auf Bankkonten zusammen, entferne falsche und kläre ausstehende Transaktionen, die die Bank nie gebucht hat."
       }
     },
     "aiCategorization": {
@@ -168,10 +168,40 @@
         },
         "nudge": "Falsche Treffer mit der KI-Überprüfung reduzieren",
         "rescanHint": "Mit KI überprüfen",
-        "rescanHintTooltip": "Viele Paare lagen unter 70 %. Scanne erneut mit der KI-Überprüfung, um diejenigen auszublenden, die keine Umbuchungen sind. Verbraucht dein KI-Guthaben.",
         "rescanBanner": {
           "title": "Viele Paare lagen unter 70 %",
           "body": "Die KI-Überprüfung kann diejenigen ausblenden, die keine Umbuchungen sind. Verbraucht dein KI-Guthaben."
+        }
+      },
+      "scoreFilter": {
+        "all": "Alle",
+        "high": "75%+",
+        "exact": "100%"
+      },
+      "resizeList": "Liste anpassen",
+      "bulkLink": {
+        "action": "Alle 100%-Treffer verknüpfen ({count})",
+        "title": "{count} Paar als Umbuchung verknüpfen? | {count} Paare als Umbuchungen verknüpfen?",
+        "description": "Jede Ausgabe wird mit ihrem einzigen 100%-Treffer verknüpft. Ausgaben mit mehr als einem 100%-Treffer bleiben zur Auswahl in der Liste.",
+        "confirm": "Alle verknüpfen",
+        "success": "{count} Umbuchung verknüpft | {count} Umbuchungen verknüpft",
+        "error": "Umbuchungen konnten nicht verknüpft werden"
+      },
+      "rejected": {
+        "action": "Abgelehnt",
+        "title": "Abgelehnte Vorschläge",
+        "description": "Von dir abgelehnte Paare, neueste zuerst. Stelle einen Vorschlag wieder her, um ihn beim nächsten Scan zu sehen, oder verknüpfe ihn jetzt.",
+        "score": "{score}% Übereinstimmung",
+        "rejectedAt": "Abgelehnt am {time}",
+        "restore": "Wiederherstellen",
+        "loadError": "Abgelehnte Vorschläge konnten nicht geladen werden",
+        "empty": {
+          "title": "Keine abgelehnten Vorschläge",
+          "description": "Paare, die du während eines Scans ablehnst, erscheinen hier."
+        },
+        "notifications": {
+          "restoreSuccess": "Vorschlag wiederhergestellt",
+          "restoreError": "Vorschlag konnte nicht wiederhergestellt werden"
         }
       }
     },
@@ -183,7 +213,7 @@
         "history": "Verlauf"
       },
       "table": {
-        "hint": "Wähle Banktransaktionen aus, um Duplikate zusammenzuführen oder überflüssige zu entfernen"
+        "hint": "Wähle Transaktionen aus, um Duplikate zusammenzuführen oder überzählige zu entfernen"
       },
       "actions": {
         "merge": "Zusammenführen",
@@ -194,7 +224,8 @@
           "merge": "Zusammenführen aus {count} Gründen nicht möglich:",
           "remove": "Entfernen aus {count} Gründen nicht möglich:"
         },
-        "notBankConnected": "Nur mit der Bank verbundene Transaktionen können abgeglichen werden.",
+        "notBankConnected": "Nur Transaktionen auf mit einer Bank verbundenen Konten können abgeglichen werden.",
+        "balanceAdjustment": "Saldokorrekturen können nicht abgeglichen werden.",
         "planned": "Geplante Transaktionen können nicht abgeglichen werden.",
         "linkedTransfer": "Verknüpfte Umbuchungen können nicht abgeglichen werden. Hebe zuerst die Verknüpfung der Umbuchung auf.",
         "refundLinked": "Mit Erstattungen verknüpfte Transaktionen können nicht abgeglichen werden. Hebe zuerst die Verknüpfung der Erstattung auf.",
@@ -217,6 +248,7 @@
         "keep": "Behalten",
         "remove": "Entfernen",
         "sameInAll": "In allen identisch:",
+        "keepBankRowHint": "Behalte eine Transaktion deiner Bank, damit die nächste Synchronisierung sie weiterhin findet.",
         "confirm": "Zusammenführen und {count} entfernen | Zusammenführen und {count} entfernen"
       },
       "remove": {
@@ -290,6 +322,23 @@
         "restore": "Wiederherstellen",
         "kept": "Behalten",
         "removedRows": "{count} entfernte Transaktion | {count} entfernte Transaktionen"
+      }
+    },
+    "illustration": {
+      "before": "Vorher",
+      "after": "Nachher",
+      "expense": "Ausgabe",
+      "income": "Einnahme",
+      "transfer": "Umbuchung",
+      "duplicate": "Duplikat",
+      "pending": "Ausstehend",
+      "removed": "Entfernt",
+      "amountOver": "Über {amount}",
+      "categories": {
+        "groceries": "Lebensmittel",
+        "fuel": "Kraftstoff",
+        "taxi": "Taxi",
+        "salary": "Gehalt"
       }
     }
   }

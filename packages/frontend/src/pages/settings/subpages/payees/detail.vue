@@ -41,6 +41,7 @@
         <h2 class="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight sm:text-2xl">
           {{ payeeData?.name ?? '…' }}
         </h2>
+        <MarkReviewedButton v-if="payeeData" :subject-ids="[payeeData.id]" />
       </div>
 
       <div
@@ -50,7 +51,7 @@
         <button
           type="button"
           :disabled="payeeData.stats.transactionCount === 0"
-          class="enabled:hover:bg-hover focus-visible:ring-ring flex flex-row items-center justify-between gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none enabled:cursor-pointer disabled:cursor-default @[650px]/detail:flex-col @[650px]/detail:items-start @[650px]/detail:gap-1.5"
+          class="enabled:hover:bg-hover focus-visible:ring-ring/25 flex flex-row items-center justify-between gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-[3px] focus-visible:outline-none enabled:cursor-pointer disabled:cursor-default @[650px]/detail:flex-col @[650px]/detail:items-start @[650px]/detail:gap-1.5"
           @click="openTransactionsDialog"
         >
           <span class="text-muted-foreground text-[11px] font-semibold tracking-[0.07em] uppercase">
@@ -216,6 +217,8 @@
       :current-domain="payeeData.logoDomain ?? null"
       :current-initials="payeeData.logoInitials ?? null"
       :current-color="payeeData.logoColor ?? null"
+      :current-icon="payeeData.logoIcon ?? null"
+      :current-image-id="payeeData.logoImageId ?? null"
     />
 
     <PayeeFormDialog v-model:open="renameOpen" :payee="payeeData ?? null" @saved="refetch()" />
@@ -332,6 +335,7 @@ import { useNotificationCenter } from '@/components/notification-center';
 import { useCategoriesStore, useTagsStore } from '@/stores';
 import { findFormattedCategoryById } from '@/stores/categories/helpers';
 import CategoryCircle from '@/components/common/category-circle.vue';
+import MarkReviewedButton from '@/components/common/mark-reviewed-button.vue';
 import ResponsiveAlertDialog from '@/components/common/responsive-alert-dialog.vue';
 import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
 import ResponsiveTooltip from '@/components/common/responsive-tooltip.vue';
@@ -350,6 +354,7 @@ import { ApiErrorResponseError, getPayeeNameConflict, isApiErrorWithCode } from 
 import { ChevronLeftIcon, InfoIcon, PencilIcon, PlusIcon, TagsIcon, Trash2Icon } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
+import { maskAmountText } from '@/js/helpers/formatters';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
@@ -491,12 +496,14 @@ async function handleApplyTagsToExisting() {
 const NET_FLOW_FALLBACK_CURRENCY = 'USD';
 const { data: baseCurrency } = useBaseCurrency();
 const formatNetFlow = (val: number) =>
-  new Intl.NumberFormat(locale.value, {
-    style: 'currency',
-    currency: baseCurrency.value?.currencyCode ?? NET_FLOW_FALLBACK_CURRENCY,
-    signDisplay: 'always',
-    maximumFractionDigits: 0,
-  }).format(val);
+  maskAmountText({
+    text: new Intl.NumberFormat(locale.value, {
+      style: 'currency',
+      currency: baseCurrency.value?.currencyCode ?? NET_FLOW_FALLBACK_CURRENCY,
+      signDisplay: 'always',
+      maximumFractionDigits: 0,
+    }).format(val),
+  });
 
 const netFlowToneClass = (val: number) => {
   if (val > 0) return 'text-app-income-color';

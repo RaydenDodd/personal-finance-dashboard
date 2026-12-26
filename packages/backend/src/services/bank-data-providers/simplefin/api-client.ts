@@ -1,3 +1,4 @@
+import { assertSafeOutboundUrl } from '@common/utils/url-guard';
 import { t } from '@i18n/index';
 import {
   BadRequestError,
@@ -44,6 +45,7 @@ const toEpochSeconds = (date: Date): number => Math.floor(date.getTime() / 1000)
 export class SimplefinApiClient {
   private client: AxiosInstance;
   private accessUrl: string;
+  private baseURL: string;
 
   constructor(accessUrl: string) {
     this.accessUrl = accessUrl;
@@ -60,12 +62,13 @@ export class SimplefinApiClient {
     // Rebuild the base URL without the embedded credentials.
     parsed.username = '';
     parsed.password = '';
-    const baseURL = parsed.toString().replace(/\/+$/, '');
+    this.baseURL = parsed.toString().replace(/\/+$/, '');
 
     this.client = axios.create({
-      baseURL,
+      baseURL: this.baseURL,
       auth: { username, password },
       timeout: ACCOUNTS_REQUEST_TIMEOUT_MS,
+      maxRedirects: 0,
     });
   }
 
@@ -87,12 +90,15 @@ export class SimplefinApiClient {
       throw new ValidationError({ message: t({ key: 'bankDataProviders.simplefin.invalidSetupToken' }) });
     }
 
+    await assertSafeOutboundUrl({ url: claimUrl });
+
     try {
       // SimpleFIN requires an empty body with explicit zero Content-Length.
       const response = await axios.post(claimUrl, null, {
         headers: { 'Content-Length': 0 },
         timeout: CLAIM_REQUEST_TIMEOUT_MS,
         responseType: 'text',
+        maxRedirects: 0,
       });
       const accessUrl = String(response.data).trim();
 
@@ -163,6 +169,7 @@ export class SimplefinApiClient {
     if (params.balancesOnly) query['balances-only'] = 1;
     if (params.pending) query.pending = 1;
 
+    await assertSafeOutboundUrl({ url: this.baseURL });
     for (let attempt = 0; ; attempt += 1) {
       try {
         const requestCount = await reserveSimplefinRequest(this.accessUrl, params.accountId);

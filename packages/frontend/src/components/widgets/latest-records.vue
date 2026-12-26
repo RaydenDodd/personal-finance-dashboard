@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 import { type SubscriptionListItem } from '@/api/subscriptions';
 import { loadTransactions as apiLoadTransactions } from '@/api/transactions';
-import type { DashboardWidgetConfig } from '@/api/user-settings';
 import { VUE_QUERY_CACHE_KEYS } from '@/common/const';
+import ExcludedCountBadge from '@/components/common/category-exclusions/excluded-count-badge.vue';
+import { useCategoryExclusionsConfig } from '@/components/common/category-exclusions/use-category-exclusions-config';
 import { useSubscriptionsList } from '@/composable/data-queries/subscriptions';
 import { useFormatCurrency } from '@/composable/formatters';
 import { buttonVariants } from '@/components/lib/ui/button';
@@ -20,21 +21,20 @@ import { ArrowUpRightIcon, ListIcon } from '@lucide/vue';
 import { differenceInCalendarDays, format, isAfter, parseISO } from 'date-fns';
 import { SORT_DIRECTIONS, SUBSCRIPTION_PERIOD_STATUSES, TRANSACTION_SORT_FIELD } from '@bt/shared/types';
 import { storeToRefs } from 'pinia';
-import type { Ref } from 'vue';
-import { computed, inject, ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import EmptyState from './components/empty-state.vue';
 import LatestRecordsSettingsPopover from './components/latest-records-settings-popover.vue';
-import LoadingState from './components/loading-state.vue';
+import LatestRecordsSkeleton from './skeletons/latest-records-skeleton.vue';
 import WidgetWrapper from './components/widget-wrapper.vue';
 import {
+  LATEST_RECORDS_RECURRING_DEFAULT,
   buildLatestRecordsTransferNatures,
   latestRecordsDateBounds,
   readLatestRecordsExclusions,
-  readLatestRecordsIncludeScheduled,
   readLatestRecordsTagsVariant,
 } from './latest-records-config';
-import { useIncludePlannedConfig, useWidgetConfigFlag } from './use-include-planned-config';
+import { useScheduledConfig, useWidgetConfigFlag } from './use-include-planned-config';
 
 // Days ahead threshold for "upcoming" payments shown in the widget.
 const UPCOMING_DAYS_WINDOW = 3;
@@ -42,13 +42,16 @@ const MAX_DISPLAY = 20;
 
 const { isAppInitialized } = storeToRefs(useRootStore());
 const { formatAmountByCurrencyCode, formatBaseCurrency } = useFormatCurrency();
-const widgetConfigRef = inject<Ref<DashboardWidgetConfig> | null>('dashboard-widget-config', null);
+const { widgetConfigRef, excludedCategoryIds } = useCategoryExclusionsConfig();
 
-const includeScheduled = computed(() => readLatestRecordsIncludeScheduled({ widgetConfig: widgetConfigRef?.value }));
 const exclusions = computed(() => readLatestRecordsExclusions({ widgetConfig: widgetConfigRef?.value }));
 const transferNatures = computed(() => buildLatestRecordsTransferNatures(exclusions.value));
 const excludeBalanceAdjustments = computed(() => exclusions.value.excludeBalanceAdjustments);
-const { includePlanned } = useIncludePlannedConfig();
+const {
+  includePlanned,
+  includeRecurring,
+  isReady: isScheduledConfigReady,
+} = useScheduledConfig({ recurringDefault: LATEST_RECORDS_RECURRING_DEFAULT });
 const tagsVariant = computed(() => readLatestRecordsTagsVariant({ widgetConfig: widgetConfigRef?.value }));
 const { isOn: showAccount } = useWidgetConfigFlag({
   key: 'showAccount',
@@ -62,6 +65,7 @@ const { data: transactions, isFetching: isTxFetching } = useQuery({
     transferNatures,
     excludeBalanceAdjustments,
     includePlanned,
+    excludedCategoryIds,
   ],
   queryFn: () =>
     // Read the live ledger, not a spending report or dashboard date range.
@@ -73,6 +77,7 @@ const { data: transactions, isFetching: isTxFetching } = useQuery({
       sortBy: TRANSACTION_SORT_FIELD.time,
       transferNatures: transferNatures.value,
       excludeBalanceAdjustments: excludeBalanceAdjustments.value || undefined,
+      excludedCategoryIds: excludedCategoryIds.value.length > 0 ? excludedCategoryIds.value : undefined,
       ...(includePlanned.value ? {} : { isPlanned: false }),
       ...latestRecordsDateBounds({ now: new Date() }),
     }),
@@ -80,18 +85,18 @@ const { data: transactions, isFetching: isTxFetching } = useQuery({
   refetchOnMount: 'always',
   refetchOnWindowFocus: 'always',
   placeholderData: [],
-  enabled: isAppInitialized,
+  enabled: computed(() => isAppInitialized.value && isScheduledConfigReady.value),
 });
 
 // Fetched in parallel with transactions; only active when the toggle is on.
 const { data: subscriptions, isFetching: isScheduledFetching } = useSubscriptionsList({
   filter: { isActive: true },
-  enabled: computed(() => isAppInitialized.value && includeScheduled.value),
+  enabled: computed(() => isAppInitialized.value && isScheduledConfigReady.value && includeRecurring.value),
 });
 
 // Subscriptions whose current period is overdue or due within the next UPCOMING_DAYS_WINDOW days.
 const scheduledItems = computed<SubscriptionListItem[]>(() => {
-  if (!includeScheduled.value || !subscriptions.value) return [];
+  if (!includeRecurring.value || !subscriptions.value) return [];
   const today = new Date();
   return subscriptions.value.filter((sub) => {
     const period = sub.currentPeriod;
@@ -149,15 +154,26 @@ function formatDueDate({ dueDate }: { dueDate: string }): string {
   return format(parseISO(dueDate), 'MMM d');
 }
 
-const isFetching = computed(() => isTxFetching.value || (includeScheduled.value && isScheduledFetching.value));
-const isInitialLoading = computed(() => isTxFetching.value && (transactions.value?.length ?? 0) === 0);
-const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value.length === 0 && scheduledRows.value.length === 0);
+const isFetching = computed(() => isTxFetching.value || (includeRecurring.value && isScheduledFetching.value));
+const isInitialLoading = computed(
+  () => (isTxFetching.value || !isScheduledConfigReady.value) && (transactions.value?.length ?? 0) === 0,
+);
+const isDataEmpty = computed(
+  () => !isFetching.value && pastTransactions.value.length === 0 && scheduledRows.value.length === 0,
+);
 </script>
 
 <template>
   <WidgetWrapper class="max-md:h-96" :is-fetching="isFetching">
     <template #title>
-      {{ $t('dashboard.widgets.latestTransactions.title') }}
+      <span class="inline-flex items-center gap-1">
+        {{ $t('dashboard.widgets.latestTransactions.title') }}
+        <ExcludedCountBadge
+          v-if="excludedCategoryIds.length"
+          :count="excludedCategoryIds.length"
+          test-id="lr-excluded-badge"
+        />
+      </span>
     </template>
     <template #action>
       <DesktopOnlyTooltip
@@ -185,7 +201,7 @@ const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value
     </template>
 
     <template v-if="isInitialLoading">
-      <LoadingState />
+      <LatestRecordsSkeleton />
     </template>
     <template v-else-if="isDataEmpty">
       <EmptyState>
@@ -194,7 +210,7 @@ const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value
     </template>
     <ScrollArea v-else class="-mx-2 min-h-0 flex-1" viewport-class="px-2 md:overscroll-contain-if-scrollable">
       <!-- Scheduled payment rows: one row per item, overdue first, sorted by dueDate -->
-      <template v-if="includeScheduled && scheduledRows.length > 0">
+      <template v-if="includeRecurring && scheduledRows.length > 0">
         <div
           v-for="sub in scheduledRows"
           :key="sub.id"
@@ -220,7 +236,7 @@ const isDataEmpty = computed(() => !isTxFetching.value && pastTransactions.value
           <div class="flex shrink-0 items-center gap-1.5">
             <span class="text-sm font-medium">
               <template v-if="sub.expectedCurrencyCode && sub.expectedAmount != null">
-                {{ formatAmountByCurrencyCode(sub.expectedAmount, sub.expectedCurrencyCode) }}
+                {{ formatAmountByCurrencyCode({ amount: sub.expectedAmount, currencyCode: sub.expectedCurrencyCode }) }}
               </template>
               <template v-else-if="sub.expectedAmount != null">
                 {{ formatBaseCurrency(sub.expectedAmount) }}

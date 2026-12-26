@@ -1,17 +1,41 @@
 {
   "dashboard": {
+    "addWidgetsDialog": {
+      "title": "Widgets hinzufügen",
+      "description": "Wähle die Widgets aus, die du deinem Dashboard hinzufügen möchtest.",
+      "allAdded": "Alle Widgets befinden sich bereits auf deinem Dashboard."
+    },
     "editMode": {
       "customize": "Anpassen",
       "addWidgets": "Widgets hinzufügen",
-      "emptyState": "Klicke auf Anpassen, um Widgets hinzuzufügen",
-      "removeWidget": "Widget entfernen"
+      "emptyState": "Öffne \"Anpassen\", um Widgets hinzuzufügen",
+      "removeWidget": "Widget entfernen",
+      "layout": {
+        "density": "Dichte",
+        "densityTight": "Eng",
+        "densityCompact": "Kompakt",
+        "densityStandard": "Standard",
+        "whenMoving": "Beim Verschieben eines Widgets",
+        "placementStack": "Nach oben stapeln",
+        "placementStackHint": "Widgets rücken nach oben, um Lücken zu füllen",
+        "placementFree": "Frei positionierbar",
+        "placementFreeHint": "Widgets bleiben dort, wo du sie ablegst",
+        "recommended": "Empfohlen",
+        "resetSizes": "Größen zurücksetzen",
+        "resetSizesHint": "Jedes Widget auf seine Standardgröße zurücksetzen"
+      }
     },
     "widgets": {
       "common": {
         "includePlanned": "Geplante Transaktionen einbeziehen",
         "includePlannedTooltip": "Berücksichtigt ausstehende geplante Transaktionen in den Zahlen dieses Widgets.",
-        "includePlannedSaveError": "Einstellung für geplante Transaktionen konnte nicht gespeichert werden. Bitte versuche es erneut."
+        "includePlannedSaveError": "Einstellung für geplante Transaktionen konnte nicht gespeichert werden. Bitte versuche es erneut.",
+        "includeRecurring": "Wiederkehrende Zahlungen einbeziehen",
+        "includeRecurringTooltip": "Zählt anstehende wiederkehrende Zahlungen von heute bis zum Ende des Zeitraums in die Zahlen dieses Widgets ein.",
+        "includeRecurringSaveError": "Die Einstellung für wiederkehrende Zahlungen konnte nicht gespeichert werden. Versuche es erneut.",
+        "scheduledForcedHint": "Globale Einstellung wird angewendet"
       },
+      "estimatedPrices": "Für einige Bestände liegt an manchen dieser Tage kein Marktkurs vor, daher wird an diesen Tagen der Kaufpreis angesetzt.",
       "balanceTrend": {
         "title": "Saldoverlauf",
         "balanceTypes": {
@@ -20,7 +44,8 @@
           "portfolios": "Portfolios",
           "ventures": "Beteiligungen",
           "vehicles": "Fahrzeuge",
-          "loans": "Kredite"
+          "loans": "Kredite",
+          "realAssets": "Sachwerte"
         },
         "tooltip": {
           "accounts": "Konten:",
@@ -28,15 +53,18 @@
           "total": "Gesamt:",
           "ventures": "Beteiligungen:",
           "vehicles": "Fahrzeuge:",
-          "loans": "Kredite:"
+          "loans": "Kredite:",
+          "realAssets": "Sachwerte:"
         },
         "today": "Heute",
         "vsPreviousPeriod": "gegenüber vorherigem Zeitraum",
         "spikePanel": {
           "accounts": "Konten",
           "portfolios": "Portfolios",
+          "realAssets": "Sachwerte",
           "priceDrivenChange": "Preisbedingte Änderung – Transaktionsdetails demnächst verfügbar",
           "noSignificantTransactions": "Keine wesentlichen Transaktionen für dieses Datum.",
+          "exchangeRateChange": "An diesem Datum gab es keine wesentlichen Transaktionen. Wechselkursbewegungen haben den Wert deiner Fremdwährungskonten verändert.",
           "seeAllTransactions": "Alle Transaktionen anzeigen"
         },
         "spikeSettings": {
@@ -70,13 +98,17 @@
           "description": "Wähle, welche Komponenten zur Gesamtsaldo-Linie zählen.",
           "vehicles": "Fahrzeuge",
           "ventures": "Beteiligungen",
+          "realAssets": "Sachwerte",
           "loans": "Kredite",
           "loansTooltip": "Wenn aktiviert, werden offene Kreditsalden vom Gesamtwert abgezogen (echtes Nettovermögen). Wenn deaktiviert, werden Kredite ignoriert, sodass nur Vermögenswerte angezeigt werden.",
           "allIncluded": "Alle Komponenten",
           "excluding": "Ohne {items}"
         },
         "projection": {
-          "summary": "{amount} prognostiziert · {count} geplanter Eintrag bis {date} | {amount} prognostiziert · {count} geplante Einträge bis {date}"
+          "summary": "{amount} prognostiziert bis {date}",
+          "incomplete": "Einige geplante Zahlungen konnten nicht geladen werden, daher ist die Prognose möglicherweise unvollständig.",
+          "tooltipTotal": "Prognostiziert",
+          "unnamedPayment": "Geplante Transaktion"
         }
       },
       "expensesStructure": {
@@ -98,7 +130,6 @@
         "showAll": "Alle anzeigen"
       },
       "subscriptions": {
-        "title": "Abos & Rechnungen",
         "titleSubscriptions": "Abonnements",
         "titleBills": "Rechnungen",
         "titleAll": "Wiederkehrende Zahlungen",
@@ -126,7 +157,7 @@
         }
       },
       "categoryTracker": {
-        "title": "Kategorien-Beobachtungsliste",
+        "title": "Kategorien-Watchlist",
         "addCategory": "Kategorie hinzufügen",
         "selectCategories": "Kategorien auswählen",
         "showTrend": "6-Monats-Trend anzeigen",
@@ -165,6 +196,7 @@
         "loadFailed": "Daten zum Nettovermögen konnten nicht geladen werden.",
         "components": {
           "ventures": "Beteiligungen",
+          "realAssets": "Sachwerte",
           "vehicles": "Fahrzeuge",
           "loans": "Kredite"
         },
@@ -172,7 +204,8 @@
           "title": "In Nettovermögen einbeziehen",
           "loans": "Kredite",
           "vehicles": "Fahrzeuge",
-          "ventures": "Beteiligungen"
+          "ventures": "Beteiligungen",
+          "realAssets": "Sachwerte"
         },
         "trendTooltip": {
           "change": "Änderung",
@@ -196,6 +229,10 @@
           "critical": "Unter 1 Monat: sehr wenig Puffer",
           "low": "1–3 Monate: unter der Empfehlung",
           "good": "3+ Monate: empfohlener Bereich"
+        },
+        "settings": {
+          "hiddenAccountsLabel": "Ausgeblendete Konten",
+          "hiddenAccountsPlaceholder": "Keine ausgeblendeten Konten"
         }
       },
       "assetsLiabilities": {
@@ -211,6 +248,7 @@
           "ventures": "Beteiligungen",
           "vehicles": "Fahrzeuge",
           "loans": "Kredite",
+          "realAssets": "Sachwerte",
           "creditAndOverdrafts": "Kredite & Dispos"
         }
       },
@@ -256,6 +294,9 @@
             "summary": "Tage mit ≥{percent}% der Monatsausgaben",
             "inputLabel": "Einen Tag markieren, wenn er folgendes erreicht",
             "hint": "Anteil an den Gesamtausgaben des Vormonats, 1–100%. Markierungen werden im Modus \"vs. Vormonat\" angezeigt."
+          },
+          "compare": {
+            "label": "Vergleichen mit"
           },
           "saved": "Einstellung aktualisiert"
         }
@@ -331,6 +372,7 @@
         "remaining": "Nicht zugewiesen",
         "targetTooltip": "Ziel: {value}%",
         "settings": {
+          "titleLabel": "Titel",
           "tagsLabel": "Tags",
           "tagsPlaceholder": "Tags auswählen",
           "targetsLabel": "Ziele, %",
@@ -352,7 +394,7 @@
           "description": "Verfolge die Entwicklung deines Saldos im Zeitverlauf"
         },
         "categoryTracker": {
-          "name": "Kategorien-Beobachtungsliste",
+          "name": "Kategorien-Watchlist",
           "description": "Behalte Ausgaben und Einnahmen ausgewählter Kategorien im Blick"
         },
         "spendingCategories": {
@@ -452,8 +494,8 @@
       "payAction": "Bezahlt",
       "listTitle": "Bevorstehend",
       "dueCount": "{count} fällig",
-      "daysLate": "{count}d late",
-      "overdueCount": "{count} overdue",
+      "daysLate": "{count} T. überfällig",
+      "overdueCount": "{count} überfällig",
       "nothingDue": "Nichts fällig in 3 Tagen",
       "overdueHint": "Überfällig seit {date}",
       "dueSoonHint": "Fällig in den nächsten 3 Tagen",
@@ -467,15 +509,13 @@
     "latestRecords": {
       "settings": {
         "excludeTitle": "Transaktionen ausschließen",
+        "excludeCategoriesDescription": "In der Liste dieses Widgets ausgeblendet",
         "excludeTransfersDescription": "Umbuchungen zwischen eigenen Konten ausblenden",
         "excludeOutOfWalletDescription": "Umbuchungen von/zu nicht nachverfolgten Konten ausblenden",
         "balanceAdjustmentsTitle": "Saldokorrekturen",
         "excludeBalanceAdjustmentsDescription": "Saldokorrektur-Transaktionen ausblenden",
-        "plannedTitle": "Geplante Transaktionen",
-        "excludePlannedDescription": "Ausstehende geplante Transaktionen aus der Liste ausblenden",
-        "scheduledTitle": "Geplante Zahlungen",
-        "excludeScheduledDescription": "Kommende und überfällige Abo-Zahlungen aus der Liste ausblenden",
-        "scheduledSaveError": "Einstellung für geplante Zahlungen konnte nicht aktualisiert werden",
+        "includePlannedTooltip": "Zeigt geplante Transaktionen bis einschließlich heute in der Liste an.",
+        "includeRecurringTooltip": "Zeigt überfällige wiederkehrende Zahlungen und in den nächsten 3 Tagen fällige Zahlungen oben in der Liste an.",
         "nothingExcluded": "Nichts ausgeschlossen",
         "tagsStyleTitle": "Tags",
         "tagsStyleNames": "Namen",

@@ -5,7 +5,11 @@ import {
   BudgetPlanPeriodViewLine,
 } from '@bt/shared/types';
 import { toUtcDateString } from '@common/utils/date';
-import { createRootCategoryResolver, getAncestorIds } from '@services/categories/category-hierarchy';
+import {
+  createRootCategoryResolver,
+  expandCategoryIdsWithDescendants,
+  getAncestorIds,
+} from '@services/categories/category-hierarchy';
 
 import { covers, toRange } from '../date-ranges';
 import { AssignmentAmounts, resolveAssigned } from './resolve-assigned';
@@ -21,6 +25,8 @@ export interface FoldPeriod {
   startDate: string;
   /** 'yyyy-MM-dd', exclusive. */
   endDate: string;
+  carryReset: boolean;
+  note: string | null;
 }
 
 export interface FoldLine {
@@ -51,15 +57,26 @@ export interface FoldActivityRow {
 }
 
 /** A period view before the pool: `uncovered` is what no line holds, split by sign. */
-export type FoldedPeriodViewLine = Omit<BudgetPlanPeriodViewLine, 'goal' | 'groupId' | 'poolAssigned' | 'pace'>;
+export type FoldedPeriodViewLine = Omit<
+  BudgetPlanPeriodViewLine,
+  'goal' | 'groupId' | 'poolAssigned' | 'pace' | 'note'
+>;
 
 export type FoldedPeriodView = Omit<BudgetPlanPeriodView, 'pool' | 'goals' | 'coverage' | 'lines' | 'groups'> & {
   lines: FoldedPeriodViewLine[];
   uncovered: { income: number; spending: number };
 };
 
-const carriedInto = ({ policy, previous }: { policy: BudgetPlanCarryPolicy; previous: number }): number => {
-  if (policy === 'none') return 0;
+const carriedInto = ({
+  policy,
+  previous,
+  reset,
+}: {
+  policy: BudgetPlanCarryPolicy;
+  previous: number;
+  reset: boolean;
+}): number => {
+  if (reset || policy === 'none') return 0;
   if (policy === 'floor') return Math.max(0, previous);
   return previous;
 };
@@ -71,6 +88,8 @@ export const toPlanPeriod = ({ period, today }: { period: FoldPeriod; today: str
     id: period.id,
     startDate,
     endDate,
+    carryReset: period.carryReset,
+    note: period.note,
     isCurrent: covers({
       range: { from: startDate, until: endDate },
       start: today,
@@ -113,9 +132,9 @@ export const lineOwnerResolver = ({
   membership,
   byId,
 }: {
-  membership: FoldLineCategory[];
+  membership: Pick<FoldLineCategory, 'lineId' | 'categoryId'>[];
   byId: Map<string, FoldCategory>;
-}): ((categoryId: string) => string | null) => {
+}): ((categoryId: string | null) => string | null) => {
   // Ties on one membership category go to the smallest line id; nearest
   // ancestor wins across categories, which is what a re-parent needs.
   const holders = new Map<string, string>();
@@ -125,6 +144,7 @@ export const lineOwnerResolver = ({
   }
 
   return (categoryId) => {
+    if (categoryId === null) return null;
     for (const id of [categoryId, ...getAncestorIds({ categoryId, byId })]) {
       const owner = holders.get(id);
       if (owner !== undefined) return owner;
@@ -133,16 +153,39 @@ export const lineOwnerResolver = ({
   };
 };
 
+/**
+ * Maps a category no line holds to the root it shows under in `unbudgeted`, or `null` when it stays out.
+ * `activity` must be the category's whole period total: its income offsets its own spending only,
+ * never another category's under the same root.
+ */
+export const unbudgetedRootResolver = ({
+  ignoredCategoryIds,
+  categories,
+  byId,
+}: {
+  ignoredCategoryIds: readonly string[];
+  categories: FoldCategory[];
+  byId: Map<string, FoldCategory>;
+}): ((total: Pick<FoldActivityRow, 'categoryId' | 'activity'>) => string | null) => {
+  const rootOf = createRootCategoryResolver({ byId });
+  const ignored = new Set(expandCategoryIdsWithDescendants({ categoryIds: [...ignoredCategoryIds], categories, byId }));
+
+  return ({ categoryId, activity }) =>
+    categoryId === null || activity >= 0 || ignored.has(categoryId) ? null : rootOf(categoryId);
+};
+
 interface LineState {
   baseline: number;
   baselineSet: boolean;
   policy: BudgetPlanCarryPolicy;
+  autoCover: boolean;
   previousAvailable: number;
 }
 
 /**
  * Pure: the whole plan from the epoch on, one view per stored period. Every
- * amount it returns is integer cents; `Money` conversion happens at the service edge.
+ * amount it returns is an integer count of minor units at the plan currency's decimals,
+ * and none of the arithmetic depends on that scale; `Money` conversion happens at the service edge.
  */
 export const foldPlan = ({
   plan,
@@ -155,7 +198,7 @@ export const foldPlan = ({
   today,
   explicitFutureOnly = false,
 }: {
-  plan: { carryPolicy: BudgetPlanCarryPolicy };
+  plan: { carryPolicy: BudgetPlanCarryPolicy; ignoredCategoryIds: readonly string[] };
   periods: FoldPeriod[];
   lines: FoldLine[];
   lineCategories: FoldLineCategory[];
@@ -167,7 +210,7 @@ export const foldPlan = ({
   explicitFutureOnly?: boolean;
 }): FoldedPeriodView[] => {
   const byId = new Map(categories.map((category) => [category.id, category]));
-  const rootOf = createRootCategoryResolver({ byId });
+  const unbudgetedRootOf = unbudgetedRootResolver({ ignoredCategoryIds: plan.ignoredCategoryIds, categories, byId });
 
   const rowByKey = new Map(assignments.map((row) => [`${row.periodId}:${row.lineId}`, row]));
   const activityByPeriod = new Map<string, FoldActivityRow[]>();
@@ -189,7 +232,7 @@ export const foldPlan = ({
     const unbudgetedByRoot = new Map<string, number>();
     const uncovered = { income: 0, spending: 0 };
     for (const row of activityByPeriod.get(period.id) ?? []) {
-      const owner = row.categoryId === null ? null : ownerOf(row.categoryId);
+      const owner = ownerOf(row.categoryId);
 
       if (owner !== null) {
         lineActivity.set(owner, (lineActivity.get(owner) ?? 0) + row.activity);
@@ -198,11 +241,9 @@ export const foldPlan = ({
       if (row.activity >= 0) uncovered.income += row.activity;
       else uncovered.spending += row.activity;
 
-      // Negative leaves are filtered before the roll-up, so uncovered income
-      // cannot hide uncovered spending under the same root.
-      if (row.categoryId === null || row.activity >= 0) continue;
-
-      const rootId = rootOf(row.categoryId);
+      // Ignored categories still count in `uncovered`.
+      const rootId = unbudgetedRootOf(row);
+      if (rootId === null) continue;
       unbudgetedByRoot.set(rootId, (unbudgetedByRoot.get(rootId) ?? 0) + row.activity);
     }
 
@@ -211,6 +252,7 @@ export const foldPlan = ({
         baseline: 0,
         baselineSet: false,
         policy: plan.carryPolicy,
+        autoCover: false,
         previousAvailable: 0,
       };
       const row = rowByKey.get(`${period.id}:${item.id}`);
@@ -222,13 +264,18 @@ export const foldPlan = ({
       state.baseline = baseline;
       if (baselineSet) state.baselineSet = true;
       if (row?.carryPolicy != null) state.policy = row.carryPolicy;
+      if (row?.autoCover != null) state.autoCover = row.autoCover;
 
       const activity = lineActivity.get(item.id) ?? 0;
       const carriedIn = carriedInto({
         policy: state.policy,
         previous: state.previousAvailable,
+        reset: period.carryReset,
       });
-      const available = carriedIn + assigned + activity;
+      const beforeCover = carriedIn + assigned + activity;
+      // A period that has not started gets no cover: its spending is not final and would lower today's pool.
+      const autoAssigned = state.autoCover && start <= today ? Math.max(0, -beforeCover) : 0;
+      const available = beforeCover + autoAssigned;
 
       state.previousAvailable = available;
       states.set(item.id, state);
@@ -239,6 +286,8 @@ export const foldPlan = ({
         sortOrder: item.sortOrder,
         categoryIds: membership.filter((entry) => entry.lineId === item.id).map((entry) => entry.categoryId),
         assigned,
+        autoAssigned,
+        autoCover: state.autoCover,
         assignedSource: override !== null ? 'override' : state.baselineSet ? 'baseline' : 'none',
         activity,
         carriedIn,
@@ -251,7 +300,7 @@ export const foldPlan = ({
       period,
       header: viewLines.reduce(
         (totals, line) => ({
-          totalAssigned: totals.totalAssigned + line.assigned,
+          totalAssigned: totals.totalAssigned + line.assigned + line.autoAssigned,
           totalActivity: totals.totalActivity + line.activity,
           totalAvailable: totals.totalAvailable + line.available,
           totalCarriedIn: totals.totalCarriedIn + line.carriedIn,

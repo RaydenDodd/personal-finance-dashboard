@@ -1,5 +1,5 @@
 import { ACCOUNT_TYPES, PAYMENT_TYPES, TRANSACTION_TRANSFER_NATURE, TRANSACTION_TYPES } from '@bt/shared/types';
-import type { ImportSource, TransactionLocation } from '@bt/shared/types';
+import type { ImportSource, OppositeLegDetails, TransactionLocation } from '@bt/shared/types';
 import { Money } from '@common/types/money';
 import * as Transactions from '@models/transactions.model';
 
@@ -8,7 +8,13 @@ import { SplitInput } from './splits/types';
 
 export type CreateTransactionParams = Omit<
   Transactions.CreateTransactionPayload,
-  'refAmount' | 'transferId' | 'currencyCode' | 'refCurrencyCode' | 'accountType' | 'paymentType'
+  | 'refAmount'
+  | 'transferId'
+  | 'currencyCode'
+  | 'refCurrencyCode'
+  | 'accountType'
+  | 'paymentType'
+  | 'definitionOwnerUserId'
 > & {
   /** Falls back to the account's `defaultPaymentType`, then `bankTransfer`. */
   paymentType?: PAYMENT_TYPES;
@@ -21,10 +27,8 @@ export type CreateTransactionParams = Omit<
   destinationAmount?: Money;
   destinationAccountId?: string;
   destinationTransactionId?: string;
-  refundsTxId?: string;
-  refundsSplitId?: string;
-  /** Share of the new refund tx linked to `refundsTxId`; omitted means the whole refund. */
-  refundsAmount?: Money;
+  /** Purchases the new refund pays back; an omitted `amount` means the whole refund (single target only). */
+  refundsTargets?: { txId: string; splitId?: string; amount?: Money }[];
   splits?: SplitInput[];
   tagIds?: string[];
   /**
@@ -51,6 +55,8 @@ export type CreateTransactionParams = Omit<
    * Set by incremental bank sync and imports; never by manual creation or historical backfill.
    */
   matchPlanned?: boolean;
+  /** Service-only, default true: lets an incoming bank row merge into a hand-typed row it reports. */
+  matchManual?: boolean;
   /**
    * Run the user's automations on a system-account row. Off by default so a hand-typed
    * entry is never overridden; API integrations posting bank data opt in per request.
@@ -63,6 +69,15 @@ export type CreateTransactionParams = Omit<
   importSource?: ImportSource.messageImport;
   /** The other accounts of a multi-account payment; the main row keeps `accountId` and `amount`. */
   paymentLegs?: PaymentLegParam[];
+  /** Loan payment in the loan currency only; omitted takes the loan's own setting when the payer owns the loan, else true. */
+  countPrincipalAsSpending?: boolean;
+  /**
+   * Interest part of a loan payment in the loan currency, stored on the loan leg. A value is refused
+   * on any other transaction and with `destinationTransactionId`.
+   */
+  loanInterest?: Money | null;
+  /** The other side's own details on a two-leg transfer; without it that side copies the main one. */
+  oppositeLeg?: OppositeLegDetails;
 };
 
 interface UpdateParams {
@@ -77,7 +92,8 @@ interface UpdateParams {
   transactionType?: TRANSACTION_TYPES;
   paymentType?: PAYMENT_TYPES;
   accountId?: string;
-  categoryId?: string;
+  /** `null` clears it, on a two-leg transfer only. */
+  categoryId?: string | null;
   transferNature?: TRANSACTION_TRANSFER_NATURE;
   /** `amount` undefined keeps the share of an existing link, null links the whole refund. */
   refundedByTxIds?: { txId: string; amount?: Money | null }[] | null;
@@ -88,6 +104,17 @@ interface UpdateParams {
   payeeLocked?: boolean;
   isPlanned?: boolean;
   excludeFromStats?: boolean;
+  linkedAssetId?: string | null;
+  /** Needs a link; a changed `linkedAssetId` resets it to false. */
+  excludeFromAssetTotals?: boolean;
+  /** Loan payment in the loan currency only: a cross-currency pair keeps true. */
+  countPrincipalAsSpending?: boolean;
+  /**
+   * Loan payment in the loan currency only; a value is refused on any other transaction and with
+   * `destinationTransactionId`. Omitted keeps the stored interest, `null` clears it. Moving the
+   * payment to a loan in another currency clears it.
+   */
+  loanInterest?: Money | null;
   /** `null` clears the stored metadata; both fields move together. */
   originalAmount?: Money | null;
   originalCurrencyCode?: string | null;
@@ -101,6 +128,8 @@ interface UpdateTransferParams {
   destinationAccountId?: string;
   transferNature?: TRANSACTION_TRANSFER_NATURE;
   transferId?: string;
+  /** The other side's own details; when sent, none of the main side's are copied onto it. */
+  oppositeLeg?: OppositeLegDetails;
   /**
    * Skip the per-leg loan overpay guard in `createOppositeTransaction`. Set
    * only by `linkLoanPayments`, which row-locks the loan and runs one aggregate

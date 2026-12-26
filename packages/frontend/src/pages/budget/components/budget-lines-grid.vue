@@ -33,6 +33,7 @@ import {
   PencilIcon,
   PlusIcon,
   SparklesIcon,
+  StickyNoteIcon,
   TargetIcon,
   Trash2Icon,
   XIcon,
@@ -53,6 +54,8 @@ import {
   goalStatusDisplay,
   groupLines,
   linePaceOf,
+  linesInGridOrder,
+  movableLines,
   periodProgress,
   sumLineTotals,
 } from '../helpers';
@@ -65,7 +68,8 @@ import DeleteLineDialog from './delete-line-dialog.vue';
 import GoalEditorDialog from './goal-editor-dialog.vue';
 import GoalPeekPopover from './goal-peek-popover.vue';
 import GroupNameDialog from './group-name-dialog.vue';
-import LineActionsMenu from './line-actions-menu.vue';
+import LineActionsMenu, { type LineAction } from './line-actions-menu.vue';
+import MoveMoneyDialog from './move-money-dialog.vue';
 import SuggestionWizard from './suggestion-wizard.vue';
 
 type GoalDisplay = ReturnType<typeof goalStatusDisplay> & {
@@ -132,6 +136,11 @@ const [DefineGoalButton, GoalButton] = createReusableTemplate<{
 }>({ inheritAttrs: false });
 const [DefineLineName, LineName] = createReusableTemplate<{
   line: BudgetPlanPeriodViewLine;
+  /** The narrow card shows the auto-cover badge in its caption row, where it cannot squeeze the name. */
+  card?: boolean;
+}>({ inheritAttrs: false });
+const [DefineAutoCoverBadge, AutoCoverBadge] = createReusableTemplate<{
+  line: BudgetPlanPeriodViewLine;
 }>({ inheritAttrs: false });
 const [DefineMobileCaption, MobileCaption] = createReusableTemplate<{
   line: BudgetPlanPeriodViewLine;
@@ -148,10 +157,14 @@ const [DefineGoalStatus, GoalStatus] = createReusableTemplate<{
 const { t } = useI18n();
 const queryClient = useQueryClient();
 const { addSuccessNotification, addInfoNotification } = useNotificationCenter();
-const { formatBaseCurrency, formatShortBaseCurrency } = useFormatCurrency();
+const { formatBaseCurrency, formatShortBaseCurrency, baseCurrencyDecimals } = useFormatCurrency();
 const { goalText } = useGoalText();
 
 const archivedLineIds = computed(() => new Set(props.archivedLines.map((line) => line.id)));
+const liveLines = computed(() =>
+  movableLines({ lines: linesInGridOrder({ view: props.view }), archivedIds: archivedLineIds.value }),
+);
+const isMoveOpen = ref(false);
 
 const selectedSet = computed(() => new Set(props.selectedIds));
 const allLineIds = computed(() => props.view.lines.map((line) => line.lineId));
@@ -211,7 +224,7 @@ const sections = computed(() => {
     ungrouped,
     groups: groups.map((section) => ({
       ...section,
-      totals: sumLineTotals({ lines: section.lines }),
+      totals: sumLineTotals({ lines: section.lines, decimals: baseCurrencyDecimals.value }),
     })),
   };
 });
@@ -271,15 +284,13 @@ const { isPending: isArchiving, mutate: archive } = useInvalidatingMutation({
   },
 });
 
-const pickMenuAction = ({
-  line,
-  action,
-}: {
-  line: BudgetPlanPeriodViewLine;
-  action: 'edit' | 'archive' | 'delete';
-}) => {
+const pickMenuAction = ({ line, action }: { line: BudgetPlanPeriodViewLine; action: LineAction }) => {
   if (action === 'edit') return emit('edit', line);
   targetLine.value = line;
+  if (action === 'move') {
+    isMoveOpen.value = true;
+    return;
+  }
   targetHasHistory.value = props.historyLineIds.has(line.lineId);
   if (action === 'archive') isArchiveOpen.value = true;
   else isDeleteOpen.value = true;
@@ -359,7 +370,7 @@ const archiveSelected = () => {
 <template>
   <div class="fields-plain">
     <DefineAssignTrigger v-slot="{ line, compact }">
-      <AssignPopover :plan-id="planId" :period-id="view.period.id" :line="line">
+      <AssignPopover :plan-id="planId" :period="view.period" :has-pool="!!view.pool" :line="line">
         <Button
           variant="field"
           :size="compact ? 'xs' : 'sm'"
@@ -435,16 +446,35 @@ const archiveSelected = () => {
       <BudgetLinePaceHint v-if="paceHint" :line="line" :days-left="daysLeft" />
     </DefineNameCell>
 
+    <DefineAutoCoverBadge v-slot="{ line }">
+      <span class="text-muted-foreground bg-muted shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums">
+        {{
+          line.autoAssigned > 0
+            ? $t('budgetPlans.grid.autoCoverAmountBadge', {
+                amount: formatShortBaseCurrency({ amount: line.autoAssigned }),
+              })
+            : $t('budgetPlans.grid.autoCoverBadge')
+        }}
+      </span>
+    </DefineAutoCoverBadge>
+
     <DefineMobileCaption v-slot="{ line, display }">
       <span class="text-muted-foreground mt-1 flex min-w-0 items-center justify-between gap-2 text-xs leading-4">
         <BudgetLineSpentText :line="line" class="truncate" />
+        <AutoCoverBadge v-if="line.autoCover" :line="line" />
         <GoalStatus v-if="display" :display="display" />
       </span>
     </DefineMobileCaption>
 
-    <DefineLineName v-slot="{ line }">
+    <DefineLineName v-slot="{ line, card }">
       <span class="flex items-center gap-2 leading-5">
         <span class="min-w-0 truncate text-sm font-semibold">{{ line.name }}</span>
+        <DesktopOnlyTooltip v-if="line.note" content-class-name="max-w-xs break-words whitespace-pre-wrap">
+          <span role="img" class="inline-flex shrink-0" :aria-label="$t('budgetPlans.panel.note.gridIcon')">
+            <StickyNoteIcon class="text-muted-foreground size-3.5" />
+          </span>
+          <template #content>{{ line.note }}</template>
+        </DesktopOnlyTooltip>
         <span
           v-if="!view.pool && line.assignedSource === 'override'"
           class="text-primary-text bg-primary/10 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
@@ -457,6 +487,7 @@ const archiveSelected = () => {
         >
           {{ $t(`budgetPlans.grid.carryBadge.${line.carryPolicy}`) }}
         </span>
+        <AutoCoverBadge v-if="line.autoCover && !card" :line="line" />
         <span
           v-if="archivedLineIds.has(line.lineId)"
           class="text-muted-foreground bg-muted rounded-full px-1.5 py-0.5 text-[10px] font-medium"
@@ -630,7 +661,7 @@ const archiveSelected = () => {
         </span>
 
         <span v-if="archivedLineIds.has(line.lineId)" />
-        <LineActionsMenu v-else @pick="(action) => pickMenuAction({ line, action })" />
+        <LineActionsMenu v-else :can-move="liveLines.length > 1" @pick="(action) => pickMenuAction({ line, action })" />
       </div>
     </DefineLineRow>
 
@@ -652,7 +683,7 @@ const archiveSelected = () => {
         />
         <SelectTrigger :line="line" :toggle="selectMode">
           <span class="flex min-w-0 items-center gap-3">
-            <span class="min-w-0 flex-1"><LineName :line="line" /></span>
+            <span class="min-w-0 flex-1"><LineName :line="line" card /></span>
             <span :class="cn(MOBILE_ASSIGNED_CLASS, 'text-muted-foreground text-sm')">
               {{ formatShortBaseCurrency({ amount: line.assigned }) }}
             </span>
@@ -803,7 +834,7 @@ const archiveSelected = () => {
             />
             <GroupControls :group="section.group" />
             <span class="text-right tabular-nums">{{
-              formatShortBaseCurrency({ amount: section.totals.assigned })
+              formatShortBaseCurrency({ amount: section.totals.assigned + section.totals.autoAssigned })
             }}</span>
             <span class="text-muted-foreground text-right tabular-nums">{{
               formatShortBaseCurrency({ amount: section.totals.activity })
@@ -882,7 +913,9 @@ const archiveSelected = () => {
               <span class="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
                 {{ $t('budgetPlans.grid.assigned') }}
               </span>
-              <span>{{ formatShortBaseCurrency({ amount: section.totals.assigned }) }}</span>
+              <span>{{
+                formatShortBaseCurrency({ amount: section.totals.assigned + section.totals.autoAssigned })
+              }}</span>
             </span>
             <span :class="cn(MOBILE_AVAILABLE_CLASS, 'flex flex-col')">
               <span class="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
@@ -973,6 +1006,8 @@ const archiveSelected = () => {
       :is-archiving="isArchiving"
       @archive="archiveTargetLine"
     />
+
+    <MoveMoneyDialog v-model:open="isMoveOpen" :plan-id="planId" :view="view" :lines="liveLines" :line="targetLine" />
 
     <GroupNameDialog v-model:open="isGroupDialogOpen" :plan-id="planId" :group="targetGroup" />
 

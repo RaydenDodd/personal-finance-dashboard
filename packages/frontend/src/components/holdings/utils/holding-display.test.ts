@@ -1,6 +1,14 @@
-import type { HoldingModel } from '@bt/shared/types/investments';
+import { type HoldingModel, SECURITY_PROVIDER } from '@bt/shared/types/investments';
 
-import { groupHoldings, isClosedPosition, isPriceStale, sortHoldings } from './holding-display';
+import {
+  getHoldingWeights,
+  getPrice,
+  groupHoldings,
+  isClosedPosition,
+  isPriceStale,
+  isValuedAtCost,
+  sortHoldings,
+} from './holding-display';
 
 const makeHolding = (overrides: Partial<HoldingModel> & { symbol?: string }): HoldingModel => {
   const { symbol, ...rest } = overrides;
@@ -42,6 +50,21 @@ describe('isClosedPosition', () => {
   });
 });
 
+describe('getPrice', () => {
+  it('tells a missing price from a price of 0, whatever the market value', () => {
+    expect(getPrice(makeHolding({ quantity: '10', marketValue: '1000' }))).toBeNull();
+    expect(getPrice(makeHolding({ quantity: '10', latestPrice: '0.0000000000' }))).toBe(0);
+  });
+});
+
+describe('isValuedAtCost', () => {
+  it('needs an open position without a price; a price of 0 is still a price', () => {
+    expect(isValuedAtCost({ holding: makeHolding({ quantity: '10' }) })).toBe(true);
+    expect(isValuedAtCost({ holding: makeHolding({ quantity: '10', latestPrice: '0.0000000000' }) })).toBe(false);
+    expect(isValuedAtCost({ holding: makeHolding({ quantity: '0' }) })).toBe(false);
+  });
+});
+
 describe('isPriceStale', () => {
   const now = new Date('2026-09-21T12:00:00Z');
   const stale = (overrides: Partial<HoldingModel>) => isPriceStale({ holding: makeHolding(overrides), now });
@@ -52,6 +75,12 @@ describe('isPriceStale', () => {
 
   it('tolerates a long weekend plus the EOD lag', () => {
     expect(stale({ quantity: '10', priceDate: new Date('2026-09-17T00:00:00Z') })).toBe(false);
+  });
+
+  it('gives a hand-entered price 30 days', () => {
+    const security = { providerName: SECURITY_PROVIDER.custom } as HoldingModel['security'];
+    expect(stale({ quantity: '10', security, priceDate: new Date('2026-08-23T00:00:00Z') })).toBe(false);
+    expect(stale({ quantity: '10', security, priceDate: new Date('2026-08-20T00:00:00Z') })).toBe(true);
   });
 
   it('accepts the ISO string the API actually sends', () => {
@@ -95,6 +124,30 @@ describe('sortHoldings', () => {
       'C',
       'A',
       'B',
+    ]);
+  });
+
+  it('sorts by the base-currency value across currencies', () => {
+    const holdings = [
+      makeHolding({ symbol: 'JPY', currencyCode: 'JPY', marketValue: '100000', refMarketValue: '700' }),
+      makeHolding({ symbol: 'USD', marketValue: '1000', refMarketValue: '1000' }),
+    ];
+
+    expect(sortHoldings({ holdings, sortKey: 'value', sortDir: 'asc' }).map((h) => h.security?.symbol)).toEqual([
+      'JPY',
+      'USD',
+    ]);
+  });
+
+  it('prefers the display-currency value when present', () => {
+    const holdings = [
+      makeHolding({ symbol: 'A', marketValue: '100', refMarketValue: '100', displayMarketValue: '900' }),
+      makeHolding({ symbol: 'B', marketValue: '500', refMarketValue: '500', displayMarketValue: '450' }),
+    ];
+
+    expect(sortHoldings({ holdings, sortKey: 'value', sortDir: 'asc' }).map((h) => h.security?.symbol)).toEqual([
+      'B',
+      'A',
     ]);
   });
 
@@ -180,5 +233,39 @@ describe('groupHoldings', () => {
 
     expect(justAdded.map((h) => h.security?.symbol)).toEqual(['NEW']);
     expect(active.map((h) => h.security?.symbol)).toEqual(['SONY']);
+  });
+});
+
+describe('getHoldingWeights', () => {
+  it('weighs holdings by their base-currency market value', () => {
+    const weights = getHoldingWeights({
+      holdings: [
+        makeHolding({ symbol: 'A', refMarketValue: '300' }),
+        makeHolding({ symbol: 'B', refMarketValue: '100' }),
+        makeHolding({ symbol: 'C' }),
+      ],
+    });
+
+    expect(weights.get('A')).toBe(0.75);
+    expect(weights.get('B')).toBe(0.25);
+    expect(weights.get('C')).toBeNull();
+  });
+
+  it('leaves a priced holding whose base value failed to convert out of the total', () => {
+    const weights = getHoldingWeights({
+      holdings: [
+        makeHolding({ symbol: 'A', marketValue: '300', refMarketValue: '300' }),
+        makeHolding({ symbol: 'B', marketValue: '100', refMarketValue: '100' }),
+        makeHolding({ symbol: 'C', marketValue: '500', refMarketValue: '0' }),
+      ],
+    });
+
+    expect(weights.get('A')).toBe(0.75);
+    expect(weights.get('B')).toBe(0.25);
+    expect(weights.get('C')).toBeNull();
+  });
+
+  it('returns zero weights when every value is zero', () => {
+    expect(getHoldingWeights({ holdings: [makeHolding({ symbol: 'A', refMarketValue: '0' })] }).get('A')).toBe(0);
   });
 });

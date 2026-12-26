@@ -1,6 +1,7 @@
 import { FEATURES } from '@bt/shared/types';
 import connectProvider from '@controllers/bank-data-providers/connections/connect-provider';
 import connectSelectedAccounts from '@controllers/bank-data-providers/connections/connect-selected-accounts';
+import discardEmptyConnection from '@controllers/bank-data-providers/connections/discard-empty-connection';
 import disconnectProvider from '@controllers/bank-data-providers/connections/disconnect-provider';
 import getConnectionDetails from '@controllers/bank-data-providers/connections/get-connection-details';
 import getSyncJobProgress from '@controllers/bank-data-providers/connections/get-sync-job-progress';
@@ -16,6 +17,7 @@ import updateConnectionDetails from '@controllers/bank-data-providers/connection
 import listBanks from '@controllers/bank-data-providers/enablebanking/list-banks';
 import listCountries from '@controllers/bank-data-providers/enablebanking/list-countries';
 import oauthCallback from '@controllers/bank-data-providers/enablebanking/oauth-callback';
+import createPlaidLinkToken from '@controllers/bank-data-providers/plaid/create-link-token';
 import * as providersController from '@controllers/bank-data-providers/providers.controller';
 import checkSync from '@controllers/bank-data-providers/sync/check-sync';
 import getSyncStatus from '@controllers/bank-data-providers/sync/get-sync-status';
@@ -60,6 +62,13 @@ router.post(
   checkBaseCurrencyLock,
   attachPsuContext,
   reauthorizeConnection,
+);
+router.post(
+  '/connections/:connectionId/discard-empty',
+  requireFeature(FEATURES.bank_providers),
+  blockDemoUsers,
+  checkBaseCurrencyLock,
+  discardEmptyConnection,
 );
 router.patch(
   '/connections/:connectionId',
@@ -155,6 +164,14 @@ router.post(
   checkBaseCurrencyLock,
   attachPsuContext,
   oauthCallback,
+);
+
+router.post(
+  '/plaid/link-token',
+  requireFeature(FEATURES.bank_providers),
+  blockDemoUsers,
+  checkBaseCurrencyLock,
+  createPlaidLinkToken,
 );
 
 export default router;

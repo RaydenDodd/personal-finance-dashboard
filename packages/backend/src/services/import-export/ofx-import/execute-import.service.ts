@@ -17,13 +17,11 @@ import { UnexpectedError, ValidationError } from '@js/errors';
 import { logger } from '@js/utils/logger';
 import * as Accounts from '@models/accounts.model';
 import { addUserCurrencies } from '@services/currencies/add-user-currency';
+import { lockImportTargets, mayConfirmPlan } from '@services/import-export/core/assert-import-target-sync-settled';
 import {
-  assertBankLinksUnchanged,
-  dropFromBankSeam,
-  excludeSeamAccounts,
-  linkedAccountIdByName,
-  loadSeamStarts,
-} from '@services/import-export/core/bank-seam';
+  getAccountDecimals,
+  roundToAccountDecimals,
+} from '@services/import-export/core/duplicates/get-account-decimals';
 import { type OpenImportBatch, withImportBatchRecord } from '@services/import-export/core/import-batch-record';
 import { partitionReconcileAccounts } from '@services/import-export/core/partition-reconcile-accounts';
 import { startBalanceReconciliation } from '@services/import-export/core/reconcile-account-balances';
@@ -38,12 +36,13 @@ import {
   recordImportFailure,
   recordImportSuccess,
 } from '@services/import-export/ms-money-import/import-error-collector';
+import { enqueueTransactionsForReview } from '@services/review/enqueue-transactions';
 import { createTransaction } from '@services/transactions';
 import { selectAccountsWithPlannedRows } from '@services/transactions/planned-matching';
 import { UniqueConstraintError } from 'sequelize';
 import { v4 as uuidv4 } from 'uuid';
 
-import { findTransactionsByOriginalIds } from './detect-duplicates.service';
+import { findTransactionsByOriginalIds, originalIdKeysOf } from './detect-duplicates.service';
 import { deleteOfxUpload, readOfxUpload } from './upload-cache';
 
 function resolveAccountCategory({ statementType, accountType }: { statementType: string; accountType: string }) {
@@ -152,7 +151,6 @@ async function executeOfxImportImpl({
     transactionsImported: 0,
     duplicatesSkipped: 0,
     merged: 0,
-    skippedAfterBankSeam: 0,
     errors: [],
     accountBalanceChanges: [],
   };
@@ -166,11 +164,6 @@ async function executeOfxImportImpl({
     (account) => accountMapping[account.sourceAccountKey]!.action === 'link-existing',
   ).length;
 
-  const { seamStartByName, seamStartByAccountId } = await loadSeamStarts({
-    userId,
-    accountIdByName: linkedAccountIdByName({ accountMapping: mappingWithoutSkipped }),
-  });
-
   const fxDate = parsed.dateRange ? new Date(parsed.dateRange.from) : new Date();
   const { accountNameToId: accountIdByKey, accountsCreated } = await createAccountsIfNeeded({
     userId,
@@ -183,7 +176,6 @@ async function executeOfxImportImpl({
       return mapping?.action === 'create-new' ? mapping.name : accountByKey.get(key)!.suggestedLocalName;
     },
     resolveAccountCategory: (key) => resolveAccountCategory(accountByKey.get(key)!),
-    allowSeamTargets: true,
   });
   summary.accountsCreated = accountsCreated;
 
@@ -196,20 +188,15 @@ async function executeOfxImportImpl({
     importDetails,
     createdAccountIds: createdAccounts.map((account) => account.accountId),
   });
-  await assertBankLinksUnchanged({ userId, accountIds: capturedAccountIds, seamStartByAccountId });
+  const seamStartByAccountId = await lockImportTargets({ userId, accountIds: capturedAccountIds });
   const reconciler = await startBalanceReconciliation({ userId, accountIds: capturedAccountIds });
-  const plannedAccountIds = await selectAccountsWithPlannedRows({
-    accountIds: excludeSeamAccounts({ accountIds: capturedAccountIds, seamStartByAccountId }),
-  });
+  // Every amount is rounded to its account currency's decimals before it is written and tallied, so
+  // the tally that `finalize` undoes is what the rows stored.
+  const decimalsByAccountId = await getAccountDecimals({ accountIds: accountIdByKey.values() });
+  const plannedAccountIds = await selectAccountsWithPlannedRows({ accountIds: capturedAccountIds });
 
   const skipSet = new Set(skipDuplicateIndices);
-  const importableRows = parsed.transactions.filter((tx) => !skippedKeys.has(tx.sourceAccountKey));
-  const { rows, droppedCount } = dropFromBankSeam({
-    seamStartByName,
-    rows: importableRows.map((tx) => ({ ...tx, accountName: tx.sourceAccountKey })),
-    transfers: [],
-  });
-  summary.skippedAfterBankSeam = droppedCount;
+  const rows = parsed.transactions.filter((tx) => !skippedKeys.has(tx.sourceAccountKey));
   const rowsToWrite = rows.filter((tx) => !skipSet.has(tx.rowIndex));
   if (onProgress) await onProgress(0, rowsToWrite.length);
 
@@ -221,7 +208,7 @@ async function executeOfxImportImpl({
 
   const originalIds = rowsToWrite.map((tx) => tx.sourceTransactionKey).filter((id): id is string => Boolean(id));
   const existingIdRows = originalIds.length > 0 ? await findTransactionsByOriginalIds({ userId, originalIds }) : [];
-  const existingKeys = new Set(existingIdRows.map((tx) => `${tx.accountId}:${tx.originalId}`));
+  const existingKeys = new Set(existingIdRows.flatMap((transaction) => originalIdKeysOf({ transaction })));
 
   let processedCount = 0;
   let failureTally = createImportFailureTally();
@@ -240,7 +227,7 @@ async function executeOfxImportImpl({
     }
 
     try {
-      const amount = Money.fromDecimal(tx.amount).abs();
+      const amount = roundToAccountDecimals({ decimalsByAccountId, accountId, amount: tx.amount }).abs();
       const result = await createTransaction({
         userId,
         accountId,
@@ -263,7 +250,8 @@ async function executeOfxImportImpl({
             referenceNumber: tx.referenceNumber,
           },
         },
-        matchPlanned: plannedAccountIds.has(accountId),
+        matchPlanned:
+          plannedAccountIds.has(accountId) && mayConfirmPlan({ seamStartByAccountId, accountId, time: tx.date }),
       });
 
       reconciler.recordRow({
@@ -290,6 +278,8 @@ async function executeOfxImportImpl({
         const message = error instanceof Error ? error.message : 'Unknown error';
         for (const rowIndex of decision.retainedRowIndices) summary.errors.push({ rowIndex, error: message });
         if (decision.shouldAbort) {
+          // The rows saved so far stay, and a retry skips them as duplicates.
+          await enqueueTransactionsForReview({ userId, transactionIds: summary.newTransactionIds });
           throw new UnexpectedError({ message: buildSystemicFailureMessage({ lastError: error }) });
         }
       }
@@ -320,6 +310,7 @@ async function executeOfxImportImpl({
   } catch (error) {
     logger.error({ message: '[OFX import] Failed to delete cached upload', error: error as Error });
   }
+  await enqueueTransactionsForReview({ userId, transactionIds: summary.newTransactionIds });
   return summary;
 }
 

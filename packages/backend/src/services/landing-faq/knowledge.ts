@@ -1,8 +1,25 @@
 import { COMMUNITY_LOCALES, LOCALE_NAMES, SUPPORTED_LOCALES, type SupportedLocale } from '@bt/shared/i18n/locales';
 import { PLANNED_MATCH_WINDOW_DAYS } from '@bt/shared/types';
+import { isPremiumOnSale } from '@services/billing/premium-sale';
 
 const languageList = (locales: SupportedLocale[]) =>
   new Intl.ListFormat('en', { type: 'conjunction' }).format(locales.map((l) => LOCALE_NAMES[l].english));
+
+const PREMIUM_FEATURES = `Bank sync we run for you, for banks in the EU and the UK: no API keys and no provider subscription to pay (you still
+  sign in to the bank through our partner's page). 2 bank connections included with unlimited accounts each.
+  Higher AI usage cap, 10 household seats. Real-time security prices are coming later.`;
+
+const PREMIUM_PRICING = isPremiumOnSale()
+  ? `- Premium: $80/year or $12/month. Everything in Plus. ${PREMIUM_FEATURES} Bought on the web
+  only, not in the iOS app. Sales, promo codes and Early Adopter discounts do not apply to it.
+  During the 40-day trial, Premium's bank sync can be tried once for 14 days with 1 bank. This needs a card,
+  and it renews as Premium at the monthly or yearly price picked at the start unless cancelled in time.`
+  : `- Premium: planned, not for sale yet. Planned price $80/year or $12/month. ${PREMIUM_FEATURES}
+  Leave an email with "Get early access" on the pricing section to hear when it opens.`;
+
+const BANK_TRIAL_CARD_NOTE = isPremiumOnSale()
+  ? ' The optional 14-day trial of Premium bank sync is separate and does need a card (see Premium).'
+  : '';
 
 /**
  * Everything the landing FAQ assistant may state as fact. The model is told to answer from
@@ -20,28 +37,28 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 
 ## Plans and pricing (cloud)
 
-- 40-day free trial. No card needed to start, so nothing is charged when it ends. The trial gives
+- 40-day free trial. No card needed to start, so nothing is charged when it ends.${BANK_TRIAL_CARD_NOTE} The trial gives
   every Plus feature (bank sync and AI on our key included) and 5 seats. One exception: restoring
   a backup needs a paid plan. Backup export works during the trial.
 - After the trial without a subscription, after cancelling, or after failed payments, the account
   turns read-only: you can sign in, view and export data, or delete the account. Nothing is deleted.
-- There is no free cloud plan, only the trial. Self-hosting is free forever with every feature.
+- There is no free cloud plan, only the trial. Self-hosting is free forever with every
+  feature except the bank sync we run for Premium.
 - Essential: $30/year or $5/month. Manual tracking, imports (CSV, OFX, YNAB, Wallet, MS Money),
   budgets, savings goals, investments, loans, vehicles, venture, reports, backup export and restore, AI features
   with your own API key, MCP server for AI agents, 2 household seats. No bank sync.
 - Plus: $55/year or $8/month. Everything in Essential, plus bank sync, AI features on our key
-  with no setup, 5 household seats.
-- Premium: planned, not for sale yet. Planned price $80/year or $12/month. Bank sync we run for
-  you: no API keys and no provider subscription to pay (you still sign in to the bank through our
-  partner's page). 2 bank connections included with unlimited accounts each, extra banks
-  $2/month. Real-time security prices, higher AI usage cap, 10 household seats. Leave an email
-  with "Get early access" on the pricing section to hear when it opens.
+  with no setup, the FIRE planner, custom currencies, custom investments, 5 household seats.
+${PREMIUM_PRICING}
 - Seats are fixed per plan and cannot be bought one by one. At the limit, new invitations are
   blocked until you upgrade.
-- Switching monthly to yearly or Essential to Plus: Settings > Plan & billing opens the Stripe
+- Switching monthly to yearly or to a higher plan: Settings > Plan & billing opens the Stripe
   billing portal, which shows the charge or credit before you confirm.
 - Prices are in USD. Taxes are calculated at checkout. Cancel anytime.
-- Promo codes can be entered at checkout. No lifetime deal. "Early Adopter" is a grant for
+- Essential for life: $60 once instead of a subscription, bought on the web. Never renewed or
+  charged again. It covers the features Essential has on the purchase date, with their fixes and
+  improvements, for as long as the cloud service runs. Plus and Premium have no lifetime option.
+- Promo codes can be entered at checkout. "Early Adopter" is a free grant for
   accounts that existed before paid plans launched; new signups cannot get it.
 
 ## Payments, taxes, refunds
@@ -54,13 +71,17 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 
 ## Bank connections
 
-- Bank sync is part of Plus (also in the trial and on self-hosted). Essential does not include it.
+- Bank sync through your own provider account is part of Plus (also in the trial and on self-hosted).
+  Essential does not include it. Bank sync we run for you is part of Premium only (see Premium).
 - Providers by region: Monobank (Ukraine). LunchFlow (US, Canada, EU, UK, Australia, New Zealand
   and more countries worldwide). SimpleFIN (US, Canada). Walutomat (Poland). Akahu (New Zealand).
 - LunchFlow and SimpleFIN are separate paid services: you open an account with them and pay them
   directly, on top of Plus. Monobank, Walutomat and Akahu (your own accounts, via a personal app)
   cost nothing extra.
-- Banks in the EU, the UK and any other country not named above connect through LunchFlow. To
+- Self-hosted only: Plaid (US, Canada). The server owner creates a Plaid account and adds its
+  keys to the server's .env; everyone on that install can then connect banks through it. Plaid's
+  own terms and pricing apply. Plaid is not available on the cloud.
+- On Plus, banks in the EU, the UK and any other country not named above connect through LunchFlow. To
   see whether a country or one specific bank is covered, search LunchFlow's coverage list:
   https://www.lunchflow.app/coverage
 - Read-only: sync can view accounts, balances and transactions. It can never move money.
@@ -69,12 +90,13 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 - Sync runs automatically while you use the app, at most once every 12 hours, and you can start a
   sync by hand anytime. Balances update with every sync.
 - History on first connect: 12 months with Walutomat, about 6 months with SimpleFIN, 31 days with
-  Monobank (Monobank's own limit), up to about 2 years with Akahu (its 730-day limit), and
+  Monobank (Monobank's own limit), up to about 2 years with Akahu (its 730-day limit) and Plaid, and
   whatever LunchFlow has already collected for LunchFlow.
 - A broken connection is flagged and you reconnect it.
 - You can connect several banks, providers and countries at once, and several accounts per bank.
 - Bank-synced transactions: category, note, tags, payee and splits are editable; amount, date,
-  type and account are locked.
+  type and account are locked. Transactions you add yourself to a bank-connected account stay fully
+  editable at any date, but your bank keeps setting the account's balance.
 - Not supported: PayPal, Stripe or broker connections.
 - If a bank is missing: import CSV, OFX/QFX or statement files instead.
 
@@ -88,6 +110,12 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 - Paste a bank statement or an email and AI turns it into transactions.
 - Export everything to CSV or Excel: transactions, accounts, categories, tags, payees, budgets,
   subscriptions, templates and investments. Full backup export and restore too.
+- Automatic backups (cloud only): a backup is saved every night after a day the account was used,
+  and the latest 7 are kept under Settings > Security > Backup & restore, where each can be
+  downloaded or restored. Before a restore from that list, the current data is saved as a
+  "Before restore" backup. Restoring needs a paid plan; when a plan ends no new backups are made,
+  but the stored ones stay downloadable. Attachments are not in backups. Self-hosted servers do
+  not make automatic backups: the operator schedules pg_dump and the attachments copy.
 
 ## Budgets
 
@@ -111,8 +139,14 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 - Budgeting is included in Essential and Plus. The Early Adopter grant does not include it:
   early adopters can try it for 40 days from their first budget, then the budget turns read-only
   until they subscribe.
-- Not supported today: zero-based budgeting with a "Ready to Assign" pool, balance forecasts,
-  "safe to spend", percentage rules like 50/30/20, budgets by tag or payee.
+- Zero-based budgeting: turn on "Fund from a pool" (off by default) and income goes into "Ready to
+  assign", from which you hand it out to lines. It turns red when you assign more than you have, and
+  "Fix this" takes money back from lines. You can assign ahead to later periods, count expected
+  recurring income, and turn on a nudge to keep it at 0. It never blocks anything.
+- Cash forecast: the budget's side panel projects the closing balance of the budget's accounts at the
+  end of the current period from recurring income, bills still due and money assigned but not spent.
+  It also lists scheduled payments and which lines cannot cover them. Current period only.
+- Not supported today: "safe to spend", percentage rules like 50/30/20, budgets by tag or payee.
 - Debt payoff: the Loans feature projects the payoff date and remaining balance.
 
 ## Savings goals
@@ -120,8 +154,9 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 - A goal is a target amount, in any currency, with an optional target date. It lives on its own
   Goals page (sidebar, Planned > Goals), separate from budgets.
 - Progress is read from real account balances; goals never move money or create transactions.
-  Each linked account counts by a percentage share of its balance (minus its credit limit,
-  never below 0). One account can back several goals, but its shares across active and paused
+  Each linked account counts by a fixed amount ("$3,000 of this account") or by a percentage share
+  of its balance (minus its credit limit, never below 0). Fixed amounts come out first and shares
+  split what is left. One account can back several goals, but its shares across active and paused
   goals cannot pass 100%. Archiving a goal frees its shares; pausing keeps them.
 - Accounts that can back a goal: your own general, cash, current, savings, investment and crypto
   accounts. Not credit cards, overdrafts, loans, vehicles or accounts shared with you. On
@@ -138,8 +173,7 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 - Goals are included in Essential and Plus (and the 40-day trial). The Early Adopter grant does
   not include them: early adopters can start a 14-day goals trial from the Goals page. No limit on
   the number of goals.
-- Not supported: portfolios as goal sources, fixed-amount earmarks ("$3,000 of this account"),
-  moving money into a goal, investment growth projections.
+- Not supported: portfolios as goal sources, moving money into a goal, investment growth projections.
 
 ## Transactions
 
@@ -156,11 +190,11 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
   payments send reminders in the app and by email.
 - Planned transactions: mark an income or expense as planned for money you expect to move. A plan
   does not count in the balance, budgets or reports until confirmed; accounts show the balance
-  with pending plans added. On a manual account you confirm a plan by hand. A bank sync, or a
+  with pending plans added. You can confirm a plan by hand. A bank sync, or a
   CSV, OFX, Wallet, MS Money or statement import, confirms it by itself: a transaction on the same
   account with the same type, currency and amount, within ${PLANNED_MATCH_WINDOW_DAYS} days of the
-  plan's date, merges into the plan instead of adding a duplicate. On a bank-connected account
-  only the sync can confirm a plan, and the first sync after connecting does not merge. YNAB
+  plan's date, merges into the plan instead of adding a duplicate. The first sync after connecting
+  does not merge. YNAB
   imports do not merge. Each plan is one transaction; for repeating payments use subscriptions.
   Only the account owner can create plans; transfers and loan or vehicle accounts cannot be planned.
 - Not supported: hiding a single transaction from reports (a whole account can be excluded),
@@ -169,15 +203,25 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 ## Accounts, currencies, net worth
 
 - Account types: general, cash, current account, credit card (with credit limit), savings, bonus,
-  insurance, investment, loan, overdraft, crypto, vehicle. Accounts can be archived.
+  insurance, investment, loan, overdraft, crypto, vehicle, asset. Accounts can be archived.
 - Correct any account balance to a target value, backdated too.
 - About 158 fiat currencies with automatic exchange rates. Each transaction is converted at the
-  rate of its own date. Crypto is tracked as an investment holding, not as an account currency.
-- Net worth: cash, investments, vehicles, venture deals and loans on one chart in your base
+  rate of its own date.
+- Custom currencies (Plus, the trial and self-hosted): define any unit that is not an ISO currency,
+  such as USDT, BTC or loyalty points, with 0 to 8 decimals, and use it for accounts and
+  transactions. Its rate is typed by hand, pegged to an ISO currency, or fetched from CoinGecko or
+  from your own HTTP endpoint. Private to your account. Without Plus you cannot add new ones, but
+  the ones you have keep working. The Early Adopter grant does not include them.
+- Crypto can be tracked as an investment holding, or as an account in a custom currency.
+- Net worth: cash, investments, vehicles, real estate and valuables, venture deals and loans on one chart in your base
   currency, filterable by asset type and period.
-- Loans you owe: mortgage, auto, student, personal, with a projected payoff date, the interest still to pay, and a balance projection chart. No amortization table and no principal/interest split per payment.
+- Loans you owe: mortgage, auto, student, personal, with a projected payoff date, the interest still to pay, and a balance projection chart. Each payment can be split into principal, interest and other charges. No amortization table.
 - Vehicles with depreciation. Venture and private deals.
-- Not supported: a real-estate asset type, tracking money you lent to someone.
+- Real estate and valuables: an "Asset" account for a home, land, jewellery, art and similar. You set
+  its value on any date and it keeps a value history. Optional purchase details show the gain, a
+  linked loan shows your equity, and rent, taxes and repairs can be linked to it. Bank-synced or
+  imported transactions cannot go into it, and it cannot back a goal.
+- Not supported: automatic real-estate valuation, tracking money you lent to someone.
 
 ## Investments
 
@@ -185,7 +229,15 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
   method), realized and unrealized return per holding, dividends, several portfolios.
 - Stock and ETF prices update once a day, crypto hourly. Nothing is real-time. Non-US listings
   often work, including European UCITS ETFs, but coverage of a given exchange is not guaranteed.
-- Not supported: connecting a broker or crypto exchange, bonds, options, mutual funds.
+- Custom investments (Plus, the trial and self-hosted): add anything the symbol search cannot find,
+  such as a private fund, a mutual or pension fund, a bond or unlisted employer stock. You enter its
+  prices by hand or upload them as a CSV of dates and prices; they never update automatically. With
+  no price yet, the holding is valued at what you paid. Buys, sells and dividends work as for any
+  holding. Managed in Settings > Custom investments, private to your account. Without Plus you
+  cannot create new ones, but the ones you have keep working. The Early Adopter grant does not
+  include them.
+- Not supported: connecting a broker or crypto exchange, options, automatic prices for bonds and
+  mutual funds.
 
 ## Reports and dashboard
 
@@ -206,14 +258,19 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 
 - Web app, plus an iPhone app in public beta on TestFlight: anyone can join at
   https://testflight.apple.com/join/tm5q4V5H. It is not on the App Store yet, with no release date.
+  The iPhone app works with the cloud and with a self-hosted server (see Self-hosting).
   No Android or desktop app. The web app can be added to a phone home screen as a PWA, but has no
   offline mode.
 - Languages: ${languageList(Object.values(SUPPORTED_LOCALES))}. ${languageList([...COMMUNITY_LOCALES])}
   are community translations. Dark mode is supported.
-- Sign in with email and password, Google, GitHub or passkeys. You can see and log out active
+- Sign in with email and password, Apple, Google, GitHub or passkeys. You can see and log out active
   sessions.
-- Not supported: Apple sign-in, two-factor authentication, changing the account email, push or
-  Telegram notifications.
+- Notifications: in the app, by email, as push in the iPhone app, and as browser notifications that
+  arrive even when MoneyMatter is closed. Payment reminders, watchlist price alerts, unrealized loss
+  alerts and invitations can be sent this way. Turn browser notifications on per device in Settings >
+  Notifications; on an iPhone or iPad they need the web app added to the Home Screen. On self-hosted
+  they need a VAPID key pair in the server's .env.
+- Not supported: two-factor authentication, changing the account email, Telegram notifications.
 - Delete your account yourself in Settings > Security. It removes your data and cancels any
   subscription.
 
@@ -235,7 +292,10 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
   delete. It signs in through OAuth (no API tokens) and access can be revoked in settings.
 - Connect it from Settings > AI > Connectors (MCP), with guided setup for Claude and ChatGPT. It
   works on self-hosted too.
-- Not supported: a public REST API, an SDK, webhooks.
+- Zapier: start a Zap on a new transaction, or create a transaction from another app.
+- REST API: a small OAuth 2.0 API to read accounts, categories and transactions and to create
+  transactions. Docs: https://docs.moneymatter.app/integrations/zapier/
+- Not supported: an SDK, webhooks.
 
 ## Security and privacy
 
@@ -249,7 +309,7 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 
 ## Self-hosting
 
-- Same app as the cloud, free, every feature unlocked, no plans or trial. Deployed with Docker
+- Same app as the cloud, free, every feature unlocked except the bank sync we run for Premium, no plans or trial. Deployed with Docker
   Compose. Runs on a $5 VPS. 2 GB RAM minimum. Published images are amd64 and arm64, so ARM
   hosts such as an ARM VPS or a Raspberry Pi on a 64-bit OS run them directly, no build from
   source needed.
@@ -260,7 +320,15 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
 - Exchange rates and stock prices work without any API key. Crypto prices need your own CoinGecko
   key. AI, merchant logos, email and Google or GitHub sign-in are optional and use your own keys.
   Without email set up, invitation links are shared by hand.
-- Bank sync works on self-hosted with your own provider accounts.
+- Bank sync works on self-hosted with your own provider accounts. Self-hosted installs can also
+  add Plaid for banks in the US and Canada, using the server owner's Plaid keys.
+- The iPhone app can connect to a self-hosted server: on its sign-in screen, next to "Self-hosted?",
+  tap "Connect to your server" and enter the server's address. The address must use https:// with a
+  certificate the iPhone trusts, and the server must run version 0.34.5 or newer. Push
+  notifications and passkeys do not work in the app on a self-hosted server.
+- Using the iPhone app with a self-hosted server is free while the app is in beta on TestFlight.
+  Once it is released on the App Store, this will need a one-time payment, not a subscription. The
+  price is not announced yet. The self-hosted server and its web app stay free.
 - Up to 10 users per instance. Sign-ups can be capped or closed.
 - Update with "docker compose pull" then "docker compose up -d". Back up with pg_dump plus the
   attachments volume; the same backup moves you to another server. Releases are tagged on GitHub
@@ -318,8 +386,8 @@ developer, in the open. Source: https://github.com/letehaha/moneymatter
   separate transactions. A transfer between two currencies keeps the same number on both sides.
 - Not supported: .tsv files. YNAB exports tab-separated files instead of CSV for currencies that
   use a decimal comma. (Checked October 2026.)
-- If you budget the zero-based way with Ready to Assign, YNAB is the better fit. MoneyMatter has
-  category lines with rollover and goals, but no Ready to Assign.
+- Zero-based budgeting works in MoneyMatter too: turn on "Fund from a pool" to get Ready to assign,
+  next to lines with rollover and goals. It is off by default.
 - Full comparison: https://moneymatter.app/alternatives/ynab
 
 ## Moving from Microsoft Money

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DashboardWidgetConfig, UserSettingsSchema } from '@/api/user-settings';
+import type { PageWidgetConfig, UserSettingsSchema } from '@/api/user-settings';
 import { DEFAULT_DASHBOARD_LAYOUT, WIDGET_REGISTRY } from '@/components/widgets/widget-registry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, ref } from 'vue';
@@ -15,7 +15,7 @@ const settings = ref<UserSettingsSchema | null>(null);
 const patchAsync = vi.fn();
 vi.mock('@/composable/data-queries/user-settings', () => ({ useUserSettings: () => ({ data: settings, patchAsync }) }));
 vi.mock('@/lib/posthog', () => ({ trackAnalyticsEvent: vi.fn() }));
-import { useDashboardLayout } from '@/pages/dashboard/composables/use-dashboard-layout';
+import { useDashboardLayout } from '@/pages/dashboard/composables/use-page-layout';
 
 // Node's experimental Web Storage can shadow jsdom's implementation in Vitest.
 // Give each test a real Storage-shaped, isolated cache, without mocking layout logic.
@@ -108,9 +108,7 @@ describe('all twenty-one investment widgets in the native dashboard lifecycle', 
       reloaded.enterEditMode();
       reloaded.removeWidget({ widgetId: first!.instanceId! });
       expect(await reloaded.saveLayout()).toBe(true);
-      expect(settings.value!.dashboard!.widgets.filter((w: DashboardWidgetConfig) => w.widgetId === id)).toHaveLength(
-        1,
-      );
+      expect(settings.value!.dashboard!.widgets.filter((w) => w.widgetId === id)).toHaveLength(1);
       expect(settings.value!.dashboard!.widgets[1]!.instanceId).toBe(second!.instanceId);
       reloadScope.stop();
     },

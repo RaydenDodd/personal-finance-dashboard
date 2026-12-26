@@ -1,4 +1,10 @@
-import { CATEGORIZATION_SOURCE, RESOURCE_TYPES, SHARE_PERMISSIONS, isTwoLegTransfer } from '@bt/shared/types';
+import {
+  CATEGORIZATION_SOURCE,
+  RESOURCE_TYPES,
+  SHARE_PERMISSIONS,
+  isInternalTransfer,
+  isTwoLegTransfer,
+} from '@bt/shared/types';
 import { logger } from '@js/utils/logger';
 import * as Transactions from '@models/transactions.model';
 import { getUserDefaultCategory } from '@models/users.model';
@@ -19,6 +25,7 @@ const changesMatchingFields = ({
   (payload.note !== undefined && payload.note !== prevData.note) ||
   (payload.amount !== undefined && !payload.amount.equals(prevData.amount)) ||
   (payload.accountId !== undefined && payload.accountId !== prevData.accountId) ||
+  (payload.payeeId !== undefined && payload.payeeId !== prevData.payeeId) ||
   (payload.transactionType !== undefined && payload.transactionType !== prevData.transactionType) ||
   (payload.time !== undefined && payload.time.getTime() !== prevData.time.getTime());
 
@@ -58,7 +65,7 @@ export const matchEditedTransactionToSubscriptions = async ({
 }): Promise<void> => {
   if (
     !(changesMatchingFields({ payload, prevData }) || isTwoLegTransfer(prevData.transferNature)) ||
-    isTwoLegTransfer(transaction.transferNature)
+    isInternalTransfer(transaction.transferNature)
   ) {
     return;
   }

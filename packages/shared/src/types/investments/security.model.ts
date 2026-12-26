@@ -1,9 +1,11 @@
-import { ASSET_CLASS, SECURITY_PROVIDER } from './enums';
+import type { EntityLogoFields } from '../entity-logo';
+import { ASSET_CLASS, SECURITY_PROVIDER, SECURITY_TYPE } from './enums';
 import { HoldingModel } from './holding.model';
 import { InvestmentTransactionModel } from './investment-transaction.model';
 import { SecurityPricingModel } from './security-pricing.model';
 
-export interface SecurityModel {
+/** The `EntityLogoFields` hold the logo a user picked for their custom security; null on catalog rows. */
+export interface SecurityModel extends EntityLogoFields {
   companyClassifications?: CompanyClassifications | null;
   id: string;
   /**
@@ -132,6 +134,7 @@ export interface SecurityModel {
    * Enumerated values represent different classes of assets such as stocks, bonds, etc.
    */
   assetClass: ASSET_CLASS;
+  securityType: SECURITY_TYPE | null;
   createdAt: Date;
   updatedAt: Date;
 
@@ -174,6 +177,7 @@ export interface SecuritySearchResult {
   priceSourceSymbol?: string | null;
   name: string;
   assetClass: ASSET_CLASS;
+  securityType?: SECURITY_TYPE | null;
   providerName: SECURITY_PROVIDER; // The provider that sourced this security data.
   exchangeAcronym?: string;
   exchangeMic?: string;

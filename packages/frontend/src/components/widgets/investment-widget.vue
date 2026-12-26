@@ -296,7 +296,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       queuedSettings = null;
       try {
         await persist({
-          widgetId: widget.value.instanceId ?? widget.value.widgetId,
+          widgetId: widget.value.id ?? widget.value.instanceId ?? widget.value.widgetId,
           config: next,
         });
         for (const [key, value] of Object.entries(next)) {
@@ -439,7 +439,7 @@ const saveSettings = async (patch: Record<string, unknown>, close = false, saveD
       :is="bounded ? ScrollArea : 'div'"
       :class="bounded ? 'min-h-0 min-w-0 flex-1' : 'min-w-0'"
       viewport-class="pr-2 overscroll-y-auto [&>div]:!block"
-      :data-investment-instance="widget.instanceId ?? widget.widgetId"
+      :data-investment-instance="widget.id ?? widget.instanceId ?? widget.widgetId"
     >
       <p v-if="unavailableSelection" class="text-muted-foreground p-4 text-sm">
         Choose a visible portfolio in widget settings.

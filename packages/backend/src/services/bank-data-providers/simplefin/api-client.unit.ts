@@ -6,6 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SimplefinApiClient } from './api-client';
 import { reserveSimplefinRequest } from './request-budget';
 
+// Resolve only the synthetic test host locally. The outbound URL guard still runs.
+jest.mock('node:dns', () => ({
+  ...jest.requireActual('node:dns'),
+  promises: { lookup: jest.fn().mockResolvedValue([{ address: '93.184.216.34', family: 4 }]) },
+}));
 jest.mock('./request-budget', () => ({ reserveSimplefinRequest: jest.fn().mockResolvedValue(1) }));
 jest.mock('node:timers/promises', () => ({ setTimeout: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@i18n/index', () => ({ t: ({ key }: { key: string }) => key }));

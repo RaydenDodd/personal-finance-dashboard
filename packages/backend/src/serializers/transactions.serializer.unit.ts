@@ -4,7 +4,7 @@ import type Transactions from '@models/transactions.model';
 import { serializeTransaction } from './transactions.serializer';
 
 describe('transaction issuer category evidence', () => {
-  const zero = Money.fromCents(0);
+  const zero = Money.zero();
   const serializeSources = (historicalSources: unknown) =>
     serializeTransaction({
       amount: zero,

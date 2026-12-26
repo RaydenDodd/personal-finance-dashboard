@@ -41,14 +41,13 @@
             </Button>
           </DesktopOnlyTooltip>
 
-          <DropdownMenu>
-            <!-- Tooltip wraps the trigger (not nested inside) – reka-ui's as-child
-                 can't merge a click handler through the tooltip's fragment root. -->
-            <DesktopOnlyTooltip
-              :content="$t('transactions.transactionGroups.bulkActions.groupButton')"
-              :disabled="!isMobileMode"
-            >
-              <span class="inline-flex">
+          <!-- Keep the tooltip outside DropdownMenu: between the menu and its trigger it takes the menu's anchor. -->
+          <DesktopOnlyTooltip
+            :content="$t('transactions.transactionGroups.bulkActions.groupButton')"
+            :disabled="!isMobileMode"
+          >
+            <span class="inline-flex">
+              <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                   <Button
                     variant="outline"
@@ -64,19 +63,19 @@
                     </template>
                   </Button>
                 </DropdownMenuTrigger>
-              </span>
-            </DesktopOnlyTooltip>
-            <DropdownMenuContent align="end" class="min-w-48">
-              <DropdownMenuItem :disabled="selectedCount < 2" @select="isCreateGroupDialogOpen = true">
-                <PlusIcon class="mr-2 size-4" />
-                {{ $t('transactions.transactionGroups.bulkActions.createNewGroup') }}
-              </DropdownMenuItem>
-              <DropdownMenuItem @select="isAddToGroupDialogOpen = true">
-                <ListPlusIcon class="mr-2 size-4" />
-                {{ $t('transactions.transactionGroups.bulkActions.addToExistingGroup') }}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuContent align="end" class="min-w-48">
+                  <DropdownMenuItem :disabled="selectedCount < 2" @select="isCreateGroupDialogOpen = true">
+                    <PlusIcon class="mr-2 size-4" />
+                    {{ $t('transactions.transactionGroups.bulkActions.createNewGroup') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem @select="isAddToGroupDialogOpen = true">
+                    <ListPlusIcon class="mr-2 size-4" />
+                    {{ $t('transactions.transactionGroups.bulkActions.addToExistingGroup') }}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          </DesktopOnlyTooltip>
 
           <!-- Disabled-by-external-selection: ResponsiveTooltip so touch users can
                tap the disabled button and read the reason as a popover (a regular
@@ -239,6 +238,7 @@
               :payee="payeeById.get(txAt(virtualRow.index)!.payeeId ?? '')"
               :cell-states="cellStates"
               :row-click-selects="rowClickSelects"
+              :leg-filters="legFilters"
               :editing-column="editTarget?.tx.id === txAt(virtualRow.index)!.id ? editTarget.column : null"
               @record-click="
                 editTarget = null;
@@ -277,7 +277,6 @@
       v-if="editTarget"
       :key="inlineCellKey({ txId: editTarget.tx.id, column: editTarget.column })"
       :tx="editTarget.tx"
-      :opposite-tx="editTarget.oppositeTx"
       :column="editTarget.column"
       :label="editTarget.label"
       :mode="editTarget.mode"
@@ -289,18 +288,9 @@
 
     <BulkActionDialogs :actions="bulkActions" />
 
-    <TransactionDetailsModal v-model:open="isDialogVisible" :mobile="isMobileMode" :is-compact="isCompactDialog">
+    <TransactionDetailsModal v-model:open="isDialogVisible" :mobile="isMobileMode">
       <ManageTransactionDialogContent v-bind="dialogProps" @close-modal="closeDialog" />
     </TransactionDetailsModal>
-
-    <LoanPaymentDialog
-      v-if="loanDialogProps.loanAccount"
-      :open="isLoanDialogVisible"
-      :loan-account="loanDialogProps.loanAccount"
-      :transaction="loanDialogProps.transaction"
-      :opposite-transaction="loanDialogProps.oppositeTransaction"
-      @update:open="(value) => !value && closeLoanDialog()"
-    />
   </div>
 </template>
 
@@ -327,6 +317,7 @@ import { useTransactionsDisplay } from '@/components/transactions-list/use-trans
 import { usePayeeLookup } from '@/composable/data-queries/payees';
 import { type MatchingTransactions, useBulkTransactionActions } from '@/composable/use-bulk-transaction-actions';
 import { cn } from '@/lib/utils';
+import type { LegFilters } from '@bt/shared/transactions/leg-filters';
 import {
   SORT_DIRECTIONS,
   TRANSACTION_SORT_FIELD,
@@ -359,6 +350,7 @@ import {
 } from './columns';
 import InlineCellEditor from './inline-cell-editor.vue';
 import type { ClaimedCellMode, InlineEditableColumn } from './inline-cell-mode';
+import { keepOtherSideNote } from './inline-edit-payload';
 import TableLoaderRow from './table-loader-row.vue';
 import TransactionTableRow from './transaction-table-row.vue';
 import { inlineCellKey, useInlineTransactionEdit } from './use-inline-transaction-edit';
@@ -370,7 +362,6 @@ const DETAILS_COLUMN_WIDTH_PX = 40;
 const ManageTransactionDialogContent = defineAsyncComponent(
   () => import('@/components/dialogs/manage-transaction/dialog-content.vue'),
 );
-const LoanPaymentDialog = defineAsyncComponent(() => import('@/pages/loans/components/loan-payment-dialog/index.vue'));
 
 const props = defineProps<{
   transactions: TransactionModel[];
@@ -388,6 +379,8 @@ const props = defineProps<{
   selectionScopeKey?: string;
   /** Totals and filters of the whole result set; enables "select all" beyond the loaded rows. */
   matching?: MatchingTransactions;
+  /** The applied category and tag filters; the split breakdown highlights the parts they match. */
+  legFilters?: LegFilters;
   alwaysShowLockedCells?: boolean;
   rowClickSelects?: boolean;
 }>();
@@ -424,17 +417,8 @@ const columnCount = computed(() => props.visibleColumns.length + 2);
 // payee lookup so any payee resolves, not just the truncated top-50 dropdown list.
 const { byId: payeeById } = usePayeeLookup();
 
-// Transaction detail dialog; transfer_to_loan rows route to the loan dialog instead
-const {
-  isDialogVisible,
-  dialogProps,
-  isCompactDialog,
-  handleRecordClick,
-  closeDialog,
-  isLoanDialogVisible,
-  loanDialogProps,
-  closeLoanDialog,
-} = useManageTransactionDialog();
+// Transaction detail dialog
+const { isDialogVisible, dialogProps, handleRecordClick, closeDialog } = useManageTransactionDialog();
 
 // Selection, eligibility, bulk mutations and dialog state — shared with the list view.
 const bulkActions = useBulkTransactionActions({
@@ -630,11 +614,16 @@ const openCellEditor = ({
 
 const saveCellEdit = async (body: UpdateTransactionBody) => {
   if (!editTarget.value) return;
-  const { tx, column, label } = editTarget.value;
+  const { tx, oppositeTx, column, label } = editTarget.value;
   const key = inlineCellKey({ txId: tx.id, column });
   closeCellEditor();
   const currentTx = displayTransactions.value.find((item) => item.id === tx.id) ?? tx;
-  await save({ tx: currentTx, column, columnLabel: label, body });
+  await save({
+    tx: currentTx,
+    column,
+    columnLabel: label,
+    body: keepOtherSideNote({ body, tx: currentTx, oppositeTx }),
+  });
   // The refetch remounts the row, which drops focus.
   refocusCell({ key });
 };

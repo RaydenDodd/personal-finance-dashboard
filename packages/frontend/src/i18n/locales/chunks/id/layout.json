@@ -12,6 +12,7 @@
     "analytics": "Analitik",
     "optimizations": "Optimasi",
     "automations": "Otomatisasi",
+    "calendar": "Calendar",
     "accountDetails": "Detail akun",
     "helpAndDocs": "Help & docs",
     "community": "Community",
@@ -32,29 +33,42 @@
   "sidebar": {
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
+    "hideAmounts": "Hide amounts",
     "resize": "Resize sidebar",
+    "manage": {
+      "title": "Customize sidebar",
+      "description": "Drag pages to reorder them or to move them in and out of groups.",
+      "menu": "Menu",
+      "accountSections": "Account list",
+      "emptyGroup": "Drop pages here",
+      "reset": "Reset to default",
+      "saved": "Sidebar saved",
+      "loadFailed": "Couldn't load the sidebar editor. Try again.",
+      "expandGroup": "Expand {group}",
+      "collapseGroup": "Collapse {group}"
+    },
     "settings": {
-      "title": "Pengaturan",
-      "sections": {
-        "label": "Bagian sidebar",
-        "description": "Pilih bagian mana yang muncul di sidebar.",
-        "alwaysVisibleTooltip": "Bagian ini selalu terlihat."
-      },
       "hideZeroBalances": {
         "label": "Sembunyikan saldo nol",
         "description": "Sembunyikan akun dan grup dengan saldo nol"
+      },
+      "includeSharedInTotal": {
+        "label": "Include shared accounts in total",
+        "description": "Count accounts shared with you in the Bank accounts total"
       }
     },
     "accountsView": {
       "title": "Akun",
       "bankAccounts": "Rekening Bank",
       "newAccount": "Akun baru",
+      "addAccounts": "Add accounts",
       "newAccountsGroup": "Grup akun baru",
       "portfolios": "Portofolio",
       "newPortfolio": "Portofolio baru",
       "noPortfolios": "Belum ada portofolio",
       "ventures": "Ventura",
       "cars": "Mobil",
+      "assets": "Assets",
       "loans": "Pinjaman",
       "collapseNavigation": "Ciutkan navigasi",
       "viaHousehold": "Dibagikan melalui rumah tangga {handle}",
@@ -94,6 +108,11 @@
       "allSkipped": "AI tidak dapat mengategorikan {count} transaksi dengan yakin",
       "queued": "Menunggu untuk mulai...",
       "transactions": "transaksi"
+    },
+    "holidayMode": {
+      "toggle": "Holiday mode",
+      "playMusic": "Play music",
+      "pauseMusic": "Pause music"
     }
   },
   "themeSelector": {

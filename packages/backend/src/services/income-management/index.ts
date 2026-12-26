@@ -56,7 +56,7 @@ export async function getBankIncome(userId: number, transaction?: Transaction): 
   const { hiddenAccountIds } = await getAccountVisibility(userId);
   return rows
     .filter((r) => !hiddenAccountIds.includes(r.accountId))
-    .map((row) => ({ ...row, amount: Number(row.amount) / 100 }));
+    .map((row) => ({ ...row, amount: Number(row.amount) }));
 }
 export async function getIncomeDashboard(
   userId: number,
