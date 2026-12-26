@@ -7,7 +7,7 @@ import { useElementSize, usePointerSwipe, useSwipe } from '@vueuse/core';
 import { CALENDAR_EVENT_KINDS, type CalendarEvent } from '@bt/shared/types';
 import { getDay, isSameMonth, parseISO } from 'date-fns';
 import { chunk } from 'lodash-es';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import {
   EVENT_BAR_TOP,
@@ -121,7 +121,16 @@ useSwipe(viewportRef, {
     else if (direction === 'right') emit('step', -1);
   },
 });
-const { height: monthHeight } = useElementSize(gridRef);
+const { height: measuredHeight } = useElementSize(gridRef);
+const monthHeight = ref(0);
+// Collapsing the grid changes the sticky parent’s height. Wait until the
+// current resize notifications finish before applying that layout change.
+watch(measuredHeight, (height, _, onCleanup) => {
+  const frame = requestAnimationFrame(() => {
+    monthHeight.value = height;
+  });
+  onCleanup(() => cancelAnimationFrame(frame));
+});
 const rowHeight = computed(() => monthHeight.value / (cells.value.length / DAYS_IN_WEEK));
 const collapseRange = computed(() => monthHeight.value - rowHeight.value);
 

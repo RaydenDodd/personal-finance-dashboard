@@ -119,7 +119,7 @@
               v-if="isCompactLayout"
               :to="{ name: ROUTES_NAMES.analytics }"
               :aria-label="$t('analytics.backToAnalytics')"
-              class="text-muted-foreground hover:text-foreground -ml-1 flex size-5 shrink-0 items-center justify-center rounded-md"
+              class="text-muted-foreground hover:text-foreground touch:-ml-3 touch:size-11 -ml-1 flex size-5 shrink-0 items-center justify-center rounded-md"
             >
               <ChevronLeftIcon class="size-5" />
             </router-link>

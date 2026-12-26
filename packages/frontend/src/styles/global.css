@@ -885,6 +885,19 @@ select:focus-visible,
     padding-top: env(safe-area-inset-top);
   }
 
+  /* Preserve the base rem, input sizing and large numeric displays. */
+  [data-dense-transactions],
+  [data-widget-id] {
+    --text-sm: 0.8125rem;
+    --text-sm--line-height: 1.35;
+    --text-lg: 1.0625rem;
+    --text-xl: 1.125rem;
+  }
+
+  [data-dense-transactions] [data-index] .tracking-wider {
+    letter-spacing: normal;
+  }
+
   .finance-mobile-menu > button:last-child {
     top: max(1rem, env(safe-area-inset-top));
   }
@@ -899,6 +912,21 @@ select:focus-visible,
   input:not([type='checkbox']):not([type='radio']):not([type='range']),
   select {
     min-height: 44px;
+  }
+
+  /* Respect the side chosen by Reka, even when a panel grows after it opens. */
+  [data-finance-popup] {
+    max-width: min(
+      var(--reka-popper-available-width, 100vw),
+      calc(100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right))
+    );
+    max-height: min(
+      var(--reka-popper-available-height, 100dvh),
+      calc(var(--app-visible-height, 100dvh) - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 0.5rem;
   }
 
   [data-finance-dialog] {
@@ -919,14 +947,17 @@ select:focus-visible,
   button:not([role='checkbox']):not([role='radio']):not([role='switch']):not([role='slider']),
   [role='tab'],
   [role='combobox'],
-  [role='menuitem'] {
-    min-height: 44px;
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='menuitemcheckbox'],
+  [role='option'] {
+    min-height: var(--touch-target, 44px);
   }
 
   button[data-size='icon'],
   button[data-size='icon-sm'],
   button:has(> svg:only-child) {
-    min-width: 44px;
+    min-width: var(--touch-target, 44px);
   }
 
   /* Dense chart presets and legends are grouped controls, not full form actions. */

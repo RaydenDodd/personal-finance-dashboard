@@ -78,10 +78,12 @@
                 <div
                   v-for="item in draggableColumns"
                   :key="item.definition.id"
-                  class="hover:bg-hover flex items-center gap-2 rounded-md px-2 py-1.5"
+                  class="hover:bg-hover touch:py-0 flex items-center gap-2 rounded-md px-2 py-1.5"
                 >
-                  <GripVerticalIcon class="drag-handle text-muted-foreground size-4 shrink-0 cursor-grab" />
-                  <label class="flex flex-1 cursor-pointer items-center gap-2">
+                  <GripVerticalIcon
+                    class="drag-handle text-muted-foreground touch:size-9 touch:p-2 size-4 shrink-0 cursor-grab"
+                  />
+                  <label class="touch:min-h-11 flex flex-1 cursor-pointer items-center gap-2">
                     <Checkbox
                       :model-value="item.visible"
                       @update:model-value="() => emit('toggle', item.definition.id)"

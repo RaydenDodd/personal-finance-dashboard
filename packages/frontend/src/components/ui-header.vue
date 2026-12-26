@@ -36,11 +36,11 @@
             <Button
               variant="default"
               size="sm"
-              :class="cn('min-w-0 rounded-r-none', isHolidayModeCompact && 'px-2')"
+              :class="cn('touch:min-w-11 min-w-0 rounded-r-none', isHolidayModeCompact && 'px-2')"
               :aria-label="$t('header.newTransaction')"
             >
               <PlusIcon class="size-4 shrink-0" />
-              <span v-if="holidayModeLayout !== 'tight'" class="truncate">
+              <span v-if="holidayModeLayout !== 'tight'" class="truncate max-[360px]:hidden">
                 {{ isMobileView || isHolidayModeCompact ? $t('header.add') : $t('header.newTransaction') }}
               </span>
             </Button>
@@ -51,7 +51,7 @@
               <Button
                 variant="default"
                 size="sm"
-                :class="cn('shrink-0 rounded-l-none', isHolidayModeCompact ? 'px-1.5' : 'px-2')"
+                :class="cn('touch:min-w-11 shrink-0 rounded-l-none', isHolidayModeCompact ? 'px-1.5' : 'px-2')"
                 :aria-label="$t('header.moreActions')"
               >
                 <ChevronDownIcon class="size-4" />

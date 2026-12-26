@@ -38,6 +38,8 @@ export interface ColumnDefinition {
    * mounting during scroll can never re-measure (and widen) columns.
    */
   widthPx: number;
+  /** Narrow table default only. Explicit user widths always win. */
+  compactWidthPx?: { narrow: number; standard: number };
   /** User set `widthPx` by dragging: the column keeps it exactly instead of flexing into spare space. */
   isResized?: boolean;
   align: 'left' | 'right';
@@ -56,6 +58,7 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     labelKey: 'transactions.table.columns.date',
     sortField: TRANSACTION_SORT_FIELD.time,
     widthPx: 112,
+    compactWidthPx: { narrow: 60, standard: 90 },
     align: 'left',
   },
   {
@@ -63,6 +66,7 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     labelKey: 'transactions.table.columns.category',
     sortField: TRANSACTION_SORT_FIELD.categoryName,
     widthPx: 144,
+    compactWidthPx: { narrow: 78, standard: 96 },
     align: 'left',
   },
   {
@@ -70,6 +74,7 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     labelKey: 'transactions.table.columns.amount',
     sortField: TRANSACTION_SORT_FIELD.refAmount,
     widthPx: 128,
+    compactWidthPx: { narrow: 92, standard: 98 },
     align: 'right',
   },
   {
@@ -182,15 +187,22 @@ export const clampColumnWidth = ({ widthPx }: { widthPx: number }) =>
 export const fitColumnWidths = ({
   columns,
   availablePx,
+  compact = false,
 }: {
-  columns: Pick<ColumnDefinition, 'widthPx' | 'isResized'>[];
+  columns: Pick<ColumnDefinition, 'widthPx' | 'compactWidthPx' | 'isResized'>[];
   availablePx: number;
+  compact?: boolean;
 }) => {
-  const spare = Math.max(0, availablePx - columns.reduce((sum, column) => sum + column.widthPx, 0));
-  const flexTotal = columns.reduce((sum, column) => (column.isResized ? sum : sum + column.widthPx), 0);
+  // Let the date wrap to a second line when the three primary columns would not fit.
+  const size = availablePx < 284 ? 'narrow' : 'standard';
+  const baseWidths = columns.map((column) =>
+    compact && !column.isResized ? (column.compactWidthPx?.[size] ?? column.widthPx) : column.widthPx,
+  );
+  const spare = Math.max(0, availablePx - baseWidths.reduce((sum, width) => sum + width, 0));
+  const flexTotal = baseWidths.reduce((sum, width, i) => (columns[i]!.isResized ? sum : sum + width), 0);
   return {
-    widths: columns.map((column) =>
-      column.isResized || flexTotal === 0 ? column.widthPx : column.widthPx + (spare * column.widthPx) / flexTotal,
+    widths: baseWidths.map((width, i) =>
+      columns[i]!.isResized || flexTotal === 0 ? width : width + (spare * width) / flexTotal,
     ),
     leftoverPx: flexTotal === 0 ? spare : 0,
   };

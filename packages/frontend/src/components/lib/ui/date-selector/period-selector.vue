@@ -51,7 +51,7 @@ function navigate(direction: -1 | 1) {
   <div
     :class="
       cn(
-        'flex items-center justify-center gap-0.5',
+        'flex items-center justify-center gap-0.5 max-md:max-w-full max-md:min-w-0',
         fluid && 'min-w-0',
         variant === 'solid' && 'border-input bg-input-background h-9 rounded-md border px-0.5',
       )
@@ -74,7 +74,7 @@ function navigate(direction: -1 | 1) {
           :size="variant === 'solid' ? 'xs' : 'sm'"
           :aria-label="triggerLabel"
           :title="$slots['trigger-label'] ? triggerText : undefined"
-          :class="cn('font-medium', fluid ? 'min-w-0 flex-1' : 'min-w-55')"
+          :class="cn('font-medium', fluid ? 'min-w-0 flex-1' : 'min-w-55 max-md:min-w-0 max-md:flex-1')"
         >
           <CalendarIcon class="size-3.5 shrink-0" />
           <span class="truncate"

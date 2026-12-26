@@ -78,11 +78,11 @@ const onCloseAutoFocus = (event: Event) => {
             )
           "
         >
-          <LayoutTemplateIcon class="size-4 shrink-0" />
+          <LayoutTemplateIcon class="size-4 shrink-0 max-[360px]:hidden" />
           <span class="truncate">
             {{ applied ? applied.name : $t('dialogs.manageTransaction.templates.trigger') }}
           </span>
-          <ChevronUpIcon class="size-3.5 shrink-0" />
+          <ChevronUpIcon class="size-3.5 shrink-0 max-[360px]:hidden" />
         </Button>
       </Drawer.DrawerTrigger>
 

@@ -58,21 +58,38 @@ const { width: containerWidth } = useElementSize(containerRef);
 
 // Per-panel height tracking — the container animates to the active panel's height.
 const panelHeights = ref<Record<string, number>>({});
-const observers = new Map<string, ResizeObserver>();
+const observers = new Map<string, { observer: ResizeObserver; element: HTMLElement }>();
+let measureFrame: number | undefined;
+
+// Measure both panels before resizing the parent popover. Writing inside the
+// observer itself can trigger a second resize in the same layout pass in Safari.
+function scheduleMeasurement() {
+  if (measureFrame !== undefined) return;
+  measureFrame = requestAnimationFrame(() => {
+    measureFrame = undefined;
+    const heights = { ...panelHeights.value };
+    let changed = false;
+    for (const [key, { element }] of observers) {
+      const height = element.offsetHeight;
+      if (heights[key] === height) continue;
+      heights[key] = height;
+      changed = true;
+    }
+    if (changed) panelHeights.value = heights;
+  });
+}
 
 function registerPanel(key: string, el: HTMLElement | null) {
   const old = observers.get(key);
+  if (el && old?.element === el) return;
   if (old) {
-    old.disconnect();
+    old.observer.disconnect();
     observers.delete(key);
   }
   if (el) {
-    const ro = new ResizeObserver((entries) => {
-      const h = entries[0]?.contentRect.height ?? 0;
-      panelHeights.value = { ...panelHeights.value, [key]: h };
-    });
+    const ro = new ResizeObserver(scheduleMeasurement);
     ro.observe(el);
-    observers.set(key, ro);
+    observers.set(key, { observer: ro, element: el });
   } else if (panelHeights.value[key] !== undefined) {
     const next = { ...panelHeights.value };
     delete next[key];
@@ -81,7 +98,8 @@ function registerPanel(key: string, el: HTMLElement | null) {
 }
 
 onBeforeUnmount(() => {
-  observers.forEach((o) => o.disconnect());
+  if (measureFrame !== undefined) cancelAnimationFrame(measureFrame);
+  observers.forEach(({ observer }) => observer.disconnect());
   observers.clear();
 });
 

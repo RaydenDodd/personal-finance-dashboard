@@ -35,7 +35,10 @@ const CONTENT_MIN_WIDTH = 672;
 const FLOATING_PANEL_INSET = 20;
 
 export const useFrameLayout = ({ frameRef, storageKey }: { frameRef: Ref<HTMLElement | null>; storageKey: string }) => {
-  const { width: frameWidth } = useElementSize(frameRef, { width: PANEL_ATTACHED_MIN_WIDTH, height: 0 });
+  const { width: frameWidth } = useElementSize(frameRef, {
+    width: Math.min(window.innerWidth, PANEL_ATTACHED_MIN_WIDTH),
+    height: 0,
+  });
   const isWide = computed(() => frameWidth.value >= PANEL_ATTACHED_MIN_WIDTH);
   const isNarrow = computed(() => frameWidth.value < CONTENT_MIN_WIDTH);
   // The attached panel never squeezes the content below the width it needs; the floating one only stays inside the frame.

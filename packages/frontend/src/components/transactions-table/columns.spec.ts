@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampColumnWidth, fitColumnWidths } from './columns';
+import { COLUMN_DEFINITIONS_BY_ID, TABLE_COLUMN, clampColumnWidth, fitColumnWidths } from './columns';
 
 describe('clampColumnWidth', () => {
   it('keeps widths within the bounds the settings schema accepts', () => {
@@ -11,6 +11,29 @@ describe('clampColumnWidth', () => {
 });
 
 describe('fitColumnWidths', () => {
+  it.each([320, 375, 390])(
+    'fits date, category and amount between the sticky controls at %i px without changing desktop widths',
+    (viewport) => {
+      const columns = [TABLE_COLUMN.date, TABLE_COLUMN.category, TABLE_COLUMN.amount].map(
+        (id) => COLUMN_DEFINITIONS_BY_ID[id],
+      );
+      const availablePx = viewport - 16 - 2 - 32 - 40;
+      const compact = fitColumnWidths({ columns, availablePx, compact: true });
+      expect(compact.widths.reduce((total, width) => total + width, 0)).toBeCloseTo(availablePx);
+      expect(fitColumnWidths({ columns, availablePx }).widths).toEqual([112, 144, 128]);
+    },
+  );
+
+  it('preserves explicit widths and allows horizontal overflow on small phones', () => {
+    const columns = [
+      { ...COLUMN_DEFINITIONS_BY_ID[TABLE_COLUMN.date], widthPx: 175, isResized: true },
+      COLUMN_DEFINITIONS_BY_ID[TABLE_COLUMN.amount],
+    ];
+    const result = fitColumnWidths({ columns, availablePx: 220, compact: true });
+    expect(result.widths[0]).toBe(175);
+    expect(result.widths[1]).toBeGreaterThanOrEqual(92);
+  });
+
   it('gives spare space to non-resized columns in proportion to their width', () => {
     const result = fitColumnWidths({
       columns: [{ widthPx: 100 }, { widthPx: 300 }, { widthPx: 50, isResized: true }],

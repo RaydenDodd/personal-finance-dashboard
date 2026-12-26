@@ -91,9 +91,9 @@ const handleDelete = () => {
 
 <template>
   <div class="@container/automations flex max-w-5xl flex-col gap-6 p-4 md:p-6">
-    <div class="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1">
-      <div class="flex items-center gap-2">
-        <h1 class="text-2xl font-bold tracking-tight">
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @md/automations:gap-x-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-bold tracking-tight @md/automations:text-2xl">
           {{ $t('automations.title') }}
         </h1>
         <Popover @update:open="onTipsOpen">
@@ -114,7 +114,7 @@ const handleDelete = () => {
           </PopoverContent>
         </Popover>
       </div>
-      <Button as-child>
+      <Button as-child class="max-md:min-h-11">
         <router-link :to="{ name: ROUTES_NAMES.automationCreate }">
           <PlusIcon class="size-4" />
           <span class="hidden @md/automations:inline">{{ $t('automations.newAutomation') }}</span>

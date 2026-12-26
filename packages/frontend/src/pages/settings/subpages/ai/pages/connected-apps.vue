@@ -23,7 +23,7 @@
       :description="$t('settings.aiIntegrations.quickConnect.description')"
     >
       <Collapsible v-model:open="isClaudeOpen">
-        <div class="flex items-center justify-between px-4 py-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div class="flex items-center gap-2">
             <ClaudeLogo class="size-7" />
             <span class="text-sm font-medium">Claude</span>
@@ -77,7 +77,7 @@
       </Collapsible>
 
       <Collapsible v-model:open="isChatGptOpen">
-        <div class="flex items-center justify-between px-4 py-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div class="flex items-center gap-2">
             <OpenAiLogo class="size-8" />
             <span class="text-sm font-medium">ChatGPT</span>
@@ -127,7 +127,7 @@
       :description="$t('settings.aiIntegrations.connectedApps.description')"
     >
       <template v-if="isLoading">
-        <div v-for="i in 2" :key="i" class="flex items-center justify-between px-4 py-3">
+        <div v-for="i in 2" :key="i" class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div class="flex-1 space-y-2">
             <div class="bg-muted/50 h-5 w-36 animate-pulse rounded" />
             <div class="bg-muted/30 h-3 w-48 animate-pulse rounded" />

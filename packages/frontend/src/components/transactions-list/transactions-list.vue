@@ -58,6 +58,7 @@ const props = withDefaults(
     /** Totals and filters of the whole result set; enables "select all" beyond the loaded rows. */
     matching?: MatchingTransactions;
     compact?: boolean;
+    dense?: boolean;
     hideDate?: boolean;
     hidePlannedMarker?: boolean;
     tagsVariant?: TagsIndicatorVariant;
@@ -192,15 +193,17 @@ const handleGroupRowClick = (groupId: string) => {
 
 // Slot sizes include the 8px gap below; the header slot matches DayHeader's h-10 + mb-2.
 const ROW_SIZE = 52 + 8;
+const DENSE_ROW_SIZE = 48;
 const DAY_HEADER_SIZE = 40 + 8;
 
 const virtualizer = useVirtualizer(
   computed(() => {
     const currentRows = listRows.value;
+    const rowSize = props.dense ? DENSE_ROW_SIZE : ROW_SIZE;
     return {
       count: currentRows.length + (props.hasNextPage ? 1 : 0),
       getScrollElement: () => scrollContainer?.value?.viewportElement,
-      estimateSize: (index: number) => (isDayHeader(currentRows[index]) ? DAY_HEADER_SIZE : ROW_SIZE),
+      estimateSize: (index: number) => (isDayHeader(currentRows[index]) ? DAY_HEADER_SIZE : rowSize),
       // A fresh key fn per rows change makes the virtualizer re-measure when headers shift at the same count.
       getItemKey: (index: number) => rowKey(index),
       rangeExtractor: (range: Range) =>
@@ -211,6 +214,11 @@ const virtualizer = useVirtualizer(
     };
   }),
 );
+
+// Reward amounts and transfers can add a line. Measure dense rows so they never overlap.
+function measureRow(el: unknown) {
+  if (el === null || el instanceof Element) virtualizer.value.measureElement(el);
+}
 
 defineExpose({
   virtualizer,
@@ -254,7 +262,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div>
+  <div :data-dense-transactions="dense || undefined">
     <!-- Bulk edit toolbar -->
     <BulkEditToolbar
       v-if="enableBulkEdit && displayTransactions.length > 0"
@@ -291,6 +299,7 @@ watchEffect(() => {
         <slot name="row-leading" :tx="item as TransactionModel" />
         <div :class="['min-w-0 flex-1', rowClass?.({ tx: item as TransactionModel })]">
           <TransactionRecord
+            :class="dense && 'min-h-11 text-sm leading-5'"
             :tx="item as TransactionModel"
             :show-checkbox="enableBulkEdit"
             :compact="compact"
@@ -315,7 +324,8 @@ watchEffect(() => {
     </DefineRowTemplate>
 
     <template v-if="paginate">
-      <div ref="listContainerRef" class="relative">
+      <!-- The virtualizer already maintains the scroll position when day sections move. -->
+      <div ref="listContainerRef" class="relative" :class="dense && '[overflow-anchor:none]'">
         <div v-bind="$attrs" v-if="transactions" class="w-full">
           <div :style="{ paddingTop: `${flowPadding.top}px`, paddingBottom: `${flowPadding.bottom}px` }">
             <section v-for="section in renderedSections" :key="section.key">
@@ -329,7 +339,10 @@ watchEffect(() => {
               <div
                 v-for="entry in section.entries"
                 :key="rowKey(entry.item.index)"
-                :style="{ height: `${entry.item.size}px` }"
+                :ref="dense ? measureRow : undefined"
+                :data-index="entry.item.index"
+                :class="dense && 'min-h-12 pb-1'"
+                :style="dense ? undefined : { height: `${entry.item.size}px` }"
               >
                 <UseRowTemplate v-if="entry.row" :item="entry.row" :index="entry.item.index" />
               </div>

@@ -35,7 +35,7 @@ const describedByAttrs = useDescribedByAttrs();
       v-bind="{ ...forwarded, ...describedByAttrs }"
       :class="
         cn(
-          'bg-dialog fixed inset-x-0 bottom-0 z-(--z-dialog) mt-24 flex h-auto max-h-[95vh] flex-col rounded-t-[10px] border pb-[env(safe-area-inset-bottom)]',
+          'bg-dialog fixed inset-x-0 bottom-0 z-(--z-dialog) mt-24 flex h-auto max-h-[min(95dvh,calc(var(--app-visible-height,100dvh)-env(safe-area-inset-top)-0.5rem))] flex-col rounded-t-[10px] border pb-[env(safe-area-inset-bottom)]',
           props.class,
         )
       "

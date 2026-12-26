@@ -69,7 +69,7 @@
           styledScroll
             ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
             : isDashboard
-              ? 'flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-y-auto'
+              ? 'flex min-h-0 flex-1 touch-manipulation flex-col overflow-y-auto overscroll-y-auto'
               : 'h-full overflow-y-auto',
           !styledScroll && contentClass,
         )
@@ -78,7 +78,7 @@
       <ScrollArea
         v-if="styledScroll"
         class="min-h-0 min-w-0 flex-1"
-        viewport-class="overscroll-contain-if-scrollable [&>div]:!flex [&>div]:min-h-full"
+        viewport-class="md:overscroll-contain-if-scrollable [&>div]:!flex [&>div]:min-h-full"
       >
         <div :class="cn('flex min-w-0 flex-1 flex-col', contentClass)"><slot /></div>
       </ScrollArea>

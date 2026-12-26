@@ -7,7 +7,7 @@
     <div class="mb-6">
       <RouterLink
         :to="{ name: ROUTES_NAMES.settingsDataManagementImport }"
-        class="text-muted-foreground hover:text-foreground mb-3 inline-flex w-fit items-center gap-1 text-sm transition-colors"
+        class="text-muted-foreground hover:text-foreground touch:mb-0 touch:min-h-11 mb-3 inline-flex w-fit items-center gap-1 text-sm transition-colors"
       >
         <ChevronLeftIcon class="size-4" />
         {{ $t('settings.dataManagement.import.back') }}

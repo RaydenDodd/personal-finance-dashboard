@@ -344,6 +344,19 @@ ol[data-sonner-toaster] {
   interpolate-size: allow-keywords;
 }
 
+@media (max-width: 767px), (pointer: coarse) and (max-width: 1000px) and (max-height: 500px) {
+  :root:not([data-finance-keyboard]):has(.finance-bottom-bar) ol[data-sonner-toaster][data-y-position='bottom'] {
+    bottom: calc(var(--bottom-navbar-height, 4rem) + 0.5rem);
+  }
+
+  ol[data-sonner-toaster] li[data-sonner-toast] [data-close-button] {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+}
+
 li[data-sonner-toast] {
   transition:
     transform 300ms,

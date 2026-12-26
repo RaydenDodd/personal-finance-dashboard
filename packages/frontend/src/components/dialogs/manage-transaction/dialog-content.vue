@@ -2006,10 +2006,10 @@ onUnmounted(() => {
           'bg-[repeating-linear-gradient(115deg,transparent_0_7px,var(--planned-stripe)_7px_14px)] bg-size-[14px_14px]',
       ]"
     />
-    <div class="mb-2 flex items-center gap-2 px-6 py-2.5">
+    <div class="mb-2 flex items-center gap-2 px-6 py-2.5 max-md:mb-1 max-md:px-3 max-md:py-1">
       <div class="order-1 flex min-w-0 items-center gap-2">
         <DialogTitle class="shrink-0">
-          <span class="text-xl">
+          <span class="text-xl max-[360px]:text-base max-md:text-lg">
             {{ $t(titleKey) }}
           </span>
         </DialogTitle>
@@ -2041,7 +2041,7 @@ onUnmounted(() => {
       </span>
     </div>
     <ScrollArea class="min-h-0">
-      <div class="relative grid grid-cols-1 md:grid-cols-[450px_minmax(0,1fr)]">
+      <div class="relative grid grid-cols-1" :class="!isMobileView && 'md:grid-cols-[450px_minmax(0,1fr)]'">
         <div v-if="isDetailsOnly" class="px-6 pb-6">
           <PortfolioLinkedView
             v-if="isPortfolioLinkedView"
@@ -2056,7 +2056,7 @@ onUnmounted(() => {
           <ManagedValueView v-else :transaction="$props.transaction!" @close-modal="closeModal" />
           <div v-if="isMobileView" class="mt-6"><ReuseMoreOptions /></div>
         </div>
-        <div v-else class="px-6 pb-6">
+        <div v-else class="@container/tx-editor min-w-0 px-6 pb-6 max-md:px-3 max-md:pb-3">
           <type-selector
             :selected-transaction-type="currentTxType"
             :transaction="transaction"
@@ -2064,7 +2064,7 @@ onUnmounted(() => {
             :disabled="isFormFieldsDisabled"
             :is-transfer-disabled="Boolean(form.isPlanned) || isMultiAccount"
             :is-type-locked="isSavedMultiAccount || hasLinkedPaymentLegs || isLoanSet || isLoanRemoved"
-            class="mb-6"
+            class="touch:h-12 mb-6 max-md:mb-3 @max-xs/tx-editor:[&_button]:px-1 @max-xs/tx-editor:[&_button]:text-xs @max-xs/tx-editor:[&_svg]:hidden"
             @change-tx-type="selectTransactionType"
           />
 
@@ -2077,7 +2077,9 @@ onUnmounted(() => {
           />
 
           <div>
-            <div :class="isMobileView && 'grid grid-cols-2 gap-x-3'">
+            <div
+              :class="isMobileView && 'grid gap-x-2 @min-[21rem]/tx-editor:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]'"
+            >
               <form-row>
                 <input-field
                   v-if="isMultiAccount"
@@ -2395,7 +2397,7 @@ onUnmounted(() => {
 
             <ReuseDateField v-if="!isMobileView" />
 
-            <div :class="isMobileView && !isTransferTx && 'grid grid-cols-2 gap-x-3'">
+            <div :class="isMobileView && !isTransferTx && 'grid gap-x-2 @xs/tx-editor:grid-cols-2'">
               <form-row v-if="!isTransferTx">
                 <payee-select-field
                   v-model="form.payeeId"
@@ -2419,7 +2421,10 @@ onUnmounted(() => {
       </div>
     </ScrollArea>
 
-    <div v-if="!isReadOnly || canDelete" class="border-border bg-dialog flex items-center gap-3 border-t px-6 py-4">
+    <div
+      v-if="!isReadOnly || canDelete"
+      class="border-border bg-dialog flex items-center gap-3 border-t px-6 py-4 max-md:px-3 max-md:py-2"
+    >
       <Button
         v-if="canDelete"
         class="min-w-25"

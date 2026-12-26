@@ -42,7 +42,7 @@ defineExpose({ close });
           <Drawer.DrawerDescription>{{ t('common.ui.chooseAction') }}</Drawer.DrawerDescription>
         </Drawer.DrawerHeader>
 
-        <div class="mt-4 flex flex-col gap-1">
+        <div class="mt-4 flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-y-contain [&>*]:shrink-0">
           <SlotContent />
         </div>
       </Drawer.DrawerContent>

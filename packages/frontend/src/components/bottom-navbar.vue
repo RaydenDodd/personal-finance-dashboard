@@ -4,7 +4,10 @@
     class="finance-bottom-bar bg-background border-border relative z-40 w-full shrink-0 border-t pt-1"
     data-testid="mobile-bottom-bar"
   >
-    <nav aria-label="Primary navigation" class="mobile-bottom-navigation grid grid-cols-5 gap-0.5 px-1">
+    <nav
+      aria-label="Primary navigation"
+      class="mobile-bottom-navigation grid grid-cols-5 gap-0.5 px-1 max-[360px]:grid-cols-[1fr_1fr_1.25fr_1fr_0.85fr]"
+    >
       <RouterLink
         v-for="item in items"
         :key="item.routeName"

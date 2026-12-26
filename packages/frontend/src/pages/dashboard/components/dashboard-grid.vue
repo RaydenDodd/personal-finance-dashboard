@@ -33,6 +33,9 @@ const DRAG_IGNORE_FROM = "a, button, input, select, textarea, [role='combobox'],
 // Measured instead of a CSS container query: `container-type` would capture widgets' position: fixed panels.
 const container = useTemplateRef('container');
 const { width: containerWidth } = useElementSize(container);
+// A phone narrower than the grid cannot use the drag layout. Mount its widgets
+// immediately instead of resizing an empty grid inside the first measurement.
+const narrowScreen = useMediaQuery(`(max-width: ${GRID_MIN_WIDTH_PX - 1}px)`);
 const isStacked = computed(() => containerWidth.value < GRID_MIN_WIDTH_PX);
 // The library sets touch-action: none on draggable items, which would block scrolling on touch screens.
 const hasFinePointer = useMediaQuery('(pointer: fine)');
@@ -96,7 +99,7 @@ const ghostCellCount = computed(
       <p class="text-sm">{{ $t('dashboard.editMode.emptyState') }}</p>
     </div>
 
-    <template v-else-if="containerWidth > 0">
+    <template v-else-if="containerWidth > 0 || narrowScreen">
       <div v-if="isStacked" class="grid grid-cols-1" :style="{ gap }">
         <DashboardWidgetSlot
           v-for="widget in stackedWidgets"

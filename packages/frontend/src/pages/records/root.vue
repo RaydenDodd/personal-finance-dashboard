@@ -1,5 +1,5 @@
 <template>
-  <PageWrapper>
+  <PageWrapper :class="isPhone && 'p-2'">
     <DefineTableSettings v-slot="{ anchor }">
       <ColumnConfigPopover
         v-model:open="isTableSettingsOpen"
@@ -66,16 +66,11 @@
     <div
       ref="pageContentRef"
       :class="[
-        'flex flex-col gap-4',
-        // The mobile table view uses min-h so the table can push past the
-        // viewport and the page becomes scrollable – lets the user swipe away the
-        // toolbar to gain a few extra rows of table. The list view instead scrolls
-        // internally via the virtualizer and needs a bounded height: an unbounded
-        // container leaves every virtual row mounted, so the infinite-scroll
-        // sentinel is permanently on screen and fetch-next-page loops to the end.
-        useUnboundedPageHeight
-          ? 'min-h-[calc(100dvh-var(--header-height)-32px)]'
-          : 'h-[calc(100dvh-var(--header-height)-32px)] min-h-0',
+        'flex min-h-0 flex-col',
+        // Both virtualizers need a bounded parent. Reserve the actual bars, including safe areas.
+        isPhone
+          ? 'h-[calc(var(--app-visible-height,100dvh)-var(--header-height)-var(--bottom-navbar-height,0px)-1rem)] gap-2'
+          : 'h-[calc(100dvh-var(--header-height)-32px)] gap-4',
       ]"
     >
       <RewardSortControl v-if="!isFullscreenMode" />
@@ -156,13 +151,14 @@
                when any filter is active or the user has opted it out. -->
           <UpcomingSection v-if="showUpcomingSection" @toggle-hide="toggleHideUpcoming" />
 
-          <Card class="min-h-75 flex-1 overflow-hidden">
+          <Card class="min-h-48 flex-1 overflow-hidden">
             <ScrollArea class="h-full" :scroll-area-id="SCROLL_AREA_IDS.transactionsPage">
               <!-- No top padding: the list's bulk toolbar is sticky top-0 and must sit flush
                    with the scroll viewport edge, otherwise rows peek through the gap -->
               <div v-if="isDisplayFetched" class="pb-3 sm:px-3">
                 <TransactionsList
                   ref="transactionsListRef"
+                  dense
                   enable-bulk-edit
                   :content-filters-active="contentFiltersActive"
                   :transactions="displayRows"
@@ -385,12 +381,12 @@
                mode it stays above the table inside the overlay. -->
           <UpcomingSection v-if="showUpcomingSection && showTableCard" @toggle-hide="toggleHideUpcoming" />
 
-          <!-- On mobile (non-fullscreen) the card is sized to the full available
-               viewport height; combined with the toolbar above this makes the
-               page itself slightly taller than the viewport, so the user can
-               swipe up to push the view toggle / filters bar off-screen and
-               gain extra rows of table. -->
-          <Card v-show="showTableCard" :class="['overflow-hidden', tableCardSizingClass]">
+          <!-- Leave usable rows even with Upcoming expanded on a short screen. -->
+          <Card
+            v-show="showTableCard"
+            class="flex-1 overflow-hidden"
+            :class="showMobileLayout ? 'min-h-48' : 'min-h-0'"
+          >
             <TransactionsTable
               ref="tableRef"
               :transactions="displayRows"
@@ -470,6 +466,7 @@ import { useTableColumns } from '@/components/transactions-table/use-table-colum
 import { useTransactionsView } from './components/use-transactions-view';
 import UpcomingSection from './components/upcoming-section.vue';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
+import { CUSTOM_BREAKPOINTS, useWindowBreakpoints } from '@/composable/window-breakpoints';
 import { type RewardFilters, type RewardSort } from '@/pages/credit-cards/transaction-reward-display';
 import { useTransactionRewards } from '@/pages/credit-cards/use-transaction-rewards';
 
@@ -520,7 +517,10 @@ const pageContentRef = ref<HTMLElement | null>(null);
 const { width: pageContentWidth } = useElementSize(pageContentRef);
 // Width is 0 until the first measurement – stay in desktop mode for that frame
 // so the page doesn't flash the mobile layout on wide screens.
-const isMobileMode = computed(() => pageContentWidth.value > 0 && pageContentWidth.value < MOBILE_MODE_MAX_WIDTH_PX);
+const isPhone = useWindowBreakpoints(CUSTOM_BREAKPOINTS.uiMobile, { wait: 0 });
+const isMobileMode = computed(
+  () => isPhone.value || (pageContentWidth.value > 0 && pageContentWidth.value < MOBILE_MODE_MAX_WIDTH_PX),
+);
 
 const { mobileView, setMobileView, desktopView, setDesktopView, alwaysShowLockedCells, setAlwaysShowLockedCells } =
   useTransactionsView();
@@ -614,20 +614,6 @@ useEventListener('keydown', (event: KeyboardEvent) => {
 // wrapping div otherwise stays as `contents` so the table card sits in the
 // page's flex flow.
 const showTableCard = computed(() => isFullscreenMode.value || activeView.value === 'table');
-
-// Only the mobile table view wants the page to grow past the viewport (swipe-away
-// toolbar). Every other case – desktop, and the mobile list view whose
-// virtualizer scrolls internally – needs a bounded, viewport-height container.
-const useUnboundedPageHeight = computed(
-  () => isMobileMode.value && !isFullscreenMode.value && activeView.value === 'table',
-);
-
-// Mobile non-fullscreen: pin the card to viewport height so the page overflows
-// (swipe-away toolbar). Must be a definite `h-`, not `min-h-` + flex-1: the table's
-// `h-full` would resolve to auto and the virtualizer would mount every row.
-const tableCardSizingClass = computed(() =>
-  isFullscreenMode.value || !isMobileMode.value ? 'min-h-0 flex-1' : 'h-[calc(100dvh-var(--header-height))] shrink-0',
-);
 
 // Filters apply automatically – no Apply button. One debounce window covers
 // both typed inputs (coalesces keystrokes) and discrete controls (near-instant).

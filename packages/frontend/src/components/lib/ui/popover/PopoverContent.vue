@@ -50,6 +50,7 @@ const lockedPosition = computed(() => (lockedSide.value ? { side: lockedSide.val
 <template>
   <PopoverPortal>
     <PopoverContent
+      data-finance-popup
       v-bind="{ ...forwarded, ...$attrs, ...lockedPosition }"
       :class="
         cn(

@@ -9,7 +9,9 @@
     >
       <!-- `min-h-12` keeps the unselected and selected states the same height, so selecting
            a row does not shift the table. -->
-      <div class="@container/bulk-toolbar flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-2">
+      <div
+        class="@container/bulk-toolbar flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-2 max-md:gap-1 max-md:px-1.5 max-md:py-0.5"
+      >
         <SelectionTotals v-if="selectedCount > 0" :totals="selectedTotals" :selected-count="selectedCount" />
         <SelectionTotals
           v-else-if="matching"
@@ -144,12 +146,13 @@
       </Button>
     </div>
 
-    <!-- overscroll-none disables the rubber-band bounce and scroll chaining past the table's edges -->
+    <!-- Allow vertical swipes at the table edges to reach the page toolbar on touch devices. -->
     <ScrollArea
       v-else
       ref="scrollAreaRef"
+      :type="isMobileMode ? 'scroll' : 'hover'"
       class="min-h-0 flex-1"
-      viewport-class="overscroll-none"
+      viewport-class="overscroll-x-none md:overscroll-y-none touch:overscroll-y-auto"
       with-horizontal-scrollbar
     >
       <!-- table-fixed: column widths come from the header only, so rows mounted
@@ -158,6 +161,7 @@
       <table
         class="table-fixed border-separate border-spacing-0"
         :style="{ width: `${tableWidthPx}px` }"
+        :data-compact-table="isMobileMode || undefined"
         :data-always-show-locked-cells="alwaysShowLockedCells || undefined"
       >
         <thead class="sticky top-0 z-2">
@@ -171,7 +175,8 @@
               v-for="(column, index) in renderedColumns"
               :key="column.id"
               :class="[
-                'bg-table-header relative overflow-hidden border-b px-3 py-2 whitespace-nowrap',
+                'bg-table-header relative overflow-hidden border-b whitespace-nowrap',
+                isMobileMode ? 'px-1.5 py-0 text-[11px] tracking-normal' : 'px-3 py-2',
                 column.align === 'right' ? 'text-right' : 'text-left',
               ]"
               :style="{ width: `${columnLayout.widths[index]}px` }"
@@ -517,6 +522,7 @@ const renderedColumns = computed(() =>
 const columnLayout = computed(() =>
   fitColumnWidths({
     columns: renderedColumns.value,
+    compact: props.isMobileMode,
     availablePx: viewportWidth.value - CHECKBOX_COLUMN_WIDTH_PX - DETAILS_COLUMN_WIDTH_PX,
   }),
 );
@@ -663,3 +669,46 @@ defineExpose({
   scrollToTop: () => virtualizer.value.scrollToIndex(0),
 });
 </script>
+
+<style scoped>
+/* Keep the measured row pitch in sync with ROW_HEIGHT_PX, including the sticky action. */
+[data-compact-table] :deep(td[data-inline-cell]) {
+  padding-inline: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+[data-compact-table] :deep(td[data-inline-cell$=':date']),
+[data-compact-table] :deep(td[data-inline-cell$=':category']) {
+  padding-inline: 0.25rem;
+}
+
+[data-compact-table] :deep(td[data-inline-cell$=':category'] > .flex) {
+  gap: 0.25rem;
+}
+
+[data-compact-table] :deep(td[data-inline-cell$=':date']) {
+  white-space: normal;
+  line-height: 1rem;
+}
+
+[data-compact-table] :deep(td[data-inline-cell$=':amount'] .text-amount) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-compact-table] :deep(td:first-child label) {
+  min-width: 100%;
+  min-height: 2rem;
+}
+
+[data-compact-table] :deep(td:last-child.sticky) {
+  padding-inline: 0;
+}
+
+[data-compact-table] :deep(td:last-child.sticky button) {
+  --touch-target: 39px;
+  height: 39px;
+  width: 100%;
+}
+</style>

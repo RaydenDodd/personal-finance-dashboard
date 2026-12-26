@@ -232,7 +232,8 @@ const { data: userSettings, isPending: settingsPending, error: settingsError } =
 const COMPACT_WIDTH = 560;
 const rootRef = ref<HTMLElement | null>(null);
 const { width: rootWidth } = useElementSize(rootRef);
-const isCompact = computed(() => rootWidth.value > 0 && rootWidth.value < COMPACT_WIDTH);
+// Start narrow on phones so measuring the card doesn't immediately replace its controls.
+const isCompact = computed(() => (rootWidth.value || window.innerWidth) < COMPACT_WIDTH);
 const compositionView = ref<'diagram' | 'list'>('diagram');
 
 const sourceLevel = useLocalStorage('cash-flow-composition-source-level', 2);
