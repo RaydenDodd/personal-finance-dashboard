@@ -12,6 +12,9 @@ import { addDays, format, subDays } from 'date-fns';
 import { describe, expect, it } from 'vitest';
 
 import {
+  categorySegments,
+  isCashDividend,
+  paymentItems,
   amountIn,
   buildCalendarItems,
   buildMonthGridDays,
@@ -494,5 +497,61 @@ describe('buildPeriodSummary', () => {
       }),
     ).toEqual({ income: 0.3, expense: 0.3, net: 0, planned: -12 });
     expect(sumItems({ items: items.filter((item) => item.kind === 'posted'), ...currencies })).toBe(0);
+  });
+});
+
+describe('calendar payment notices and dividend income', () => {
+  it('counts one dividend, ignores the reinvestment purchase and weights category bars by posted amount', () => {
+    const dividend = tx({ note: 'Cash dividend of $10 from ABC', transactionType: TRANSACTION_TYPES.income });
+    const reinvestment = tx({
+      id: 'buy',
+      note: 'Dividend reinvestment purchase of shares',
+      transferNature: TRANSACTION_TRANSFER_NATURE.transfer_out_wallet,
+    });
+    const items = buildCalendarItems({
+      transactions: [dividend, dividend, reinvestment, tx({ id: 'shop', amount: 25, refAmount: 25 })],
+      occurrences: [],
+      subscriptionsById: {},
+      overduePlans: [],
+      todayKey,
+      scopeAccountIds: [A1],
+      includeAccountless: true,
+      getTransactionName,
+    });
+    expect(isCashDividend(dividend)).toBe(true);
+    expect(isCashDividend(reinvestment)).toBe(false);
+    expect(
+      buildPeriodSummary({
+        items,
+        fromKey: todayKey,
+        toKey: todayKey,
+        todayKey,
+        currencyCode: 'USD',
+        baseCurrencyCode: 'USD',
+      }),
+    ).toMatchObject({ income: 10, expense: 25, net: -15 });
+    expect(categorySegments({ items, colorFor: () => '#ff0000' }).map((s) => s.weight)).toEqual([25, 10]);
+  });
+  it('keeps the due reminder separate from the cash debit without counting it as a second purchase', () => {
+    const payment = {
+      cardId: 'card' as RecordId,
+      fundingAccountId: A1,
+      name: 'Travel',
+      currencyCode: 'USD',
+      dueDate: '2027-01-10',
+      debitDate: '2027-01-11',
+      closeDate: null,
+      amount: 100,
+      basis: 'balance' as const,
+    };
+    const params = { payments: [payment], today: '2027-01-02' };
+    const items = paymentItems({ ...params, scope: [A1] });
+    expect(items.map((i) => i.amount)).toEqual([-100, -100]);
+    expect(
+      paymentItems({ ...params, payments: [{ ...payment, dueDate: null }], scope: [] }).map((i) => i.dayKey),
+    ).toEqual([payment.debitDate]);
+    expect(sumItems({ items, currencyCode: 'USD', baseCurrencyCode: 'USD' })).toBe(0);
+    expect(paymentItems({ ...params, scope: ['other' as RecordId] })).toEqual([]);
+    expect(paymentItems({ ...params, payments: [{ ...payment, basis: 'scheduled' }], scope: [] })).toHaveLength(1);
   });
 });

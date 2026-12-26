@@ -9,6 +9,8 @@ import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
 import ResizeHandle from '@/components/common/resize-handle.vue';
 import PickTransactionDialog from '@/components/dialogs/pick-transaction-dialog.vue';
 import { FORM_TYPES } from '@/components/dialogs/manage-transaction/types';
+import { isFundingAccount } from '@bt/shared/credit-cards/payment-schedule';
+import { useUserSettings } from '@/composable/data-queries/user-settings';
 import AccountMultiSelectField from '@/components/fields/account-multi-select-field.vue';
 import { Button } from '@/components/lib/ui/button';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
@@ -90,6 +92,9 @@ import {
   type CalendarItem,
   type CalendarItemAction,
   buildCalendarItems,
+  isCashDividend,
+  isDividendReinvestment,
+  paymentItems,
   buildMonthGridDays,
   buildPeriodSummary,
   buildOverdueSubscriptionItems,
@@ -164,7 +169,9 @@ const { resolveDefaultAccount } = useAccountDropdownPrefs();
 
 // Plans are owner-only and the forecast rejects accounts the user does not own.
 const isOfferedAccount = (account: AccountModel) =>
-  (!account.share || account.share.isOwner === true) && isCashCategory({ category: account.accountCategory });
+  !account.excludeFromStats &&
+  (!account.share || account.share.isOwner === true) &&
+  isCashCategory({ category: account.accountCategory });
 
 const offeredAccounts = computed(() => activeAccounts.value.filter(isOfferedAccount));
 const offeredIds = computed(() => new Set(offeredAccounts.value.map((account) => account.id)));
@@ -184,16 +191,32 @@ const scopeAccounts = computed(() =>
 );
 // Sorted: the accounts API has no order, and a reorder would restart the feed.
 const scopeAccountIds = computed(() => scopeAccounts.value.map((account) => account.id).sort());
-/** Must match the currency the forecast balances come in: the account's own for one account, the base one for several. */
+/** Activity currency is independent of the balance selection. */
 const displayCurrencyCode = computed(() =>
   scopeAccounts.value.length === 1 ? scopeAccounts.value[0]!.currencyCode : baseCurrencyCode.value,
 );
+const { data: calendarPreferences } = useUserSettings();
+const fixedBalances = computed(() => calendarPreferences.value?.calendarBalanceAccountIds ?? []);
+const balanceIds = computed(() =>
+  fixedBalances.value.length
+    ? fixedBalances.value.filter((id) => offeredIds.value.has(id) && isFundingAccount(accountsRecord.value[id]!))
+    : selectedAccountIds.value,
+);
+const balanceEnabled = computed(
+  () => !!calendarPreferences.value && (!fixedBalances.value.length || balanceIds.value.length > 0),
+);
 const { layers, isError: isLayersError, refetch: refetchLayers } = useCalendarLayers();
 const isBalanceAlarming = computed(
-  () => layers.value.lowBalanceWarnings && isNegativeBalanceAlarming({ accounts: scopeAccounts.value }),
+  () =>
+    layers.value.lowBalanceWarnings &&
+    isNegativeBalanceAlarming({
+      accounts: fixedBalances.value.length
+        ? offeredAccounts.value.filter((a) => balanceIds.value.includes(a.id))
+        : scopeAccounts.value,
+    }),
 );
 const scopeLabel = computed(() => {
-  const ids = selectedAccountIds.value;
+  const ids = balanceIds.value;
   if (ids.length === 0) return t('calendar.scope.allAccounts');
   if (ids.length === 1) return accountsRecord.value[ids[0]!]?.name ?? '';
   return t('calendar.scope.accounts', { count: ids.length }, ids.length);
@@ -327,6 +350,8 @@ const {
   todayOccurrences,
   subscriptions,
   balanceByDay: forecastBalanceByDay,
+  payments,
+  balanceCurrency,
   excludedAccountIds,
   lowBalanceEntries: forecastLowBalanceEntries,
   events,
@@ -342,17 +367,22 @@ const {
   toKey,
   todayKey,
   scopeAccountIds,
-  selectedAccountIds,
+  selectedAccountIds: balanceIds,
+  balanceEnabled,
   enabled: isAccountsFetched,
 });
 
 const lowBalanceEntries = computed(() =>
   layers.value.lowBalanceWarnings
-    ? forecastLowBalanceEntries.value.filter((entry) => accountsRecord.value[entry.accountId])
+    ? forecastLowBalanceEntries.value.filter(
+        (entry) =>
+          accountsRecord.value[entry.accountId] &&
+          (!fixedBalances.value.length || balanceIds.value.includes(entry.accountId)),
+      )
     : [],
 );
 const balanceByDay = computed(() =>
-  layers.value.expectedBalance ? forecastBalanceByDay.value : new Map<string, number>(),
+  layers.value.expectedBalance && balanceEnabled.value ? forecastBalanceByDay.value : new Map<string, number>(),
 );
 const isBalanceLoading = computed(() => layers.value.expectedBalance && isForecastLoading.value);
 const isExcludedAccountsHintShown = computed(() => layers.value.expectedBalance && excludedAccountIds.value.length > 0);
@@ -360,6 +390,9 @@ const isEventShown = ({ event }: { event: CalendarEvent }) => layers.value[EVENT
 const visibleEvents = computed(() => events.value.filter((event) => isEventShown({ event })));
 const subscriptionsById = computed(() => Object.fromEntries(subscriptions.value.map((item) => [item.id, item])));
 const getTransactionName = ({ transaction }: { transaction: TransactionModel }) => {
+  if (isDividendReinvestment(transaction)) return 'Dividend reinvestment';
+  if (isCashDividend(transaction))
+    return 'Dividend · ' + (accountsRecord.value[transaction.accountId]?.name ?? transaction.note);
   const targetName = transaction.transferTarget?.name;
   if (targetName) {
     return transaction.transactionType === TRANSACTION_TYPES.income
@@ -381,8 +414,9 @@ const buildItems = ({
 }: {
   transactions: TransactionModel[];
   occurrences: SubscriptionOccurrence[];
-}) =>
-  buildCalendarItems({
+}) => [
+  ...paymentItems({ payments: payments.value, scope: selectedAccountIds.value, today: todayKey.value }),
+  ...buildCalendarItems({
     transactions: itemTransactions,
     overduePlans: overduePlans.value,
     occurrences: itemOccurrences,
@@ -391,14 +425,19 @@ const buildItems = ({
     scopeAccountIds: scopeAccountIds.value,
     includeAccountless: includeAccountless.value,
     getTransactionName,
-  });
+  }),
+];
 const allItems = computed(() => buildItems({ transactions: transactions.value, occurrences: occurrences.value }));
 const ITEM_LAYER: Record<CalendarItem['kind'], CalendarLayer> = {
+  card: 'cardPayments',
   posted: 'pastTransactions',
   planned: 'plannedPayments',
   recurring: 'recurringPayments',
 };
-const isItemShown = ({ item }: { item: CalendarItem }) => layers.value[ITEM_LAYER[item.kind]];
+const isItemShown = ({ item }: { item: CalendarItem }) =>
+  item.kind === 'posted' && isCashDividend(item.transaction)
+    ? layers.value.dividendIncome
+    : layers.value[ITEM_LAYER[item.kind]];
 const itemsByDay = computed(() => groupItemsByDay({ items: allItems.value.filter((item) => isItemShown({ item })) }));
 const selectedDayEvents = computed(() => eventsOnDay({ events: visibleEvents.value, dayKey: selectedDayKey.value }));
 const selectedDayItems = computed(() => itemsByDay.value.get(selectedDayKey.value) ?? []);
@@ -621,7 +660,7 @@ const summaryStats = computed(() => {
       value:
         monthEndBalance === null
           ? '—'
-          : `${monthEndKey.value > todayKey.value ? '≈ ' : ''}${formatMoney({ amount: monthEndBalance })}`,
+          : `${monthEndKey.value > todayKey.value ? '≈ ' : ''}${formatAmountByCurrencyCode({ amount: monthEndBalance, currencyCode: balanceCurrency.value ?? currencyCode })}`,
       tone:
         isBalanceAlarming.value && monthEndBalance !== null && monthEndBalance < 0
           ? 'text-destructive-text'
@@ -644,7 +683,13 @@ const compactSummaryStats = computed(() => {
       : monthEndKey.value,
     currencyCode,
   });
-  return [income, expense, { ...planned, key: 'to-come', label: t('calendar.summary.toCome') }];
+  const end = summaryStats.value.find((stat) => stat.key === 'month-end');
+  return [
+    income,
+    expense,
+    ...(end && !isWeekPeriod.value ? [end] : []),
+    { ...planned, key: 'to-come', label: t('calendar.summary.toCome') },
+  ];
 });
 const selectedDayBalance = computed(() => balanceByDay.value.get(selectedDayKey.value) ?? null);
 
@@ -718,6 +763,10 @@ let latestOpenId = 0;
 const openDetails = async ({ item }: { item: CalendarItem }) => {
   latestOpenId += 1;
   const openId = latestOpenId;
+  if (item.kind === 'card') {
+    void router.push({ name: ROUTES_NAMES.account, params: { id: item.payment.cardId } });
+    return;
+  }
   if (item.kind === 'recurring') {
     router.push({ name: ROUTES_NAMES.plannedSubscriptionDetails, params: { id: item.subscriptionId } });
     return;
@@ -752,7 +801,7 @@ const openActions = ({ item }: { item: CalendarItem }) => {
 };
 
 const selectItem = ({ item }: { item: CalendarItem }) => {
-  if (isMobile.value && item.kind !== 'posted') {
+  if (isMobile.value && item.kind !== 'posted' && item.kind !== 'card') {
     openActions({ item });
     return;
   }
@@ -897,6 +946,7 @@ const addTransactionOnDay = () => {
             :events="selectedDayEvents"
             :show-balance="layers.expectedBalance"
             :balance="selectedDayBalance"
+            :balance-currency="balanceCurrency"
             :currency-code="displayCurrencyCode"
             :base-currency-code="baseCurrencyCode"
             :is-balance-alarming="isBalanceAlarming"
@@ -1189,6 +1239,7 @@ const addTransactionOnDay = () => {
               :items-by-day="itemsByDay"
               :events="visibleEvents"
               :balance-by-day="balanceByDay"
+              :balance-currency="balanceCurrency"
               :currency-code="displayCurrencyCode"
               :base-currency-code="baseCurrencyCode"
               :is-balance-alarming="isBalanceAlarming"
@@ -1203,7 +1254,11 @@ const addTransactionOnDay = () => {
               @select="(dayKey) => goToDay({ dayKey })"
             />
 
-            <dl v-if="isNarrow" class="border-border grid grid-cols-3 gap-2 border-t px-3 py-1">
+            <dl
+              v-if="isNarrow"
+              :class="compactSummaryStats.length === 4 ? 'grid-cols-2' : 'grid-cols-3'"
+              class="border-border grid gap-2 border-t px-3 py-1"
+            >
               <div
                 v-for="stat in compactSummaryStats"
                 :key="stat.key"
@@ -1272,7 +1327,8 @@ const addTransactionOnDay = () => {
               :today-key="todayKey"
               :items="feedItemsByDay.get(dayKey) ?? NO_FEED_ITEMS"
               :events="feedEventsByDay.get(dayKey) ?? NO_FEED_EVENTS"
-              :balance="null"
+              :balance="balanceByDay.get(dayKey) ?? null"
+              :balance-currency="balanceCurrency"
               :currency-code="displayCurrencyCode"
               :base-currency-code="baseCurrencyCode"
               :is-balance-alarming="isBalanceAlarming"

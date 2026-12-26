@@ -32,6 +32,7 @@ const props = defineProps<{
   itemsByDay: Map<string, CalendarItem[]>;
   events: CalendarEvent[];
   balanceByDay: Map<string, number>;
+  balanceCurrency?: string;
   currencyCode: string | null;
   baseCurrencyCode: string | null;
   isBalanceAlarming: boolean;
@@ -276,6 +277,7 @@ const isPanelRaised = computed(() => !weekOnly.value || isDragging.value);
               :is-week-end="index % DAYS_IN_WEEK === DAYS_IN_WEEK - 1"
               :items="itemsByDay.get(cell.dayKey) ?? NO_ITEMS"
               :balance="balanceByDay.get(cell.dayKey) ?? null"
+              :balance-currency="balanceCurrency"
               :currency-code="currencyCode"
               :base-currency-code="baseCurrencyCode"
               :is-balance-alarming="isBalanceAlarming"

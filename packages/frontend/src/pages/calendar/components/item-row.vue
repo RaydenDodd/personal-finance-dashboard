@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CreditCardIcon } from '@lucide/vue';
 import BrandLogo from '@/components/common/brand-logo.vue';
 import CategoryCircle from '@/components/common/category-circle.vue';
 import { Button } from '@/components/lib/ui/button';
@@ -73,7 +74,7 @@ const formattedAmount = computed(() =>
 <template>
   <div class="flex flex-col">
     <TransactionRecord
-      v-if="item.kind !== 'recurring'"
+      v-if="item.kind === 'posted' || item.kind === 'planned'"
       :tx="item.transaction"
       hide-date
       show-account
@@ -86,14 +87,31 @@ const formattedAmount = computed(() =>
       class="h-auto w-full justify-start gap-2 rounded-md px-2 py-1 text-left font-normal whitespace-normal"
       @click="emit('select')"
     >
-      <BrandLogo v-if="logo" v-bind="logo" class="size-6 shrink-0 rounded-full" />
+      <CreditCardIcon v-if="item.kind === 'card'" class="text-primary size-5 shrink-0" />
+      <BrandLogo v-else-if="logo" v-bind="logo" class="size-6 shrink-0 rounded-full" />
       <CategoryCircle v-else-if="item.categoryId" :category-id="item.categoryId" />
       <span v-else class="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full">
         <RepeatIcon class="text-muted-foreground size-3.5" />
       </span>
       <span class="flex min-w-0 flex-1 flex-col">
         <span class="truncate text-sm tracking-wider">{{ item.name }}</span>
-        <span v-if="overdueLabel" class="text-destructive-text truncate text-sm">{{ overdueLabel }}</span>
+        <span v-if="item.kind === 'card'" class="text-muted-foreground text-xs">
+          <template v-if="item.payment.dueDate">Due {{ item.payment.dueDate }} ·</template>
+          {{ item.payment.basis === 'scheduled' ? 'Already planned' : 'Debit ' + item.payment.debitDate }} <br />{{
+            caption
+          }}
+          ·
+          {{
+            {
+              balance: 'Current card balance',
+              statement: 'Estimated statement',
+              unknown: 'Amount unknown',
+              scheduled: 'Scheduled',
+              manual: 'Entered amount',
+            }[item.payment.basis]
+          }}
+        </span>
+        <span v-else-if="overdueLabel" class="text-destructive-text truncate text-sm">{{ overdueLabel }}</span>
         <span v-else-if="caption" class="text-muted-foreground truncate text-sm">{{ caption }}</span>
       </span>
       <span

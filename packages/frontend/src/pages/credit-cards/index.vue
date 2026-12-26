@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardPaymentSchedule from '@/components/card-payment-schedule.vue';
 import { creditUsage, summarizeCreditUsage } from '@/common/utils/credit-utilization';
 import CardArtwork from '@/components/common/card-artwork.vue';
 import PageWrapper from '@/components/common/page-wrapper.vue';
@@ -452,6 +453,7 @@ function viewRewardPurchases({
                       >Issuer terms</a
                     >
                   </div>
+                  <CardPaymentSchedule :account="card.account" />
                   <dl class="grid grid-cols-2 gap-3 text-sm @md/wallet:grid-cols-4">
                     <div>
                       <dt class="text-muted-foreground">Credit limit</dt>

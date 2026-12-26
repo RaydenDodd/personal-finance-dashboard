@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import CategoryCircle from '@/components/common/category-circle.vue';
+import { useCategoriesStore } from '@/stores';
+import { CircleDollarSignIcon, CreditCardIcon, ArrowLeftRightIcon, RepeatIcon } from '@lucide/vue';
+import { categorySegments, isCashDividend } from '../calendar-items';
 import BrandLogo from '@/components/common/brand-logo.vue';
 import { Button } from '@/components/lib/ui/button';
 import { useFormatCurrency } from '@/composable/formatters';
@@ -13,6 +17,10 @@ import { EVENT_KIND_STYLE, EVENT_LANE_GAP, EVENT_LANE_HEIGHT, eventKey, eventNam
 import { type CalendarItem, sumItems } from '../calendar-items';
 import { useItemLogo } from '../use-item-logo';
 
+const categoryStore = useCategoriesStore();
+const segments = computed(() =>
+  categorySegments({ items: props.items, colorFor: (id) => categoryStore.categoriesMap[id]?.color }),
+);
 const MAX_CHIPS = 2;
 const MAX_DOTS = 3;
 
@@ -21,6 +29,7 @@ const props = defineProps<{
   dayKey: string;
   items: CalendarItem[];
   balance: number | null;
+  balanceCurrency?: string;
   currencyCode: string | null;
   baseCurrencyCode: string | null;
   isBalanceAlarming: boolean;
@@ -73,7 +82,10 @@ const formattedNet = computed(() =>
 );
 const formattedBalance = computed(() => {
   if (props.balance === null || !props.currencyCode || props.isBalanceLoading) return null;
-  const amount = formatWholeOrCompactAmount({ amount: props.balance, currencyCode: props.currencyCode });
+  const amount = formatWholeOrCompactAmount({
+    amount: props.balance,
+    currencyCode: props.balanceCurrency ?? props.currencyCode,
+  });
   return props.isFuture ? `≈ ${amount}` : amount;
 });
 const isBalanceNegative = computed(
@@ -160,6 +172,17 @@ const dotClass = ({ item }: { item: CalendarItem }) => {
       <span v-for="dot in eventDots" :key="dot.key" :class="cn('size-1.5 rounded-full', dot.fill)" />
     </span>
     <span v-if="hasTrackerRow" aria-hidden="true" :class="cn('h-0.5 self-stretch', stripClass)" />
+    <span
+      aria-hidden="true"
+      class="flex h-1 shrink-0 self-stretch overflow-hidden rounded-full"
+      :class="compact && 'mx-1'"
+    >
+      <span
+        v-for="segment in segments"
+        :key="segment.color"
+        :style="{ backgroundColor: segment.color, flex: segment.weight + ' 0 0%' }"
+      />
+    </span>
   </Button>
 
   <Button
@@ -220,6 +243,18 @@ const dotClass = ({ item }: { item: CalendarItem }) => {
         >
           <CircleAlertIcon v-if="item.overdueSince" class="size-3 shrink-0" />
           <BrandLogo v-else-if="logo" v-bind="logo" class="size-4 shrink-0 rounded-full" />
+          <CreditCardIcon v-else-if="item.kind === 'card'" class="size-4 shrink-0" />
+          <CircleDollarSignIcon
+            v-else-if="item.kind === 'posted' && isCashDividend(item.transaction)"
+            class="size-4 shrink-0"
+          />
+          <CategoryCircle
+            v-else-if="item.categoryId && categoryStore.categoriesMap[item.categoryId]"
+            :category-id="item.categoryId"
+            class="size-4! [&_svg]:size-3!"
+          />
+          <RepeatIcon v-else-if="item.kind === 'recurring'" class="size-4 shrink-0" />
+          <ArrowLeftRightIcon v-else class="size-4 shrink-0" />
           <span class="truncate">{{ item.name }}</span>
         </span>
         <span v-if="hiddenCount > 0" class="text-primary-text px-1.5 text-xs font-medium">
@@ -240,5 +275,16 @@ const dotClass = ({ item }: { item: CalendarItem }) => {
         {{ formattedBalance }}
       </span>
     </template>
+    <span
+      aria-hidden="true"
+      class="flex h-1 shrink-0 self-stretch overflow-hidden rounded-full"
+      :class="compact && 'mx-1'"
+    >
+      <span
+        v-for="segment in segments"
+        :key="segment.color"
+        :style="{ backgroundColor: segment.color, flex: segment.weight + ' 0 0%' }"
+      />
+    </span>
   </Button>
 </template>

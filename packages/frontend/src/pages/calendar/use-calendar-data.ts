@@ -87,6 +87,7 @@ export const useCalendarData = ({
   todayKey,
   scopeAccountIds,
   selectedAccountIds,
+  balanceEnabled,
   enabled,
 }: {
   /** `yyyy-MM-dd` bounds of the visible grid, inclusive. */
@@ -97,6 +98,7 @@ export const useCalendarData = ({
   scopeAccountIds: Ref<RecordId[]>;
   /** What the user picked; empty lets the forecast endpoint use every cash account. */
   selectedAccountIds: Ref<RecordId[]>;
+  balanceEnabled?: Ref<boolean>;
   enabled: Ref<boolean>;
 }) => {
   const hasScope = computed(() => enabled.value && scopeAccountIds.value.length > 0);
@@ -147,14 +149,14 @@ export const useCalendarData = ({
 
   const subscriptionsQuery = useActiveSubscriptions();
 
+  const hasBalanceScope = computed(() => hasScope.value && (balanceEnabled?.value ?? true));
   const forecastQuery = useQuery({
     queryKey: computed(() => [
       ...VUE_QUERY_CACHE_KEYS.calendarBalanceForecast,
       { from: fromKey.value, to: toKey.value, accountIds: selectedAccountIds.value },
     ]),
     queryFn: () => loadBalanceForecast({ accountIds: selectedAccountIds.value, from: fromKey.value, to: toKey.value }),
-    enabled: hasScope,
-    placeholderData: (previous) => previous,
+    enabled: hasBalanceScope,
   });
 
   const lowBalanceQuery = useQuery({
@@ -195,6 +197,8 @@ export const useCalendarData = ({
     todayOccurrences: computed(() => todayOccurrencesQuery.data.value ?? null),
     subscriptions: subscriptionsQuery.list,
     balanceByDay,
+    payments: computed(() => (hasBalanceScope.value ? (forecastQuery.data.value?.cardPayments ?? []) : [])),
+    balanceCurrency: computed(() => forecastQuery.data.value?.currencyCode),
     excludedAccountIds: computed(() => forecastQuery.data.value?.excludedAccountIds ?? []),
     lowBalanceEntries: computed(() => lowBalanceQuery.data.value ?? []),
     events: computed(() => eventsQuery.data.value?.events ?? []),
@@ -208,7 +212,7 @@ export const useCalendarData = ({
         todayOccurrencesQuery.isPending.value,
     ),
     isBalanceLoading: computed(
-      () => !enabled.value || (hasScope.value && isPendingOrPlaceholder({ query: forecastQuery })),
+      () => !enabled.value || (hasBalanceScope.value && isPendingOrPlaceholder({ query: forecastQuery })),
     ),
     isEventsLoading: computed(() => isPendingOrPlaceholder({ query: eventsQuery })),
     /** The transactions failed and there are none to show. */

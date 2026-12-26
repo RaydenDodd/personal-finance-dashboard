@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardPaymentSchedule from '@/components/card-payment-schedule.vue';
 import {
   ACCOUNT_CATEGORIES_TRANSLATION_KEYS,
   NO_PAYMENT_TYPE_OPTION,
@@ -66,6 +67,7 @@ const externalUrlLabel = computed(() =>
 <template>
   <Tabs.TabsContent :value="tabName">
     <div class="grid gap-4 py-6 text-sm">
+      <CardPaymentSchedule v-if="isOwner" :account="account" />
       <template v-if="isCash">
         <div class="flex items-center justify-between gap-2">
           <span>{{ t('pages.account.details.creditLimit') }}</span>

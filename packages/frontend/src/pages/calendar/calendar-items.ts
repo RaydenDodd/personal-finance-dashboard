@@ -4,6 +4,8 @@ import { isPlanMatchWindowExpired } from '@/common/utils/planned-transactions';
 import { getCurrencyDecimals, trimAmountNoise } from '@/js/helpers/currency-decimals';
 import {
   type AccountModel,
+  type CardPaymentForecast,
+  TRANSACTION_TRANSFER_NATURE,
   type RecordId,
   SUBSCRIPTION_PERIOD_STATUSES,
   type SubscriptionOccurrence,
@@ -32,6 +34,7 @@ interface CalendarItemBase {
 }
 
 export type CalendarItem =
+  | (CalendarItemBase & { kind: 'card'; payment: CardPaymentForecast; dueOnly: boolean })
   | (CalendarItemBase & { kind: 'posted' | 'planned'; transaction: TransactionModel })
   | (CalendarItemBase & {
       kind: 'recurring';
@@ -207,7 +210,7 @@ export const buildOverdueSubscriptionItems = ({
   });
 };
 
-const KIND_ORDER: Record<CalendarItemKind, number> = { recurring: 1, planned: 1, posted: 2 };
+const KIND_ORDER: Record<CalendarItemKind, number> = { card: 0, recurring: 1, planned: 1, posted: 2 };
 
 export const groupItemsByDay = ({ items }: { items: CalendarItem[] }): Map<string, CalendarItem[]> => {
   const byDay = new Map<string, CalendarItem[]>();
@@ -262,9 +265,94 @@ export const amountIn = ({
 };
 
 /** Money moved between accounts and balance corrections are neither income nor spending. */
-const isLeftOutOfTotals = ({ item }: { item: CalendarItem }) =>
-  item.kind !== 'recurring' &&
-  (isInternalTransfer(item.transaction.transferNature) || item.transaction.isBalanceAdjustment === true);
+export const isCashDividend = (tx: TransactionModel) =>
+  !tx.isPlanned &&
+  !tx.isBalanceAdjustment &&
+  tx.transactionType === TRANSACTION_TYPES.income &&
+  tx.transferNature === TRANSACTION_TRANSFER_NATURE.not_transfer &&
+  /\b(?:dividends?|div)\b/i.test(tx.note ?? '') &&
+  !/\breinvest/i.test(tx.note ?? '');
+
+export const isDividendReinvestment = (tx: TransactionModel) =>
+  tx.transactionType === TRANSACTION_TYPES.expense && /\bdividend\s+reinvest(?:ment|ed)?\b/i.test(tx.note ?? '');
+
+const isCardTransfer = (tx: TransactionModel) =>
+  tx.transferNature === TRANSACTION_TRANSFER_NATURE.transfer_out_wallet &&
+  /\b(?:amex epayment|discover cap one|wf credit card|credit card (?:payment|autopay)|capital one autopay|autopay payment|automatic payment|payment thank you|u\.s\. bank (?:credit|payment))\b/i.test(
+    tx.note ?? '',
+  );
+
+export const isLeftOutOfTotals = ({ item }: { item: CalendarItem }) =>
+  item.kind === 'card' ||
+  (item.kind !== 'recurring' &&
+    (isInternalTransfer(item.transaction.transferNature) ||
+      isDividendReinvestment(item.transaction) ||
+      isCardTransfer(item.transaction) ||
+      item.transaction.isBalanceAdjustment === true));
+
+export const paymentItems = ({
+  payments,
+  scope,
+  today,
+}: {
+  payments: CardPaymentForecast[];
+  scope: RecordId[];
+  today: string;
+}): CalendarItem[] =>
+  payments.flatMap((payment) => {
+    if (scope.length && !scope.some((id) => id === payment.cardId || id === payment.fundingAccountId)) return [];
+    const { debitDate, dueDate, name, currencyCode, amount } = payment;
+    const dates = !dueDate
+      ? payment.basis === 'scheduled'
+        ? []
+        : [debitDate]
+      : debitDate === dueDate || payment.basis === 'scheduled'
+        ? [dueDate]
+        : [debitDate, dueDate];
+    return dates
+      .filter((date) => date >= today)
+      .map((dayKey) => {
+        const dueOnly = dayKey === dueDate && (dayKey !== debitDate || payment.basis === 'scheduled');
+        return {
+          kind: 'card' as const,
+          payment,
+          dueOnly,
+          dayKey,
+          key: 'card-' + payment.cardId + '-' + dueDate + '-' + dayKey,
+          amount: amount === null ? null : -amount,
+          currencyCode,
+          refAmount: null,
+          categoryId: null,
+          accountId: payment.fundingAccountId,
+          overdueSince: null,
+          name: (dueOnly ? 'Due · ' : dayKey === dueDate ? 'Est. payment due · ' : 'Est. debit · ') + name,
+        };
+      });
+  });
+
+export const categorySegments = ({
+  items,
+  colorFor,
+}: {
+  items: CalendarItem[];
+  colorFor: (id: RecordId) => string | undefined;
+}) => {
+  const groups = new Map<string, number>();
+  for (const item of items) {
+    if (
+      item.kind !== 'posted' ||
+      isLeftOutOfTotals({ item }) ||
+      item.transaction.transferNature !== TRANSACTION_TRANSFER_NATURE.not_transfer
+    )
+      continue;
+    const value = item.refAmount ?? item.amount;
+    if (!value) continue;
+    const color =
+      value > 0 ? 'var(--color-app-income-color)' : (item.categoryId && colorFor(item.categoryId)) || '#94a3b8';
+    groups.set(color, (groups.get(color) ?? 0) + Math.abs(value));
+  }
+  return [...groups].map(([color, weight]) => ({ color, weight })).sort((a, b) => b.weight - a.weight);
+};
 
 // `|| 0` turns a negative zero into 0, which would otherwise format as "-0".
 const trimSum = ({ value, currencyCode }: { value: number; currencyCode: string }) =>

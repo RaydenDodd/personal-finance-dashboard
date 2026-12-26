@@ -632,7 +632,20 @@ const ZodCreditCardCapConfirmation = z.iso.datetime().nullable();
 const ZodDiscoverQuarter = z.string().regex(/^20\d{2}-(01|04|07|10)$/);
 const ZodDiscoverCategories = z.array(z.enum(CREDIT_CARD_REWARD_CATEGORIES)).max(CREDIT_CARD_REWARD_CATEGORIES.length);
 const ZodCreditCardCapYear = z.string().regex(/^20\d{2}$/);
+const cycleDay = z.number().int().min(1).max(31).nullable();
 const ZodCardPreference = z.object({
+  paymentSchedule: z
+    .object({
+      closeDay: cycleDay,
+      dueDay: cycleDay,
+      paymentDay: cycleDay,
+      businessDay: z.enum(['next', 'previous', 'none']),
+      fundingAccountId: z.uuid().nullable(),
+      paymentAmount: z.number().nonnegative().max(1000000000).nullable(),
+      paymentDueDate: z.iso.date().nullable(),
+    })
+    .strict()
+    .optional(),
   product: z.union([z.enum(Object.keys(cardProducts) as ProductId[]), z.literal('')]).optional(),
   pointRedemptionId: z.enum(CREDIT_CARD_POINT_REDEMPTIONS).optional(),
   discoverCalendarOverrides: z.record(ZodDiscoverQuarter, ZodDiscoverCategories).optional(),
@@ -660,6 +673,7 @@ export const ZodSettingsSchema = z.object({
   sidebarNav: ZodSidebarNavSchema.optional(),
   sidebarNavLayout: ZodSidebarNavLayoutSchema.optional(),
   sidebarSectionsOrder: ZodSidebarSectionsOrderSchema.optional(),
+  calendarBalanceAccountIds: z.array(z.uuid()).max(250).optional(),
   calendarLayers: ZodCalendarLayersSchema.optional(),
   ui: ZodUiSettingsSchema.optional(),
   import: ZodImportSettingsSchema.optional(),
@@ -752,6 +766,7 @@ export const ZodSettingsPatchSchema = z.object({
     .record(
       z.uuid(),
       ZodCardPreference.extend({
+        paymentSchedule: ZodCardPreference.shape.paymentSchedule.unwrap().partial().optional(),
         discoverCalendarOverrides: z.record(ZodDiscoverQuarter, ZodDiscoverCategories.optional()).optional(),
         onlineRetailCapConfirmedOn: z.record(ZodCreditCardCapYear, z.iso.date().optional()).optional(),
       }).optional(),
@@ -781,6 +796,7 @@ export const ZodSettingsPatchSchema = z.object({
   sidebarNav: ZodSidebarNavSchema.optional(),
   sidebarNavLayout: ZodSidebarNavLayoutSchema.optional(),
   sidebarSectionsOrder: ZodSidebarSectionsOrderSchema.optional(),
+  calendarBalanceAccountIds: z.array(z.uuid()).max(250).optional(),
   calendarLayers: ZodCalendarLayersSchema.optional(),
   ui: z
     .object({

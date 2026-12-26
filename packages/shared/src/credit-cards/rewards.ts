@@ -34,7 +34,20 @@ import { type DiscoverCalendarOverrides, discoverMerchantCategory } from './disc
 const AMEX_ONLINE_RETAIL_TAG = 'amex online retail';
 const BROAD_DINING_LABEL = /^(?:food\s*(?:&|and)\s*drinks|bars?,\s*alcohol)$/i;
 
+export interface CardPaymentSchedule {
+  closeDay: number | null;
+  dueDay: number | null;
+  /** Expected bank debit day. When omitted, use the due day. */
+  paymentDay: number | null;
+  businessDay: 'next' | 'previous' | 'none';
+  fundingAccountId: string | null;
+  /** Optional one-cycle remaining payment, never carried into another statement. */
+  paymentAmount: number | null;
+  paymentDueDate: string | null;
+}
+
 export interface CardPreferences {
+  paymentSchedule?: CardPaymentSchedule;
   product?: string;
   pointRedemptionId?: string;
   discoverCalendarOverrides?: DiscoverCalendarOverrides;

@@ -111,6 +111,8 @@
       "money": "Money",
       "events": "Events",
       "layers": {
+        "dividendIncome": { "label": "Cash dividends" },
+        "cardPayments": { "label": "Credit card payments" },
         "pastTransactions": {
           "label": "Past transactions"
         },
@@ -122,7 +124,7 @@
         },
         "expectedBalance": {
           "label": "Expected balance",
-          "hint": "Shown when accounts are picked"
+          "hint": "Includes projected payments from the selected accounts"
         },
         "lowBalanceWarnings": {
           "label": "Low-balance warnings"
@@ -138,11 +140,6 @@
           "label": "Reminders",
           "hint": "Weekly, monthly, quarterly and yearly tag reminders"
         }
-      },
-      "dividends": {
-        "label": "Dividends",
-        "hint": "Coming with dividend tracking",
-        "soon": "Soon"
       },
       "savedNote": "Saved to your account, so it applies on every device."
     },

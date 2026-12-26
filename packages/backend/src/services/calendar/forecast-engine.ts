@@ -4,6 +4,7 @@ import { addUtcDays } from '@services/budget-plans/date-ranges';
 export interface ForecastItem {
   day: string;
   minor: number;
+  scheduledDebit?: boolean;
 }
 
 export const eachDay = ({ from, to }: { from: string; to: string }): string[] => {
@@ -12,7 +13,7 @@ export const eachDay = ({ from, to }: { from: string; to: string }): string[] =>
   return days;
 };
 
-/** Pending money can't move today or earlier: today's balance is what the user has right now. */
+/** Existing plans start tomorrow. A scheduled bank debit still absent from the ledger can reduce today's closing projection. */
 const pendingDay = ({ day, today }: { day: string; today: string }) =>
   day > today ? day : addUtcDays({ date: today, days: 1 });
 
@@ -47,7 +48,7 @@ export const forecastDailyBalances = ({
     addDelta(item);
   }
   for (const item of pending) {
-    const day = pendingDay({ day: item.day, today });
+    const day = item.scheduledDebit ? item.day : pendingDay({ day: item.day, today });
     if (day < first) balance += item.minor;
     else addDelta({ day, minor: item.minor });
   }
@@ -83,7 +84,9 @@ export const findFirstNegativeDay = <T extends ForecastItem>({
 
     const day = days[index]!;
     const [cause] = pending
-      .filter((item) => item.minor < 0 && pendingDay({ day: item.day, today }) === day)
+      .filter(
+        (item) => item.minor < 0 && (item.scheduledDebit ? item.day : pendingDay({ day: item.day, today })) === day,
+      )
       .toSorted((a, b) => a.minor - b.minor);
     if (cause) return { day, balance, cause };
   }

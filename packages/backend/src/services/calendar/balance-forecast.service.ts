@@ -1,3 +1,4 @@
+import { isFundingAccount } from '@bt/shared/credit-cards/payment-schedule';
 import { ACCOUNT_STATUSES, type BalanceForecastResponse, type RecordId, isCashCategory } from '@bt/shared/types';
 import { getBaseCurrencyPrecision, getConversionDecimals } from '@common/lib/currency-precision';
 import { Money, minorUnitsToApiDecimal } from '@common/types/money';
@@ -8,6 +9,7 @@ import { logger } from '@js/utils/logger';
 import Accounts from '@models/accounts.model';
 import { calculateRefAmountFromParams } from '@services/calculate-ref-amount.service';
 import { getExchangeRate } from '@services/user-exchange-rate';
+import { getUserSettings } from '@services/user-settings/get-user-settings';
 import { Op } from 'sequelize';
 
 import { type ForecastItem, eachDay, forecastDailyBalances } from './forecast-engine';
@@ -87,7 +89,12 @@ export const getBalanceForecast = async ({
   to: string;
   timezone: string;
 }): Promise<BalanceForecastResponse> => {
-  const accounts = await resolveAccounts({ userId, accountIds });
+  // An empty activity filter must not silently widen a saved checking-only forecast.
+  const savedIds = accountIds?.length ? [] : ((await getUserSettings({ userId })).calendarBalanceAccountIds ?? []);
+  const resolved = await resolveAccounts({ userId, accountIds });
+  const accounts = savedIds.length
+    ? resolved.filter((account) => savedIds.includes(account.id) && isFundingAccount(account))
+    : resolved;
   const today = toZonedDateString({ date: new Date(), timezone });
   const inputs = await loadForecastInputs({ userId, accounts, from, to, today, timezone });
   const days = eachDay({ from, to });
@@ -100,8 +107,9 @@ export const getBalanceForecast = async ({
     days.map((date, index) => ({ date, balance: minorUnitsToApiDecimal({ value: balances[index]!, decimals }) }));
 
   const accountlessItems = async (currency: { quoteCode: string; decimals: number }) =>
-    accountIds?.length ? [] : loadAccountlessItems({ userId, to, today, timezone, ...currency });
+    accountIds?.length || savedIds.length ? [] : loadAccountlessItems({ userId, to, today, timezone, ...currency });
 
+  const cardPayments = inputs.flatMap((input) => input.cardPayments ?? []);
   const [single] = inputs;
   if (single && inputs.length === 1) {
     const accountless = await accountlessItems({
@@ -112,6 +120,7 @@ export const getBalanceForecast = async ({
     return {
       currencyCode: single.account.currencyCode,
       days: toForecastDays({ balances: balancesOf({ input }), decimals: single.decimals }),
+      ...(cardPayments.length ? { cardPayments } : {}),
       excludedAccountIds: [],
     };
   }
@@ -145,6 +154,7 @@ export const getBalanceForecast = async ({
   return {
     currencyCode: base.code,
     days: hasTotal ? toForecastDays({ balances: totals, decimals: base.decimals }) : [],
+    ...(cardPayments.length ? { cardPayments } : {}),
     excludedAccountIds,
   };
 };

@@ -21,6 +21,7 @@ import {
 import { subDays } from 'date-fns';
 import { Op, QueryTypes } from 'sequelize';
 
+import { addCardPayments } from './card-payments';
 import type { ForecastItem } from './forecast-engine';
 
 type PendingForecastItem = ForecastItem & { cause: ForecastItemSource & { name: string | null } };
@@ -32,6 +33,7 @@ export interface AccountForecastInputs {
   anchor: number;
   posted: ForecastItem[];
   pending: PendingForecastItem[];
+  cardPayments?: import('@bt/shared/types').CardPaymentForecast[];
 }
 
 const signedMinor = ({
@@ -226,7 +228,7 @@ export const loadForecastInputs = async ({
     ),
   );
 
-  return accounts.map((account, index) => {
+  const inputs = accounts.map((account, index) => {
     const decimals = decimalsList[index]!;
     const rows = postedByAccount[index]!;
     const posted = rows.map((row) => ({
@@ -255,4 +257,6 @@ export const loadForecastInputs = async ({
       pending: [...pendingPlans, ...pendingOccurrences],
     };
   });
+  await addCardPayments({ inputs, userId, today, to, timezone });
+  return inputs;
 };

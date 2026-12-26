@@ -23,6 +23,7 @@ const props = withDefaults(
     events?: CalendarEvent[];
     showBalance?: boolean;
     balance: number | null;
+    balanceCurrency?: string;
     currencyCode: string | null;
     baseCurrencyCode: string | null;
     isBalanceAlarming: boolean;
@@ -74,7 +75,9 @@ const formatAmount = ({ amount }: { amount: number }) =>
 
 const formattedBalance = computed(() => {
   if (props.balance === null) return null;
-  const amount = formatAmount({ amount: props.balance });
+  const amount = props.balanceCurrency
+    ? formatAmountByCurrencyCode({ amount: props.balance, currencyCode: props.balanceCurrency })
+    : formatAmount({ amount: props.balance });
   return amount && isFuture.value ? `≈ ${amount}` : amount;
 });
 const isBalanceNegative = computed(
@@ -103,7 +106,9 @@ const dayTotal = computed(() =>
     </div>
 
     <div
-      v-if="!isFeed && showBalance"
+      v-if="
+        showBalance && (!isFeed || (balance !== null && items.some((item) => item.kind === 'card' && !item.dueOnly)))
+      "
       :class="
         cn(
           'flex min-w-0 flex-col gap-0.5 rounded-xl border px-4 py-3',

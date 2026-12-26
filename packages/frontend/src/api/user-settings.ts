@@ -165,6 +165,7 @@ export interface UserSettingsSchema {
   /** UTC hours of the scheduled bank sync, at most two. 06:00 and 18:00 when unset. */
   bankSyncHoursUtc?: number[];
   sidebarSections?: SidebarSectionsConfig;
+  calendarBalanceAccountIds?: import('@bt/shared/types').RecordId[];
   calendarLayers?: CalendarLayersConfig;
   sidebarNav?: SidebarNavConfig;
   /** Order and nesting of the sidebar menu. The default arrangement when unset or empty. */

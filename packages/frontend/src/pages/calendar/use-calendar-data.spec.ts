@@ -30,7 +30,7 @@ const TODAY = '2026-12-22';
 const rows = ({ count }: { count: number }) =>
   Array.from({ length: count }, (_, index) => ({ id: `tx-${index}` }) as unknown as TransactionModel);
 
-const mountData = () => {
+const mountData = (balanceIds: RecordId[] = [], balanceEnabled = true) => {
   let result!: ReturnType<typeof useCalendarData>;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mount(
@@ -41,7 +41,8 @@ const mountData = () => {
           toKey: ref(TO),
           todayKey: ref(TODAY),
           scopeAccountIds: ref([A1]),
-          selectedAccountIds: ref([]),
+          selectedAccountIds: ref(balanceIds),
+          balanceEnabled: ref(balanceEnabled),
           enabled: ref(true),
         });
         return () => null;
@@ -205,4 +206,18 @@ describe('useCalendarData', () => {
     resolvePlans([]);
     await vi.waitFor(() => expect(data.isItemsLoading.value).toBe(false));
   });
+});
+
+it('keeps activity separate from checking-only balances', async () => {
+  const bank = 'bank' as RecordId;
+  const data = mountData([bank]);
+  await vi.waitFor(() => expect(data.transactions.value).toHaveLength(1));
+  expect(loadBalanceForecast).toHaveBeenCalledWith(expect.objectContaining({ accountIds: [bank] }));
+  expect(loadTransactions).toHaveBeenCalledWith(expect.objectContaining({ accountIds: [A1] }));
+});
+it('does not fall back to all accounts when chosen checking accounts disappear', async () => {
+  const data = mountData([], false);
+  await vi.waitFor(() => expect(data.transactions.value).toHaveLength(1));
+  expect(loadBalanceForecast).not.toHaveBeenCalled();
+  expect(data.balanceByDay.value.size).toBe(0);
 });

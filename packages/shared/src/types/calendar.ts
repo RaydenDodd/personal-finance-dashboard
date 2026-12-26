@@ -26,13 +26,27 @@ export interface BalanceForecastDay {
  * `days` is empty when there is no account to sum: the user has none, or all of them are in `excludedAccountIds`.
  */
 export interface BalanceForecastResponse {
+  cardPayments?: CardPaymentForecast[];
   currencyCode: string;
   days: BalanceForecastDay[];
   /** Accounts left out of a multi-account total because no exchange rate converts them. */
   excludedAccountIds: RecordId[];
 }
 
+export interface CardPaymentForecast {
+  cardId: RecordId;
+  name: string;
+  fundingAccountId: RecordId;
+  currencyCode: string;
+  dueDate: string | null;
+  debitDate: string;
+  closeDate: string | null;
+  amount: number | null;
+  basis: 'statement' | 'balance' | 'manual' | 'scheduled' | 'unknown';
+}
+
 export type ForecastItemSource =
+  | { kind: 'cardPayment'; accountId: RecordId }
   | { kind: 'planned'; transactionId: RecordId }
   | { kind: 'recurring'; subscriptionId: RecordId };
 
@@ -58,6 +72,8 @@ export const MAX_CALENDAR_EVENTS_RANGE_DAYS = 366;
 /** What the calendar can draw; each can be switched off in its settings. */
 export const CALENDAR_LAYERS = [
   'pastTransactions',
+  'dividendIncome',
+  'cardPayments',
   'recurringPayments',
   'plannedPayments',
   'expectedBalance',

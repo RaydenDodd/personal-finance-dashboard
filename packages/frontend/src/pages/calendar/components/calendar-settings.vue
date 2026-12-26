@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { isFundingAccount } from '@bt/shared/credit-cards/payment-schedule';
 import ResponsivePopover from '@/components/common/responsive-popover.vue';
 import { Button } from '@/components/lib/ui/button';
 import { ScrollArea } from '@/components/lib/ui/scroll-area';
 import { Switch } from '@/components/lib/ui/switch';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useUserSettings } from '@/composable/data-queries/user-settings';
+import { useAccountsStore } from '@/stores';
+import { computed } from 'vue';
 import { CALENDAR_EVENT_KINDS, type CalendarLayer } from '@bt/shared/types';
 import {
   CalendarClockIcon,
@@ -40,6 +44,8 @@ const SECTIONS: { titleKey: string; rows: LayerRow[] }[] = [
   {
     titleKey: 'calendar.settings.money',
     rows: [
+      { layer: 'dividendIncome', icon: CircleDollarSignIcon, ...NEUTRAL },
+      { layer: 'cardPayments', icon: CalendarClockIcon, ...NEUTRAL },
       { layer: 'pastTransactions', icon: CircleCheckIcon, ...NEUTRAL },
       { layer: 'recurringPayments', icon: RepeatIcon, ...NEUTRAL },
       { layer: 'plannedPayments', icon: CalendarClockIcon, ...NEUTRAL },
@@ -64,6 +70,18 @@ const SECTIONS: { titleKey: string; rows: LayerRow[] }[] = [
 
 defineProps<{ compact?: boolean }>();
 
+const accounts = useAccountsStore();
+const { data, patch, isPatching } = useUserSettings();
+const choices = computed(() =>
+  accounts.activeAccounts.filter((a) => (!a.share || a.share.isOwner) && isFundingAccount(a)),
+);
+const selected = computed(() => data.value?.calendarBalanceAccountIds ?? []);
+const toggle = (id: import('@bt/shared/types').RecordId) =>
+  patch({
+    calendarBalanceAccountIds: selected.value.includes(id)
+      ? selected.value.filter((value) => value !== id)
+      : [...selected.value, id],
+  });
 const { layers, setLayer } = useCalendarLayers();
 </script>
 
@@ -102,24 +120,25 @@ const { layers, setLayer } = useCalendarLayers();
                   @update:model-value="(isShown) => setLayer({ layer: row.layer, isShown: !!isShown })"
                 />
               </label>
-              <div
-                v-if="section.titleKey === 'calendar.settings.events'"
-                class="flex min-h-11 items-center gap-3 rounded-md px-2 py-1.5"
-              >
-                <span class="bg-muted flex size-7 shrink-0 items-center justify-center rounded-md">
-                  <CircleDollarSignIcon class="text-muted-foreground size-4" />
-                </span>
-                <span class="flex min-w-0 flex-1 flex-col">
-                  <span class="text-muted-foreground text-sm font-medium">{{
-                    $t('calendar.settings.dividends.label')
-                  }}</span>
-                  <span class="text-muted-foreground text-xs">{{ $t('calendar.settings.dividends.hint') }}</span>
-                </span>
-                <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-semibold">
-                  {{ $t('calendar.settings.dividends.soon') }}
-                </span>
-              </div>
             </section>
+            <fieldset class="border-border mx-2 mt-2 border-t pt-2" :disabled="isPatching || !data">
+              <legend class="text-sm font-medium">Balance accounts</legend>
+              <p class="text-muted-foreground mb-1 text-xs">
+                Pick which balances to project. Purchases and dividends stay visible. Leave empty to follow the calendar
+                filter.
+              </p>
+              <label v-for="a in choices" :key="a.id" class="flex min-h-9 items-center gap-2 text-sm">
+                <input type="checkbox" :checked="selected.includes(a.id)" @change="toggle(a.id)" />{{ a.name }}
+              </label>
+              <button
+                v-if="selected.length"
+                type="button"
+                class="text-primary text-xs underline"
+                @click="patch({ calendarBalanceAccountIds: [] })"
+              >
+                Use calendar filter
+              </button>
+            </fieldset>
             <p class="text-muted-foreground border-border mx-2 mt-2 border-t pt-2 text-xs">
               {{ $t('calendar.settings.savedNote') }}
             </p>
