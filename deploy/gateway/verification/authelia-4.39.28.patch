@@ -1,0 +1,454 @@
+diff --git a/internal/server/locales/en/settings.json b/internal/server/locales/en/settings.json
+index 8331fefac6ea0de60be8ece921e848dd55a8399e..d5d9b68814a3d85b20888bd7cb8b7c340ecbe045 100644
+--- a/internal/server/locales/en/settings.json
++++ b/internal/server/locales/en/settings.json
+@@ -130,6 +130,8 @@
+ 	"Toggle new password visibility": "Toggle new password visibility",
+ 	"Toggle old password visibility": "Toggle old password visibility",
+ 	"Toggle repeat new password visibility": "Toggle repeat new password visibility",
++	"Too many attempts. Please try again later.": "Too many attempts. Please try again later.",
++	"Too many attempts. Try again after {{time}}.": "Too many attempts. Try again after {{time}}.",
+ 	"Touch the token on your security key": "Touch the token on your security key",
+ 	"Transports": "Transports",
+ 	"Two-Factor Authentication": "Two-Factor Authentication",
+@@ -145,6 +147,7 @@
+ 	"user preferences": "user preferences",
+ 	"User Settings": "User Settings",
+ 	"User Verified": "User Verified",
++	"Verification could not be completed. Please try again.": "Verification could not be completed. Please try again.",
+ 	"Verification": "Verification",
+ 	"Verify": "Verify",
+ 	"WebAuthn": "WebAuthn",
+diff --git a/web/src/services/Api.ts b/web/src/services/Api.ts
+index 902ce631b3126d8e431c51cfb7eeae3bacd6619e..6af58bebaecd155bbe72a55fdf776e56c14263b2 100644
+--- a/web/src/services/Api.ts
++++ b/web/src/services/Api.ts
+@@ -103,7 +103,7 @@ export type RateLimitedData<T> = {
+     retryAfter: number;
+ };
+
+-function getRetryAfter(resp: AxiosResponse): number {
++export function getRetryAfter(resp: AxiosResponse): number {
+     if (resp.status !== 429) {
+         return 0;
+     }
+diff --git a/web/src/services/UserSessionElevation.test.ts b/web/src/services/UserSessionElevation.test.ts
+index 298f267b5652778a8e09bbdb9be438d4b482e1a0..0deb5bfe3fadd52398dbae5f76de373b818b3742 100644
+--- a/web/src/services/UserSessionElevation.test.ts
++++ b/web/src/services/UserSessionElevation.test.ts
+@@ -76,6 +76,7 @@ it("verifies user session elevation successfully", async () => {
+     expect(axios).toHaveBeenCalledWith({
+         data: { otc: "otc123" },
+         method: "PUT",
++        timeout: 30_000,
+         url: "/user/elevation",
+         validateStatus: validateStatusOneTimeCode,
+     });
+diff --git a/web/src/services/UserSessionElevation.ts b/web/src/services/UserSessionElevation.ts
+index 00a59fde7d491657c06c54dcc9dce0614caecacd..0f67165bbf5d76a75aaf08e564f1d96e145bed4b 100644
+--- a/web/src/services/UserSessionElevation.ts
++++ b/web/src/services/UserSessionElevation.ts
+@@ -61,6 +61,7 @@ export async function verifyUserSessionElevation(otc: string) {
+     const res = await axios<ErrorResponse | OKResponse>({
+         data: { otc: otc },
+         method: "PUT",
++        timeout: 30_000,
+         url: UserSessionElevationPath,
+         validateStatus: validateStatusOneTimeCode,
+     });
+diff --git a/web/src/views/Settings/Common/IdentityVerificationDialog.test.tsx b/web/src/views/Settings/Common/IdentityVerificationDialog.test.tsx
+index f5790b519c5a96939953477812bd5068899f50f5..0e213ec596cb9c8102b875c5168fa0d722240090 100644
+--- a/web/src/views/Settings/Common/IdentityVerificationDialog.test.tsx
++++ b/web/src/views/Settings/Common/IdentityVerificationDialog.test.tsx
+@@ -16,7 +16,9 @@ const mocks = vi.hoisted(() => ({
+ }));
+
+ vi.mock("react-i18next", () => ({
+-    useTranslation: () => ({ t: (key: string) => key }),
++    useTranslation: () => ({
++        t: (key: string, options?: { time?: string }) => key.replace("{{time}}", options?.time ?? ""),
++    }),
+ }));
+
+ vi.mock("@contexts/NotificationsContext", () => ({
+@@ -132,6 +134,8 @@ describe("rendering", () => {
+     });
+
+     it("generates the code only once", async () => {
++        const pending = Promise.withResolvers<{ delete_id: string }>();
++        generateMock.mockReturnValueOnce(pending.promise);
+         const { rerender } = renderDialog();
+         await waitFor(() => expect(generateMock).toHaveBeenCalledTimes(1));
+
+@@ -144,7 +148,10 @@ describe("rendering", () => {
+             />,
+         );
+
+-        await waitFor(() => expect(generateMock).toHaveBeenCalledTimes(1));
++        expect(generateMock).toHaveBeenCalledTimes(1);
++        pending.resolve({ delete_id: "fixture-id" });
++        expect(await screen.findByText("Verify")).toBeInTheDocument();
++        expect(generateMock).toHaveBeenCalledTimes(1);
+     });
+ });
+
+@@ -206,6 +213,68 @@ describe("code entry", () => {
+ });
+
+ describe("verification", () => {
++    it.each(["date", "seconds"])("shows the server retry time (%s) and never retries by itself", async (format) => {
++        vi.useFakeTimers();
++        vi.setSystemTime(new Date("2026-12-26T06:15:09Z"));
++        const until = new Date(Date.now() + 416000);
++        verifyMock.mockRejectedValueOnce({
++            isAxiosError: true,
++            response: { headers: { "retry-after": format === "date" ? until.toUTCString() : "416" }, status: 429 },
++        });
++        const { handleClosed } = renderDialog();
++        await vi.waitFor(() => expect(screen.getByText("Verify")).toBeInTheDocument());
++        fireEvent.change(getCode(), { target: { value: "fixture" } });
++        await act(async () => clickVerify());
++
++        expect(screen.getByRole("alert")).toHaveTextContent(until.toLocaleTimeString());
++        expect(document.getElementById("dialog-cancel")).toBeEnabled();
++        expect(getCode()).toHaveValue("");
++        await act(async () => {
++            await vi.advanceTimersByTimeAsync(415000);
++        });
++        expect(document.getElementById("dialog-verify")).toBeDisabled();
++        fireEvent.keyDown(getCode(), { key: "Enter" });
++        await act(async () => {
++            await vi.advanceTimersByTimeAsync(1000);
++        });
++        expect(document.getElementById("dialog-verify")).toBeEnabled();
++        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
++        expect(verifyMock).toHaveBeenCalledTimes(1);
++        expect(generateMock).toHaveBeenCalledTimes(1);
++        expect(handleClosed).not.toHaveBeenCalled();
++    });
++
++    it.each([undefined, "bad header"])("allows cancellation after a 429 with retry header %s", async (header) => {
++        verifyMock.mockRejectedValueOnce({
++            isAxiosError: true,
++            response: { headers: { "retry-after": header }, status: 429 },
++        });
++        const { handleClosed } = renderDialog();
++        await screen.findByText("Verify");
++        fireEvent.change(getCode(), { target: { value: "fixture" } });
++        clickVerify();
++        expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts");
++        clickCancel();
++        expect(handleClosed).toHaveBeenCalledWith(false);
++        expect(deleteMock).toHaveBeenCalledTimes(1);
++    });
++
++    it("recovers from a rejected request without disclosing the request or granting access", async () => {
++        verifyMock.mockRejectedValueOnce(new Error("private request detail"));
++        const { handleClosed } = renderDialog();
++        await screen.findByText("Verify");
++        fireEvent.change(getCode(), { target: { value: "fixture" } });
++        clickVerify();
++        expect(await screen.findByRole("alert")).toHaveTextContent("Verification could not be completed");
++        expect(screen.queryByText(/private request detail/)).not.toBeInTheDocument();
++        expect(console.error).not.toHaveBeenCalled();
++        expect(getCode()).toHaveValue("");
++        expect(getCode()).toBeEnabled();
++        expect(document.getElementById("dialog-verify")).toBeEnabled();
++        expect(document.getElementById("dialog-cancel")).toBeEnabled();
++        expect(handleClosed).not.toHaveBeenCalled();
++    });
++
+     it("verifies the code and closes after the success delay", async () => {
+         vi.useFakeTimers();
+
+@@ -285,6 +354,8 @@ describe("verification", () => {
+         await waitFor(() => expect(document.getElementById("dialog-verify")).toBeDisabled());
+         expect(document.getElementById("dialog-cancel")).toBeDisabled();
+         expect(getCode()).toBeDisabled();
++        fireEvent.keyDown(getCode(), { key: "Enter" });
++        expect(verifyMock).toHaveBeenCalledTimes(1);
+
+         resolve(true);
+         await waitFor(() => expect(screen.getByTestId("success-icon")).toBeInTheDocument());
+diff --git a/web/src/views/Settings/Common/IdentityVerificationDialog.tsx b/web/src/views/Settings/Common/IdentityVerificationDialog.tsx
+index ba9962c1e95a67f2a2217a8266815c6837b4f82b..852716279eb3b23cc2ba2eeef48dbc42622718e3 100644
+--- a/web/src/views/Settings/Common/IdentityVerificationDialog.tsx
++++ b/web/src/views/Settings/Common/IdentityVerificationDialog.tsx
+@@ -2,8 +2,9 @@
+ //
+ // SPDX-License-Identifier: Apache-2.0
+
+-import { ChangeEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
++import { ChangeEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+
++import { isAxiosError } from "axios";
+ import { useTranslation } from "react-i18next";
+
+ import OneTimeCodeTextField from "@components/OneTimeCodeTextField";
+@@ -19,6 +20,7 @@ import {
+ } from "@components/UI/Dialog";
+ import { Spinner } from "@components/UI/Spinner";
+ import { useNotifications } from "@contexts/NotificationsContext";
++import { getRetryAfter } from "@services/Api";
+ import {
+     UserSessionElevation,
+     deleteUserSessionElevation,
+@@ -45,6 +47,10 @@ const IdentityVerificationDialog = function (props: Props) {
+     const [codeInput, setCodeInput] = useState("");
+     const [codeDelete, setCodeDelete] = useState<string>();
+     const [codeError, setCodeError] = useState(false);
++    const [requestError, setRequestError] = useState<{ message: string; retryAt?: number }>();
++    const retryAt = requestError?.retryAt;
++    const generatingRef = useRef(false);
++    const verifyingRef = useRef(false);
+     const [ready, setReady] = useState(false);
+     const codeRef = useRef<HTMLInputElement>(null);
+     const timeoutSuccessRef = useRef<null | ReturnType<typeof setTimeout>>(null);
+@@ -58,13 +64,23 @@ const IdentityVerificationDialog = function (props: Props) {
+         };
+     }, []);
+
+-    const open = useMemo(() => ready && !closing && opening && !!elevation, [ready, closing, opening, elevation]);
++    // The parent clears the opening request as soon as handleOpened runs.
++    const open = ready && !closing && !!elevation;
++
++    useEffect(() => {
++        if (retryAt === undefined) return;
++
++        const timer = window.setTimeout(() => setRequestError(undefined), Math.max(0, retryAt - Date.now()));
++
++        return () => window.clearTimeout(timer);
++    }, [retryAt]);
+
+     const handleClose = useCallback(
+         (ok: boolean) => {
+             setCodeInput("");
+             setCodeDelete(undefined);
+             setCodeError(false);
++            setRequestError(undefined);
+             setLoading(false);
+             setSuccess(false);
+             setClosing(false);
+@@ -103,7 +119,6 @@ const IdentityVerificationDialog = function (props: Props) {
+     const handleFailure = useCallback(() => {
+         setCodeInput("");
+         setCodeError(true);
+-        setLoading(false);
+
+         createErrorNotification(
+             translate("The One-Time Code either doesn't match the one generated or an unknown error occurred"),
+@@ -113,21 +128,53 @@ const IdentityVerificationDialog = function (props: Props) {
+     }, [createErrorNotification, translate]);
+
+     const handleSubmit = useCallback(async () => {
+-        if (codeInput === "") return;
++        if (codeInput === "" || verifyingRef.current || retryAt !== undefined || success) return;
+
++        verifyingRef.current = true;
+         setLoading(true);
+-        const success = await verifyUserSessionElevation(codeInput);
++        setRequestError(undefined);
++
++        try {
++            if (await verifyUserSessionElevation(codeInput)) {
++                handleSuccess();
++            } else {
++                handleFailure();
++            }
++        } catch (error) {
++            setCodeInput("");
++            setCodeError(false);
+
+-        if (success) {
+-            handleSuccess();
+-        } else {
+-            handleFailure();
++            if (isAxiosError(error) && error.response?.status === 429) {
++                let delay = 0;
++                try {
++                    delay = Math.ceil(getRetryAfter(error.response) * 1000);
++                } catch {
++                    // A proxy may omit Retry-After or send an invalid value.
++                }
++
++                if (delay > 0 && delay <= 2_147_483_647) {
++                    const until = Date.now() + delay;
++                    setRequestError({
++                        message: translate("Too many attempts. Try again after {{time}}.", {
++                            time: new Date(until).toLocaleTimeString(),
++                        }),
++                        retryAt: until,
++                    });
++                } else {
++                    setRequestError({ message: translate("Too many attempts. Please try again later.") });
++                }
++            } else {
++                setRequestError({ message: translate("Verification could not be completed. Please try again.") });
++            }
++        } finally {
++            verifyingRef.current = false;
++            setLoading(false);
+         }
+-    }, [codeInput, handleFailure, handleSuccess]);
++    }, [codeInput, handleFailure, handleSuccess, retryAt, success, translate]);
+
+     const handleSubmitKeyDown = useCallback(
+         async (event: KeyboardEvent<HTMLDivElement>) => {
+-            if (event.key === "Enter") {
++            if (event.key === "Enter" && retryAt === undefined && !verifyingRef.current) {
+                 if (codeInput.length === 0) {
+                     setCodeError(true);
+                 } else {
+@@ -135,7 +182,7 @@ const IdentityVerificationDialog = function (props: Props) {
+                 }
+             }
+         },
+-        [codeInput.length, handleSubmit],
++        [codeInput.length, handleSubmit, retryAt],
+     );
+
+     useEffect(() => {
+@@ -143,8 +190,9 @@ const IdentityVerificationDialog = function (props: Props) {
+             return;
+         }
+
+-        if (ready) return;
++        if (ready || generatingRef.current) return;
+
++        generatingRef.current = true;
+         generateUserSessionElevation()
+             .then((attempt) => {
+                 if (!attempt) throw new Error("Failed to load the data.");
+@@ -157,10 +205,15 @@ const IdentityVerificationDialog = function (props: Props) {
+                 console.error(error);
+                 createErrorNotification(translate("Failed to generate the One-Time Code. Please try again later."));
+                 handleClose(false);
++            })
++            .finally(() => {
++                generatingRef.current = false;
+             });
+     }, [closing, opening, elevation, ready, translate, handleClose, handleOpened, createErrorNotification]);
+
+     const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
++        if (retryAt !== undefined || verifyingRef.current) return;
++        setRequestError(undefined);
+         setCodeInput(e.target.value.replaceAll(/\s/g, ""));
+         setCodeError(false);
+     };
+@@ -169,7 +222,7 @@ const IdentityVerificationDialog = function (props: Props) {
+         <Dialog
+             open={open}
+             onOpenChange={(isOpen) => {
+-                if (!isOpen) handleCancelled();
++                if (!isOpen && !verifyingRef.current && !success) handleCancelled();
+             }}
+         >
+             <DialogContent id={"dialog-verify-one-time-code"} showCloseButton={false}>
+@@ -197,11 +250,16 @@ const IdentityVerificationDialog = function (props: Props) {
+                                 value={codeInput}
+                                 onChange={handleChange}
+                                 error={codeError}
+-                                disabled={loading}
++                                disabled={loading || retryAt !== undefined}
+                                 inputRef={codeRef}
+                                 onKeyDown={handleSubmitKeyDown}
+                             />
+                         </div>
++                        {requestError ? (
++                            <p role="alert" className="text-sm text-destructive">
++                                {requestError.message}
++                            </p>
++                        ) : null}
+                     </div>
+                 )}
+                 {success ? null : (
+@@ -219,7 +277,7 @@ const IdentityVerificationDialog = function (props: Props) {
+                             id={"dialog-verify"}
+                             variant={"ghost"}
+                             color={"primary"}
+-                            disabled={loading}
++                            disabled={loading || retryAt !== undefined}
+                             onClick={handleSubmit}
+                         >
+                             {loading ? <Spinner size={20} /> : null}
+diff --git a/web/src/views/Settings/TwoFactorAuthentication/WebAuthnIdentityVerification.test.tsx b/web/src/views/Settings/TwoFactorAuthentication/WebAuthnIdentityVerification.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..26c3de36f536f492da997fce030549ebf5b14041
+--- /dev/null
++++ b/web/src/views/Settings/TwoFactorAuthentication/WebAuthnIdentityVerification.test.tsx
+@@ -0,0 +1,75 @@
++// SPDX-FileCopyrightText: 2026 Authelia
++//
++// SPDX-License-Identifier: Apache-2.0
++
++import { fireEvent, render, screen, waitFor } from "@testing-library/react";
++
++import { SecondFactorMethod } from "@models/Methods";
++import {
++    generateUserSessionElevation,
++    getUserSessionElevation,
++    verifyUserSessionElevation,
++} from "@services/UserSessionElevation";
++import WebAuthnCredentialsPanel from "@views/Settings/TwoFactorAuthentication/WebAuthnCredentialsPanel";
++
++vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
++vi.mock("@contexts/NotificationsContext", () => ({ useNotifications: () => ({ createErrorNotification: vi.fn() }) }));
++vi.mock("@services/UserSessionElevation", () => ({
++    deleteUserSessionElevation: vi.fn(),
++    generateUserSessionElevation: vi.fn(),
++    getUserSessionElevation: vi.fn(),
++    verifyUserSessionElevation: vi.fn(),
++}));
++vi.mock("@views/LoginPortal/SecondFactor/PasswordForm", () => ({ default: () => null }));
++vi.mock("@views/LoadingPage/LoadingPage", () => ({ default: () => null }));
++vi.mock("@views/Settings/TwoFactorAuthentication/WebAuthnCredentialDeleteDialog", () => ({ default: () => null }));
++vi.mock("@views/Settings/TwoFactorAuthentication/WebAuthnCredentialEditDialog", () => ({ default: () => null }));
++vi.mock("@views/Settings/TwoFactorAuthentication/WebAuthnCredentialInformationDialog", () => ({ default: () => null }));
++vi.mock("@views/Settings/TwoFactorAuthentication/WebAuthnCredentialsGrid", () => ({ default: () => null }));
++vi.mock("@views/Settings/TwoFactorAuthentication/WebAuthnCredentialRegisterDialog", () => ({
++    default: ({ open }: { open: boolean }) => (open ? <span>Registration</span> : null),
++}));
++
++it.each([false, true])("keeps WebAuthn Add gated through identity verification (method choice: %s)", async (choice) => {
++    vi.clearAllMocks();
++    vi.mocked(getUserSessionElevation).mockResolvedValue({
++        can_skip_second_factor: choice,
++        elevated: false,
++        expires: 0,
++        factor_knowledge: true,
++        require_second_factor: choice,
++        skip_second_factor: false,
++    });
++    vi.mocked(generateUserSessionElevation).mockResolvedValue({ delete_id: "fixture-id" });
++    vi.mocked(verifyUserSessionElevation)
++        .mockRejectedValueOnce({ isAxiosError: true, response: { headers: { "retry-after": "1" }, status: 429 } })
++        .mockResolvedValueOnce(true);
++    const info = {
++        display_name: "",
++        emails: [],
++        has_duo: false,
++        has_totp: choice,
++        has_webauthn: false,
++        method: SecondFactorMethod.TOTP,
++    };
++    render(<WebAuthnCredentialsPanel credentials={[]} info={info} handleRefreshState={vi.fn()} />);
++    fireEvent.click(screen.getByRole("button", { name: /Add/ }));
++    if (choice) fireEvent.click(await screen.findByText("Email One-Time Code"));
++
++    const submit = () => {
++        fireEvent.change(screen.getByLabelText("One-Time Code"), { target: { value: "fixture" } });
++        fireEvent.click(screen.getByText("Verify"));
++    };
++
++    await screen.findByText("Verify");
++    submit();
++    expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts");
++    expect(screen.queryByText("Registration")).not.toBeInTheDocument();
++    await waitFor(() => expect(screen.getByText("Verify").closest("button")).toBeEnabled(), { timeout: 2000 });
++    expect(verifyUserSessionElevation).toHaveBeenCalledTimes(1);
++    expect(screen.queryByText("Registration")).not.toBeInTheDocument();
++    submit();
++    expect(await screen.findByText("Registration", {}, { timeout: 2000 })).toBeInTheDocument();
++    expect(generateUserSessionElevation).toHaveBeenCalledTimes(1);
++    expect(verifyUserSessionElevation).toHaveBeenCalledTimes(2);
++});
