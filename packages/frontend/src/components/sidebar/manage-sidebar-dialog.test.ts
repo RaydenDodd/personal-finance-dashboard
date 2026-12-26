@@ -30,6 +30,7 @@ vi.mock('@/composable/window-breakpoints', async (importOriginal) => ({
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useRoute: () => ({ meta: {} }),
+  useRouter: () => ({ hasRoute: () => false }),
 }));
 vi.mock('vue-draggable-plus', () => ({
   VueDraggable: {

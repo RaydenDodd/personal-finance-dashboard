@@ -171,18 +171,18 @@ describe('security evidence rather than account-completeness gates', () => {
       from: '2019-12-12',
       through: '2019-12-12',
       transactions: [tx('a', '2019-12-12', 'buy', '2'), tx('b', '2019-12-12', 'sell', '3')],
-      prices: [price('a', '2019-12-12', '10')],
+      prices: [price('a', '2019-12-12', '10.17')],
       onCoverage: (r: unknown) => coverage.push(r),
     });
-    expect(points[0]?.knownMarketValue).toBe('20');
+    expect(points[0]?.knownMarketValue).toBe('20.34');
     expect(coverage[0]).toMatchObject({ priced: 1, unknownQuantities: ['b'], cashKnown: false });
     const missing = run({
       from: '2019-12-12',
       through: '2019-12-12',
       transactions: [tx('a', '2019-12-12', 'buy', '2'), tx('b', '2019-12-12', 'buy', '3')],
-      prices: [price('a', '2019-12-12', '10')],
+      prices: [price('a', '2019-12-12', '10.17')],
     });
-    expect(missing[0]?.knownMarketValue).toBe('20');
+    expect(missing[0]?.knownMarketValue).toBe('20.34');
   });
   it('merges partial position observations without erasing other established holdings', () => {
     const points = run({

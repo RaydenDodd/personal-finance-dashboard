@@ -28,88 +28,64 @@ const idOrBlank = z.union([recordId(), z.literal(BLANK_FILTER_VALUE)]);
  * the two key sets equal.
  */
 export const transactionFilterInput = {
-  from: z.string().optional().describe('Start of the date range (ISO 8601 datetime in UTC, e.g. 2026-10-01T00:00:00Z)'),
-  to: z.string().optional().describe('End of the date range (ISO 8601 datetime in UTC). Must not precede from'),
-  transactionType: z.enum(TRANSACTION_TYPES).optional().describe('Only income, expense or transfer rows'),
+  from: z.string().optional().describe('UTC ISO 8601 start'),
+  to: z.string().optional().describe('UTC ISO 8601 end, at or after from'),
+  transactionType: z.enum(TRANSACTION_TYPES).optional(),
   transferNatures: z
     .array(z.enum(TRANSACTION_TRANSFER_NATURE))
     .optional()
-    .describe('Exact set of transfer natures to include. Replaces transferFilter and excludeTransfer when set'),
-  accountType: z.enum(ACCOUNT_TYPES).optional().describe('Only rows on accounts of this type'),
-  accountIds: z.array(recordId()).optional().describe('Only rows on these account IDs'),
-  transactionIds: z.array(recordId()).optional().describe('Only these transaction IDs. An empty list matches no rows'),
-  excludeAccountIds: z.array(recordId()).optional().describe('Leave out rows on these account IDs'),
-  trackerIds: z.array(recordId()).optional().describe('Only rows linked to these tracker IDs'),
-  excludedTrackerIds: z.array(recordId()).optional().describe('Leave out rows linked to these tracker IDs'),
-  categoryIds: z.array(recordId()).optional().describe('Only rows in these category IDs'),
-  excludedCategoryIds: z
-    .array(recordId())
-    .optional()
-    .describe(
-      'Leave out rows whose main category is one of these IDs (a parent hides its subcategories; split parts are not checked)',
-    ),
+    .describe('Overrides transferFilter and excludeTransfer'),
+  accountType: z.enum(ACCOUNT_TYPES).optional(),
+  accountIds: z.array(recordId()).optional(),
+  transactionIds: z.array(recordId()).optional().describe('Empty list matches nothing'),
+  excludeAccountIds: z.array(recordId()).optional(),
+  trackerIds: z.array(recordId()).optional(),
+  excludedTrackerIds: z.array(recordId()).optional(),
+  categoryIds: z.array(recordId()).optional(),
+  excludedCategoryIds: z.array(recordId()).optional().describe('Main category and children only, ignoring splits'),
   tagIds: z
     .array(idOrBlank)
     .optional()
     .describe(`Only rows with these tag IDs; "${BLANK_FILTER_VALUE}" matches rows with no tag`),
-  excludedTagIds: z.array(recordId()).optional().describe('Leave out rows with these tag IDs'),
+  excludedTagIds: z.array(recordId()).optional(),
   payeeIds: z
     .array(idOrBlank)
     .optional()
     .describe(
       `Only rows with these payee (merchant) IDs; "${BLANK_FILTER_VALUE}" matches rows with no payee. get_payees resolves a name to an id`,
     ),
-  amountGte: z.number().optional().describe('Minimum amount (positive decimal, see amountCurrency)'),
-  amountLte: z.number().optional().describe('Maximum amount (positive decimal, see amountCurrency)'),
-  amountCurrency: z
-    .enum(AMOUNT_FILTER_CURRENCY)
-    .optional()
-    .describe(
-      'Currency of the amount bounds: original (each row in its own currency, default) or base (your base currency)',
-    ),
-  noteSearch: z.string().optional().describe('Search the note: comma-separated terms'),
+  amountGte: z.number().optional().describe('Minimum positive decimal in amountCurrency'),
+  amountLte: z.number().optional().describe('Maximum positive decimal in amountCurrency'),
+  amountCurrency: z.enum(AMOUNT_FILTER_CURRENCY).optional().describe('Original per row (default) or base currency'),
+  noteSearch: z.string().optional().describe('Comma-separated terms'),
   search: z
     .string()
     .max(200)
     .optional()
-    .describe(
-      'Free text matched against note, payee name and tag names; a number also matches the exact amount, original or base currency. Every word must match',
-    ),
-  isPlanned: z
-    .boolean()
-    .optional()
-    .describe('true: only your planned transactions; false: leave plans out. Omit for real rows plus your plans'),
-  hasAttachment: z.boolean().optional().describe('true: only rows with attachments; false: only rows without'),
-  excludeTransfer: z.boolean().optional().describe('Leave out transfers'),
-  excludeRefunds: z.boolean().optional().describe('Leave out refunds'),
-  excludeRefundTxs: z
-    .boolean()
-    .optional()
-    .describe('Leave out the refund side of refund links; originals that carry refunds stay'),
+    .describe('All terms in note, payee or tags. Numbers also match exact original or base amounts'),
+  isPlanned: z.boolean().optional().describe('True for plans only, false for actual only. Omit for both'),
+  hasAttachment: z.boolean().optional(),
+  excludeTransfer: z.boolean().optional(),
+  excludeRefunds: z.boolean().optional(),
+  excludeRefundTxs: z.boolean().optional().describe('Exclude refunds, keep originals'),
   keepRefundsForTxId: recordId()
     .optional()
-    .describe('With excludeRefundTxs or the refund pivot: keep the refund links of this transaction'),
-  excludeRefundedTxs: z.boolean().optional().describe('Leave out originals that already carry a refund link'),
+    .describe('Preserve these links despite excludeRefundTxs or the refund pivot'),
+  excludeRefundedTxs: z.boolean().optional().describe('Exclude refunded originals'),
   refundPivotFrom: z
     .string()
     .optional()
     .describe(
-      'Start of the local day of a transaction being refund-linked (ISO 8601 datetime), always paired with refundPivotTo: rows before that day (and same-day expenses) stay listed as possible originals, later rows as possible refunds',
+      'Local day start (ISO 8601). Pair with refundPivotTo. Prior rows and same-day expenses are potential originals, later rows potential refunds',
     ),
-  refundPivotTo: z
-    .string()
-    .optional()
-    .describe('End of that local day (ISO 8601 datetime); pairs with refundPivotFrom'),
-  excludeBalanceAdjustments: z.boolean().optional().describe('Leave out balance adjustments'),
-  transferFilter: z
-    .enum(FILTER_OPERATION)
-    .optional()
-    .describe('Transfers: include, exclude or only. Superseded by transferNatures'),
-  refundFilter: z.enum(FILTER_OPERATION).optional().describe('Refunds: include, exclude or only'),
-  categorizationSource: z.enum(CATEGORIZATION_SOURCE).optional().describe('How the category was assigned'),
-  categorizedAt: z.string().optional().describe('Only rows categorized at this ISO 8601 datetime'),
-  batchId: recordId().optional().describe('Only rows from this import batch'),
-  linkedAssetId: recordId().optional().describe('Only rows linked to this asset or vehicle account of yours'),
+  refundPivotTo: z.string().optional().describe('Local day end (ISO 8601), paired with refundPivotFrom'),
+  excludeBalanceAdjustments: z.boolean().optional(),
+  transferFilter: z.enum(FILTER_OPERATION).optional().describe('Overridden by transferNatures'),
+  refundFilter: z.enum(FILTER_OPERATION).optional(),
+  categorizationSource: z.enum(CATEGORIZATION_SOURCE).optional(),
+  categorizedAt: z.string().optional().describe('ISO 8601 datetime'),
+  batchId: recordId().optional().describe('Import batch'),
+  linkedAssetId: recordId().optional().describe('Linked asset or vehicle account'),
 };
 
 /** The filters, validated by the schema the REST list and summary use and mapped for the service. */

@@ -7,7 +7,9 @@ import { ref } from 'vue';
 import TransactionRewardBadge from './transaction-reward-badge.vue';
 
 vi.mock('@/composable/formatters', () => ({
-  useFormatCurrency: () => ({ formatAmountByCurrencyCode: (amount: number) => `$${amount.toFixed(2)}` }),
+  useFormatCurrency: () => ({
+    formatAmountByCurrencyCode: ({ amount }: { amount: number }) => `$${amount.toFixed(2)}`,
+  }),
 }));
 
 const transactionId = 'purchase' as RecordId;

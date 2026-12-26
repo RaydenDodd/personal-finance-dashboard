@@ -277,7 +277,9 @@ export const computeHoldingsValueByDate = ({
         if (currentPrice !== null) {
           const marketValueInSecurityCurrency = effectiveQuantity * currentPrice;
           const exchangeRate = getExchangeRate(holding.currencyCode, dateStr);
-          totalValueForDate += marketValueInSecurityCurrency * exchangeRate;
+          const value = marketValueInSecurityCurrency * exchangeRate;
+          totalValueForDate += value;
+          onHoldingValue?.({ portfolioId, securityId, date: dateStr, value, quantity: effectiveQuantity });
         } else {
           // No price for this day — value the holding at cost basis so the line
           // stays continuous instead of collapsing to zero. It is only an
