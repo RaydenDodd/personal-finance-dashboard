@@ -4,6 +4,8 @@ import { getPlanTitle, isPlanMatchWindowExpired, planExpiredDays } from '@/commo
 import BrandLogo from '@/components/common/brand-logo.vue';
 import { toEntityLogoDisplayProps } from '@/components/common/logo-selection';
 import CategoryCircle from '@/components/common/category-circle.vue';
+import ResponsiveDialog from '@/components/common/responsive-dialog.vue';
+import { createReusableTemplate } from '@vueuse/core';
 import ResponsiveAlertDialog from '@/components/common/responsive-alert-dialog.vue';
 import { Button } from '@/components/lib/ui/button';
 import { DesktopOnlyTooltip } from '@/components/lib/ui/tooltip';
@@ -25,11 +27,11 @@ import { addDays, isBefore, parseISO, startOfDay } from 'date-fns';
 import {
   AlertCircleIcon,
   CalendarClockIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
   EyeOffIcon,
   PencilIcon,
   Trash2Icon,
+  XIcon,
 } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { computed, defineAsyncComponent, ref } from 'vue';
@@ -44,6 +46,10 @@ const ManageTransactionDialogContent = defineAsyncComponent(
   () => import('@/components/dialogs/manage-transaction/dialog-content.vue'),
 );
 
+defineProps<{ compact?: boolean }>();
+const [DefineUpcoming, UpcomingContent] = createReusableTemplate();
+const open = ref(false);
+
 const emit = defineEmits<{
   'toggle-hide': [];
 }>();
@@ -51,8 +57,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const { format: formatDate } = useDateLocale();
 const { categoriesMap } = storeToRefs(useCategoriesStore());
-const isMobile = useWindowBreakpoints(CUSTOM_BREAKPOINTS.uiMobile, { wait: 0 });
-const expanded = ref(false);
+const isMobile = useWindowBreakpoints(CUSTOM_BREAKPOINTS.uiMobile);
 
 const markPaidDialogRef = ref<InstanceType<typeof SubscriptionMarkPaidDialog> | null>(null);
 
@@ -188,52 +193,46 @@ function confirmDeletePlan() {
 </script>
 
 <template>
-  <div v-if="!isLoading && hasContent" class="@container/upcoming shrink-0">
-    <div
-      class="bg-card flex flex-col gap-3 rounded-xl border"
-      :class="isMobile ? 'max-h-[32dvh] overflow-y-auto px-2' : 'px-4 py-3'"
-    >
-      <!-- Header row -->
-      <div class="bg-card flex items-center justify-between gap-2" :class="isMobile && 'sticky top-0 z-10 shrink-0'">
-        <button
-          v-if="isMobile"
-          type="button"
-          class="flex flex-1 items-center gap-2 text-sm font-medium"
-          :aria-expanded="expanded"
-          @click="expanded = !expanded"
-        >
-          <CalendarClockIcon class="text-muted-foreground size-4" />
-          {{ $t('records.upcomingSection.title') }}
-          <span v-if="isPlansError" class="text-destructive-text"><AlertCircleIcon class="size-4" /></span>
-          <span v-else class="text-muted-foreground text-xs"
-            >{{ pendingPlans.length + relevantSubscriptions.length }}{{ isHiddenPlansCountPartial ? '+' : '' }}</span
-          >
-          <ChevronDownIcon class="size-4" :class="expanded && 'rotate-180'" />
-        </button>
-        <div v-else class="flex items-center gap-1.5">
-          <CalendarClockIcon class="text-muted-foreground size-4 shrink-0" />
-          <span class="text-sm font-medium">{{ $t('records.upcomingSection.title') }}</span>
-        </div>
-        <DesktopOnlyTooltip :content="$t('records.upcomingSection.hideToggle')">
+  <div v-if="!isLoading && hasContent" class="shrink-0">
+    <DefineUpcoming>
+      <div
+        class="bg-card @container/upcoming flex flex-col gap-3"
+        :class="compact ? 'py-2' : 'rounded-xl border px-4 py-3'"
+      >
+        <!-- Header row -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="mr-auto flex items-center gap-1.5">
+            <CalendarClockIcon class="text-muted-foreground size-4 shrink-0" />
+            <span class="text-sm font-medium">{{ $t('records.upcomingSection.title') }}</span>
+          </div>
+          <DesktopOnlyTooltip :content="$t('records.upcomingSection.hideToggle')">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="$t('records.upcomingSection.hideToggle')"
+              @click="emit('toggle-hide')"
+            >
+              <EyeOffIcon class="size-3.5" />
+            </Button>
+          </DesktopOnlyTooltip>
           <Button
+            v-if="compact && isMobile"
             variant="ghost"
-            size="icon-sm"
-            :aria-label="$t('records.upcomingSection.hideToggle')"
-            @click="emit('toggle-hide')"
+            size="icon"
+            :aria-label="$t('common.ui.close')"
+            @click="open = false"
           >
-            <EyeOffIcon class="size-3.5" />
+            <XIcon class="size-4" />
           </Button>
-        </DesktopOnlyTooltip>
-      </div>
+        </div>
 
-      <!-- One row per actionable subscription (overdue first, then upcoming by dueDate ASC) -->
-      <div v-if="!isMobile || expanded" class="contents">
+        <!-- One row per actionable subscription (overdue first, then upcoming by dueDate ASC) -->
         <div v-for="sub in relevantSubscriptions" :key="sub.id" class="flex min-w-0 items-center gap-3">
           <BrandLogo v-bind="toEntityLogoDisplayProps(sub)" :name="sub.name" class="size-7 shrink-0" />
 
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="truncate text-sm leading-tight font-medium">{{ sub.name }}</span>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
               <span
                 v-if="sub.currentPeriod && isOverdue(sub.currentPeriod.dueDate)"
                 class="bg-destructive/10 text-destructive-text inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
@@ -270,12 +269,16 @@ function confirmDeletePlan() {
         </div>
 
         <!-- Pending plans: money the user expects to move, not a bill to pay -->
-        <div v-for="plan in visiblePlans" :key="plan.id" class="flex min-w-0 items-center gap-3">
+        <div
+          v-for="plan in visiblePlans"
+          :key="plan.id"
+          class="flex min-w-0 items-center gap-3 @max-[26rem]/upcoming:grid @max-[26rem]/upcoming:grid-cols-[auto_minmax(0,1fr)_auto] @max-[26rem]/upcoming:gap-1.5"
+        >
           <CategoryCircle :category-id="plan.categoryId" />
 
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="truncate text-sm leading-tight font-medium">{{ planTitle({ plan }) }}</span>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
               <DesktopOnlyTooltip v-if="isPlanUnconfirmed({ plan })" :content="planUnconfirmedTooltip({ plan })">
                 <span
                   class="text-warning-text bg-warning/10 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
@@ -303,7 +306,9 @@ function confirmDeletePlan() {
             {{ planAmount({ plan }) }}
           </span>
 
-          <div class="flex shrink-0 items-center gap-1">
+          <div
+            class="flex shrink-0 items-center gap-1 @max-[26rem]/upcoming:col-span-full @max-[26rem]/upcoming:justify-end"
+          >
             <DesktopOnlyTooltip :content="$t('records.upcomingSection.confirmTooltip')">
               <Button
                 variant="ghost"
@@ -346,7 +351,27 @@ function confirmDeletePlan() {
           }}
         </span>
       </div>
-    </div>
+    </DefineUpcoming>
+    <!-- Upcoming loads asynchronously. Keep it out of the table's height budget on phones. -->
+    <ResponsiveDialog v-if="compact" v-model:open="open" sr-only-header>
+      <template #trigger>
+        <Button variant="secondary" class="relative min-w-11 px-3" :aria-label="$t('records.upcomingSection.title')">
+          <CalendarClockIcon class="size-4" />
+          <span class="max-[430px]:sr-only">{{ $t('records.upcomingSection.title') }}</span>
+          <span
+            class="bg-primary text-primary-foreground absolute -top-1 -right-1 min-w-4 rounded-full px-1 text-[10px] leading-4 tabular-nums"
+            >{{
+              isPlansError
+                ? '!'
+                : relevantSubscriptions.length + pendingPlans.length + (isHiddenPlansCountPartial ? '+' : '')
+            }}</span
+          >
+        </Button>
+      </template>
+      <template #title>{{ $t('records.upcomingSection.title') }}</template>
+      <UpcomingContent />
+    </ResponsiveDialog>
+    <UpcomingContent v-else />
 
     <!-- Mark-paid dialog instance owned here; avoids duplicating it per list row. -->
     <SubscriptionMarkPaidDialog ref="markPaidDialogRef" />

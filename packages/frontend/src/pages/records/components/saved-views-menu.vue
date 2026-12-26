@@ -5,7 +5,7 @@
         :variant="activeView ? 'soft-primary' : secondaryTrigger ? 'secondary' : 'field'"
         :class="cn('gap-2', block ? 'min-w-0 flex-1 justify-start' : 'max-w-56 min-w-0 shrink')"
       >
-        <BookmarkIcon class="size-4 shrink-0" />
+        <BookmarkIcon class="size-4 shrink-0" :class="secondaryTrigger && 'max-[360px]:hidden'" />
         <span class="min-w-0 flex-1 truncate text-left">
           {{ activeView?.name ?? $t('transactions.savedViews.trigger') }}
         </span>

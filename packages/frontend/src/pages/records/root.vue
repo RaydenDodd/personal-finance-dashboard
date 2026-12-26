@@ -63,8 +63,8 @@
       <!-- Mobile compact layout: filters behind a dialog button, user toggles
            between the compact list and the full table. -->
       <template v-if="showMobileLayout">
-        <div class="flex shrink-0 items-center justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-2">
+        <div class="flex shrink-0 items-center justify-between gap-1">
+          <div class="flex min-w-0 items-center gap-1">
             <!-- Scrolling is handled by ResponsiveDialog's internal scroll wrapper –
                  an extra scroll container here would clip the panel instead -->
             <FiltersDialog v-model:open="isFiltersDialogOpen" :is-any-filters-applied="isAnyFiltersApplied">
@@ -86,6 +86,7 @@
               secondary-trigger
               @applied="applyFilters"
             />
+            <UpcomingSection v-if="showUpcomingSection" compact @toggle-hide="toggleHideUpcoming" />
           </div>
 
           <span ref="moreMenuAnchor" class="inline-flex shrink-0">
@@ -135,10 +136,6 @@
         </div>
 
         <template v-if="activeView === 'list'">
-          <!-- Pinned upcoming section: subscriptions due plus pending plans. Hidden
-               when any filter is active or the user has opted it out. -->
-          <UpcomingSection v-if="showUpcomingSection" @toggle-hide="toggleHideUpcoming" />
-
           <Card class="min-h-0 flex-1 overflow-hidden">
             <ScrollArea class="h-full" :scroll-area-id="SCROLL_AREA_IDS.transactionsPage">
               <!-- No top padding: the list's bulk toolbar is sticky top-0 and must sit flush
@@ -353,10 +350,11 @@
             <div v-else class="flex shrink-0 items-center justify-between gap-2">
               <Button variant="ghost" @click="exitFullscreen">
                 <Minimize2Icon class="size-4" />
-                {{ $t('transactions.table.fullscreen.exit') }}
+                <span class="max-[450px]:sr-only">{{ $t('transactions.table.fullscreen.exit') }}</span>
               </Button>
 
               <div class="flex items-center gap-2">
+                <UpcomingSection v-if="showUpcomingSection" compact @toggle-hide="toggleHideUpcoming" />
                 <TableSettings />
                 <FiltersDialog v-model:open="isFiltersDialogOpen" :is-any-filters-applied="isAnyFiltersApplied">
                   <FiltersPanel
@@ -375,7 +373,10 @@
           <!-- Table view mounts the same pinned card as the list branches: with
                `contents` on the wrapper it lands in the page flow, and in focus
                mode it stays above the table inside the overlay. -->
-          <UpcomingSection v-if="showUpcomingSection && showTableCard" @toggle-hide="toggleHideUpcoming" />
+          <UpcomingSection
+            v-if="showUpcomingSection && showTableCard && !isMobileMode"
+            @toggle-hide="toggleHideUpcoming"
+          />
 
           <!-- Leave usable rows even with Upcoming expanded on a short screen. -->
           <Card v-show="showTableCard" class="min-h-0 flex-1 overflow-hidden">
@@ -529,7 +530,7 @@ const isAnyFiltersApplied = computed(() => baseFiltersActive.value || rewardView
 const { data: userSettings, patch: patchSettings } = useUserSettings();
 
 /**
- * The pinned Upcoming section is shown in every layout, only when no filter is
+ * The Upcoming section is shown in every layout, only when no filter is
  * active, and only when the user has not opted it out via the hide-upcoming
  * toggle.
  */
