@@ -1,11 +1,11 @@
 import { config } from '@/common/config';
 import { markConnectionUnavailable, setForegroundSessionChecking } from '@/lib/connection-status';
-import { FINANCE_PUBLIC_ORIGIN } from '@/lib/finance-gateway';
+import { isFinanceGatewayOrigin } from '@/lib/finance-gateway';
 
 /** Hide a warm Home Screen view until the gateway and app session are checked again.
  * Keep the mounted view while checking, so a valid session retains its route and draft. */
 export const installForegroundSessionCheck = (): (() => void) => {
-  if (!config.isSelfHost || window.location.origin !== FINANCE_PUBLIC_ORIGIN) return () => {};
+  if (!config.isSelfHost || !isFinanceGatewayOrigin(window.location.origin)) return () => {};
   let inFlight = false,
     disposed = false;
   const recheck = async () => {
@@ -31,7 +31,7 @@ export const installForegroundSessionCheck = (): (() => void) => {
           import('@/lib/query-persister'),
         ]);
         await resetQueryCaches(queryClient);
-        window.location.assign(`${FINANCE_PUBLIC_ORIGIN}/sign-in`);
+        window.location.assign(`${window.location.origin}/sign-in`);
         return;
       }
       if (!disposed && document.visibilityState === 'visible') setForegroundSessionChecking(false);

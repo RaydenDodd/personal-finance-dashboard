@@ -2,7 +2,13 @@ import { config } from './config.js';
 
 export function trustedSender(sender) {
   try {
-    return sender.frameId === 0 && Number.isInteger(sender.tab?.id) && new URL(sender.url).origin === config.webOrigin;
+    const url = new URL(sender.url);
+    return (
+      sender.frameId === 0 &&
+      Number.isInteger(sender.tab?.id) &&
+      url.protocol === 'https:' &&
+      config.webOrigins.includes(url.origin)
+    );
   } catch {
     return false;
   }

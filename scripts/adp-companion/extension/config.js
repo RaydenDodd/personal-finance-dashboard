@@ -1,5 +1,5 @@
 export const config = {
   extensionId: 'jiinbmaejjmmoiknlkfolonmkhonjfaj',
-  webOrigin: 'https://raydenfinance.duckdns.org',
+  webOrigins: ['https://raydenfinance.duckdns.org', 'https://moneymatter.raydendodd.com'],
   hostName: 'com.moneymatter.adp_companion',
 };

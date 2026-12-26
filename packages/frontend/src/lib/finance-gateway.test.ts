@@ -8,19 +8,28 @@ import {
 } from './finance-gateway';
 
 describe('finance gateway boundary', () => {
-  it('keeps the complete same-origin route as the return destination', () => {
-    const target = `${FINANCE_PUBLIC_ORIGIN}/personal-finance?to=2026-11-01#history`;
-    const login = new URL(financeGatewayLoginUrl(target)!);
-    expect(login.origin).toBe(FINANCE_PUBLIC_ORIGIN);
-    expect(login.pathname).toBe('/authelia/');
-    expect(login.searchParams.get('rd')).toBe(target);
-  });
+  it.each(['https://moneymatter.raydendodd.com', 'https://raydenfinance.duckdns.org'])(
+    'keeps login and logout on %s',
+    (origin) => {
+      const target = `${origin}/personal-finance?to=2026-11-01#history`;
+      const login = new URL(financeGatewayLoginUrl(target)!);
+      expect(login.origin).toBe(origin);
+      expect(financeGatewayLogoutUrl(origin)).toBe(origin + '/authelia/logout');
+      expect(login.pathname).toBe('/authelia/');
+      expect(login.searchParams.get('rd')).toBe(target);
+    },
+  );
 
   it.each([
     'http://localhost:8095',
     'http://192.168.0.32:8095',
     'https://raydenfinance.duckdns.org.attacker.example',
     'http://raydenfinance.duckdns.org',
+    'http://moneymatter.raydendodd.com',
+    'https://moneymatter.raydendodd.com:8443',
+    'https://moneymatter.raydendodd.com.attacker.example',
+    'https://travel.raydendodd.com',
+    'https://user@moneymatter.raydendodd.com',
   ])('never redirects private or lookalike origin %s', (origin) => {
     expect(financeGatewayLoginUrl(origin + '/dashboard')).toBeNull();
     expect(financeGatewayLogoutUrl(origin)).toBeNull();
