@@ -1,0 +1,31 @@
+# MoneyMatter public access
+
+Open [MoneyMatter](https://moneymatter.raydendodd.com/personal-finance). Sign in through the gateway with your second factor, then use your own MoneyMatter login. Re-add the Home Screen icon from the new URL. For payroll sync, [reinstall the updated ADP companion](../../docs/PAYROLL-ADP-EXPORT.md).
+
+## Remote MCP
+
+Use `https://moneymatter.raydendodd.com/mcp` with OAuth. Reconnect each account separately. Complete gateway MFA, MoneyMatter login and consent, choosing only the intended tools and permissions. Verify a fresh read for the correct account before retiring the old connector. Keep existing client redirect URIs where the client owns the callback. Never forward access tokens or replay authorization codes across hosts.
+
+- Public issuer `https://moneymatter.raydendodd.com/api/v1/auth`. Resource and authorization discovery are served dynamically. PKCE uses S256. Login, consent and error redirects derive from the selected public profile at `/sign-in`, `/oauth/authorize` and `/auth/callback`.
+- [Caddy site](finance-tunnel.caddy) accepts the exact public Host via HTTP on 127.0.0.1:9080. The edge must enforce HTTPS, preserve Host without a port, and bypass cache. Upstream HTTPS scheme headers are set by Caddy. Keep port 8095 private and retain the existing single trusted Caddy peer in nginx. Strip client identity and origin hints before authorization.
+- Only the exact machine paths in the site omit browser MFA. They strip browser cookies. The MCP server still requires a bearer token, the resource binding and native scopes and account permissions. OAuth browser routes still require both login layers. Ordinary unauthenticated API calls must return 401 with the gateway marker.
+- The shared gateway keeps separate cookie domains for the old finance host, the new finance host, and travel. Both finance users require two factors. Travel allows the owner only with two factors. Keep default deny. Do not share an apex cookie or forward portal cookies to the travel application.
+
+## Checks
+
+Run `python3 deploy/gateway/test-origins.py` on fixtures. Run `python3 deploy/gateway/test-tunnel.py` with Caddy installed for an isolated rehearsal using random loopback ports, fake upstreams and a disabled admin endpoint. No live user is required.
+
+From the Pi, `sh deploy/gateway/status.sh` checks the application through the loopback listener. Use `python3 deploy/gateway/check-origin.py --public` for public HTTPS with certificate verification. Before switching, use `--gateway-only` to test routing without expecting the new issuer yet. Use `--legacy` for the old direct TLS profile while available. These checks never submit credentials or follow a redirect. Separately verify a real MFA session, sign-in, sign-out, background resume and fresh OAuth pairing with the owner.
+
+## One-time migration and rollback
+
+These are operator steps for the original DuckDNS profile. Do not rerun initialization or legacy activation against enrolled accounts. Shared Caddy, tunnel, DNS and hostname retirement belong to the networking coordinator.
+
+1. Deploy the compatible frontend through the [standard workflow](../../docs/HOW-TO-DEPLOY.md). Confirm image fingerprints, clean release and healthy services. Back up PostgreSQL and restore-check in isolation. Retain rollback images. Run `backup.py` from the gateway's actual checkout and preserve its factor storage and keys. Never print private YAML, environment files or their diffs.
+2. Prepare an owner-only staging directory with `rollback/env.pi.local` and `rollback/configuration.yml` copied from the active private files. Run `python3 deploy/gateway/stage-origins.py "$stage"` to build private candidates. It edits only the two gateway sections and the public origin, MCP base URL and CORS entries. Keep private auth URLs and provider settings unchanged. Validate Compose using the candidate as both the interpolation file and service env file.
+3. Validate the private candidate with the pinned Authelia binary. Check policies for each allowed user and an unrelated user on all three hosts. Under the deployment lock, after a fresh backup, install the owner-only candidate over the existing private configuration and recreate just Authelia with its existing Compose project, pinned image and mounts. Wait for health and verify redirects, cookie scope and old routes. On failure restore the saved gateway configuration and recreate only that service. Never substitute the public template for a private configuration.
+4. Have the coordinator validate and import the site, keeping the old one. Require loopback checks before changing the app profile. Run `bash deploy/gateway/switch-profile.sh "$stage"` from the active release only once approved. This takes the deployment lock, verifies the baseline, backs up PostgreSQL and applies the candidate to backend, worker and frontend with existing images. It rolls back on failed internal checks. Allow public traffic only when issuer, OAuth resources and protections pass. Repeat the anonymous checks over public HTTPS.
+5. If a later rollback is needed, coordinate traffic first. Under the same lock, preserve the current profile, stop the worker, atomically restore the saved environment to the resolved file with mode 0600, and recreate backend, worker and frontend in that order with `--no-deps --no-build --pull never --wait`. Verify the old issuer and route before reopening it. Keep shared travel protection intact. Never reset factors or restore a database for an origin change alone.
+6. When the legacy hostname is retired, remove its trust from the companion and gateway allowlists in coordination with the owner. Refresh installed extensions and saved links. Do not redirect sensitive requests to another origin.
+
+On 2026-12-26 UTC the compatible frontend from `88e410c3e` passed 805 focused tests with 33 skipped and the Windows production build. Seven backend origin checks, two companion tests and all four loopback gateway groups passed. The restored PostgreSQL backup contained 128 public tables. Both live finance policies and the travel policy passed, as did anonymous public HTTPS checks. Owner sign-in and a new signed MCP session were not exercised.

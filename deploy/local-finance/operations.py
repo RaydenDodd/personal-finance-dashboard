@@ -320,7 +320,7 @@ def report_text(report):
     review=report['week']['review']
     lines+=['',f'Categorization checkup: {len(review)} purchases still in Other.']
     for row in review:lines.append(f'{row["date"]} — {row["merchant"]}: {money(row["amountCents"])}; suggestion: {row.get("suggestion","Review needed")}')
-    lines+=['','Review: https://raydenfinance.duckdns.org/transactions','',
+    lines+=['','Review: https://moneymatter.raydendodd.com/transactions','',
             'Transfers, credit-card payments and recognized investment movements are excluded. Existing splits and manual categories are preserved.',
             'Totals use currently posted records. Late bank postings or future refunds can change the final amounts.']
     return '\n'.join(lines)
@@ -391,7 +391,7 @@ def send():
                 # that the previous single-recipient job already accepted.
                 key=str(start) if user_id == 1 else f'{user_id}-{start}'
                 if not report or age>3600:
-                    result=deliver('The weekly and Friday–Sunday report could not be prepared with recent data. No spending totals are being presented. Check MoneyMatter at https://raydenfinance.duckdns.org/dashboard and review bank synchronization. This notice replaces this week\'s report; no duplicate report will be sent automatically.', 'MoneyMatter spending report unavailable — '+str(start),key,recipient=user.get('recipient') or user['email'],recipient_verified=True)
+                    result=deliver('The weekly and Friday–Sunday report could not be prepared with recent data. No spending totals are being presented. Check MoneyMatter at https://moneymatter.raydendodd.com/dashboard and review bank synchronization. This notice replaces this week\'s report; no duplicate report will be sent automatically.', 'MoneyMatter spending report unavailable — '+str(start),key,recipient=user.get('recipient') or user['email'],recipient_verified=True)
                 else:
                     result=deliver(report_text(report),'MoneyMatter weekly and weekend spending — '+str(start),key,html=render_report(report),recipient=user.get('recipient') or user['email'],recipient_verified=True)
                 results[str(user_id)]={'email':user['email'],**result}

@@ -44,6 +44,15 @@ access_control:
     - domain: raydenfinance.duckdns.org
       subject: user:makaela
       policy: two_factor
+    - domain: moneymatter.raydendodd.com
+      subject: user:rayden
+      policy: two_factor
+    - domain: moneymatter.raydendodd.com
+      subject: user:makaela
+      policy: two_factor
+    - domain: travel.raydendodd.com
+      subject: user:rayden
+      policy: two_factor
 session:
   name: __Secure-my_finances_gateway
   same_site: lax
@@ -54,6 +63,13 @@ session:
     - domain: raydenfinance.duckdns.org
       authelia_url: https://raydenfinance.duckdns.org/authelia
       default_redirection_url: https://raydenfinance.duckdns.org/dashboard
+    - domain: moneymatter.raydendodd.com
+      authelia_url: https://moneymatter.raydendodd.com/authelia
+      default_redirection_url: https://moneymatter.raydendodd.com/personal-finance
+    - domain: travel.raydendodd.com
+      name: __Secure-away_days_gateway
+      authelia_url: https://travel.raydendodd.com/authelia
+      default_redirection_url: https://travel.raydendodd.com/
 regulation:
   max_retries: 5
   find_time: 2m

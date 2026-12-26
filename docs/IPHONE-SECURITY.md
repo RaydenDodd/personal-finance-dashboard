@@ -2,25 +2,27 @@
 
 The existing Vue application remains the application and the existing Pi remains its host. There is no separate iOS backend. The Home Screen start URL is:
 
-**https://raydenfinance.duckdns.org/personal-finance**
+**https://moneymatter.raydendodd.com/personal-finance**
 
 ## Security boundary
 
-The host's existing Caddy instance terminates publicly trusted HTTPS and redirects HTTP to HTTPS. Its existing CardGames and WMATA sites remain intact. A separate, pinned Authelia container listens only on **127.0.0.1:9091**, using the same hostname under **/authelia**. The portal prefix is preserved. Internal forward-auth checks use `/api/authz/forward-auth` directly on loopback.
+Public HTTPS runs through Cloudflare Tunnel to the existing loopback Caddy listener on port 9080. See [origin cutover](../deploy/gateway/README.md) for the current route and rollback procedure. A separate, pinned Authelia container listens only on **127.0.0.1:9091**, using the same hostname under **/authelia**. The portal prefix is preserved. Internal forward-auth checks use `/api/authz/forward-auth` directly on loopback.
 
-Authelia uses one authorized owner, an Argon2id password and a required second factor for every protected path. There is no public-host LAN exemption and no trusted-header automatic MoneyMatter login. MoneyMatter's own authentication remains required. Gateway cookies are Secure, HttpOnly and SameSite=Lax, with a 30-minute inactivity limit, 12-hour absolute lifetime and no remember-me extension. Failed attempts are regulated by user and IP. A password-only session does not authorize the finance upstream.
+The two approved finance users each require a password and second factor. Travel has its own cookie scope and permits only its owner. There is no public-host LAN exemption and no trusted-header automatic MoneyMatter login. MoneyMatter's own authentication remains required. Gateway cookies are Secure, HttpOnly and SameSite=Lax, with a 30-minute inactivity limit, 12-hour absolute lifetime and no remember-me extension. Failed attempts are regulated by user and IP. A password-only session does not authorize the finance upstream.
 
 The ordinary finance origin stays private at the existing LAN/SSH address. Docker-aware filtering restricts the finance destination subnet to the existing LAN, WireGuard and finance bridge sources; nginx retains its source allowlist as an independent check. The private frontend is not an Internet alternative to the MFA gateway. PostgreSQL, Redis and the backend have no published ports. IPv6 has no finance listener and direct finance-port forwarding is explicitly denied in Docker's IPv6 ingress chain.
 
-The public host always denies MCP paths/discovery/provider OAuth endpoints, backup/configuration paths and sensitive file types, even after gateway authentication. Private MCP remains on its existing origin over SSH/WireGuard. API requests with expired or missing gateway authentication return 401 with `X-Finance-Authentication: required`, never financial data or a portal HTML document disguised as an API response. The client performs a top-level redirect to its own portal and returns to the requested application page. Gateway failures remain closed.
+The gateway blocks private paths and sensitive files. Exact MCP discovery and machine endpoints accept requests without browser cookies. MCP requires a scoped bearer token. Browser authorization and consent go through gateway MFA and MoneyMatter sign-in. API requests with expired or missing gateway authentication return 401 with `X-Finance-Authentication: required`, never financial data or a portal HTML document disguised as an API response. The client performs a top-level redirect to its own portal and returns to the requested application page. Gateway failures remain closed.
 
-The backend has an optional public HTTPS authentication profile inside the same process, using the existing database and secrets. Its Secure host-only session cookies have separate names and no signed-session browser cache. The private profile retains the existing LAN cookies, canonical MCP issuer and consent flow. The profile marker is server-derived from the exact public Host and trusted HTTPS proxy path; caller-supplied markers and forwarded headers do not select it.
+The backend has an optional public HTTPS authentication profile inside the same process, using the existing database and secrets. Its Secure host-only session cookies have separate names and no signed-session browser cache. LAN cookies stay separate. Public MCP uses the new HTTPS issuer and resource. The profile marker is server-derived from the exact public Host and trusted HTTPS proxy path; caller-supplied markers and forwarded headers do not select it.
 
 Only the host Caddy source address is accepted for public HTTPS forwarding by nginx. Caddy handles WebSocket upgrades; nginx forwards API upgrades and leaves ordinary/SSE connections unbuffered. Public logout clears local financial state, signs out MoneyMatter when authorized and ends the gateway session. The portal logout response also expires public app session cookies when expired MFA prevents calling the app's sign-out endpoint.
 
-## Safe activation
+## Legacy DuckDNS bootstrap only
 
-The checked-in staging configuration returns 503 for the financial application. Only the authentication portal and an MFA-protected, harmless verification probe are reachable. **Do not replace staging with the active upstream until the owner has enrolled a real factor and the security checks pass.** A test fixture's factor is not owner enrollment.
+Use the [current migration guide](../deploy/gateway/README.md) for an existing gateway. Never initialize a new user store over enrolled accounts. The following steps describe the original direct HTTPS site.
+
+The checked-in staging configuration returns 503 for the financial application. The original configuration includes an authentication portal, a protected verification probe and explicit OAuth machine routes. **Do not replace staging with the active upstream until the owner has enrolled a real factor and the security checks pass.** A test fixture's factor is not owner enrollment.
 
 1. Back up the existing Caddyfile and private finance environment, and restore-verify a PostgreSQL backup.
 2. Initialize and validate the gateway with `sh deploy/gateway/initialize.sh` and the pinned Compose file. Generated credentials and keys are confined to `private/finance-gateway` and are never printed or committed.
@@ -42,7 +44,7 @@ Public password reset is disabled. Lost-factor or password recovery requires the
 
 ## Install on iPhone
 
-1. Open Safari and navigate to **https://raydenfinance.duckdns.org/personal-finance**.
+1. Open Safari and navigate to **https://moneymatter.raydendodd.com/personal-finance**.
 2. Complete gateway password + second factor, then MoneyMatter's existing login.
 3. Tap **Share → Add to Home Screen**.
 4. Enable **Open as Web App** if offered.
@@ -69,14 +71,14 @@ If the connection fails, financial views are hidden behind a clear retry screen 
 
 ## Maintenance
 
-- **Caddy:** keep the existing host service. Validate with `sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`, then reload it. Certificate issuance/renewal is managed by Caddy; no second certificate daemon is installed.
-- **DuckDNS:** the existing updater and cron remain responsible for all existing domains, with `raydenfinance` added to the existing list. The token stays in its existing private script. Do not replace the other four domains.
+- The networking coordinator owns Caddy, Cloudflare, TLS and DNS. Keep the tunnel restricted to the loopback listener.
+- Coordinate legacy hostname retirement separately. Keep previous settings and rollback copies private.
 - **Gateway:** `docker compose --env-file .env.pi.local -f deploy/gateway/compose.yml ps`. The official image is version/digest pinned. Review release/security notes, take a backup, validate a candidate and test before changing the pin. No automatic major upgrade is configured.
 - **Auth backup:** `python3 deploy/gateway/backup.py` uses SQLite's consistent backup API and integrity check, then stores the encrypted state, configuration and required keys in owner-only archives with 30-day retention. `finance-gateway-backup.timer` schedules it daily. The existing PostgreSQL backup service is unchanged.
 - **Ingress:** `finance-ingress.service` maintains only the finance-specific Docker ingress rules after Docker starts. It does not restart Docker or change other published services.
-- **Public profile:** frontend and backend require `FINANCE_PUBLIC_ORIGIN=https://raydenfinance.duckdns.org`; frontend additionally requires `FINANCE_PUBLIC_PROXY_ADDRESSES=192.168.0.32`. Append the public origin to the existing app CORS allowlist. Keep the private `BETTER_AUTH_URL`, `AUTH_ORIGIN`, `AUTH_RP_ID` and `MCP_BASE_URL` unchanged.
+- Set both `FINANCE_PUBLIC_ORIGIN` and `MCP_BASE_URL` to `https://moneymatter.raydendodd.com`. Use the same public CORS origin. Preserve the existing single Caddy peer and private auth settings.
 - **Optional OAuth login:** if Google/Apple/another provider login is enabled later, register the public HTTPS callback displayed by that provider configuration as well as the retained private callback. Existing Google Sheets service-account synchronization needs no callback change or new authorization.
 
-Actual cellular routing and installed-Safari behavior require owner-device verification. Do not infer successful router forwarding merely from UFW, or claim those physical-device checks passed from Playwright alone. If cellular access fails, inspect the existing router's TCP 80/443 forwarding to 192.168.0.32; do not change router configuration by assumption.
+Confirm Safari installation and cellular routing on the owner’s device. If public access fails, check the tunnel and gateway before considering any network change.
 
 Official references: [Authelia Caddy integration](https://www.authelia.com/integration/proxies/caddy/), [proxy security notes](https://www.authelia.com/integration/proxies/introduction/), [Authelia sessions](https://www.authelia.com/configuration/session/introduction/), [Caddy forward authentication](https://caddyserver.com/docs/caddyfile/directives/forward_auth), [Authelia releases](https://github.com/authelia/authelia/releases).

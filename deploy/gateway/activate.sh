@@ -29,7 +29,7 @@ sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
 sudo systemctl reload caddy
 status() { curl -sS --resolve raydenfinance.duckdns.org:443:127.0.0.1 -o /dev/null -w '%{http_code}' "https://raydenfinance.duckdns.org$1"; }
 [ "$(status /api/v1/accounts)" = 401 ] || { echo 'Anonymous API protection failed; reverting to staging' >&2;exit 1; }
-[ "$(status /mcp)" = 404 ] || { echo 'Public MCP restriction failed; reverting to staging' >&2;exit 1; }
+[ "$(status /mcp)" = 401 ] || { echo 'MCP bearer challenge missing; reverting to staging' >&2;exit 1; }
 case "$(status /personal-finance)" in 302|303) ;; *) echo 'Public application authentication failed; reverting to staging' >&2;exit 1;; esac
 trap - EXIT HUP INT TERM
 echo 'Public finance upstream activated behind mandatory MFA; anonymous API/app/MCP checks passed.'

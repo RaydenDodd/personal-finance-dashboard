@@ -218,6 +218,8 @@ when restoration has been verified.
 
 ## Authenticated MCP
 
+The Pi endpoint is `https://moneymatter.raydendodd.com/mcp`. Pair again on the new issuer through MFA and MoneyMatter consent. See the [gateway runbook](gateway/README.md) for the exact origin settings, validation and rollback.
+
 The upstream MCP endpoint shares the app origin at `/mcp`; no separate daemon
 or host port is required. It starts with the backend. OAuth discovery is served
 at `/.well-known/oauth-protected-resource` and

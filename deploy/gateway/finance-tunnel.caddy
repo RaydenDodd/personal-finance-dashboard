@@ -1,0 +1,157 @@
+# Import at top level after Authelia and the MoneyMatter public profile are ready.
+# Only the local tunnel reaches this listener. Never trust a request-supplied auth origin.
+(mm_tunnel_headers) {
+  header_up Host moneymatter.raydendodd.com
+  header_up X-Forwarded-Host moneymatter.raydendodd.com
+  header_up X-Forwarded-Proto https
+  header_up X-Forwarded-Port 443
+}
+
+(mm_tunnel_authorize) {
+  forward_auth 127.0.0.1:9091 {
+    uri /api/authz/forward-auth?
+    import mm_tunnel_headers
+    header_up -Authorization
+  }
+}
+
+(mm_tunnel_api_authorize) {
+  reverse_proxy 127.0.0.1:9091 {
+    method GET
+    rewrite /api/authz/forward-auth?
+    import mm_tunnel_headers
+    header_up X-Forwarded-Method {method}
+    header_up X-Forwarded-Uri {uri}
+    header_up -Authorization
+    @authorized status 2xx
+    handle_response @authorized {
+      request_header X-Finance-Gateway-Authorized true
+    }
+    @login_required status 302 303 401 403
+    handle_response @login_required {
+      header X-Finance-Authentication required
+      respond 401
+    }
+  }
+}
+
+(mm_tunnel_app) {
+  reverse_proxy 192.168.0.32:8095 {
+    import mm_tunnel_headers
+    header_up -X-Finance-Gateway-Authorized
+    header_up Cookie "(^|;[[:space:]]*)__Secure-my_finances_gateway=[^;]*(;[[:space:]]*|$)" "$1"
+  }
+}
+
+(mm_tunnel_portal) {
+  reverse_proxy 127.0.0.1:9091 {
+    import mm_tunnel_headers
+    header_up -Authorization
+  }
+}
+
+http://moneymatter.raydendodd.com:9080 {
+  bind 127.0.0.1
+  header {
+    >Cache-Control "private, no-store"
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options nosniff
+    Referrer-Policy same-origin
+    X-Frame-Options DENY
+    -Server
+  }
+  route {
+    @wrong_authority not expression `{http.request.hostport} == "moneymatter.raydendodd.com"`
+    respond @wrong_authority 421
+    request_header -Remote-*
+    request_header -X-Bt-Auth-Origin
+    request_header -X-Finance-Gateway-Authorized
+    request_header -X-Forwarded-*
+    request_header -Forwarded
+    request_header -X-Original-*
+    request_header -X-Real-IP
+
+    # Match the original URI, so encoded delimiters, path cleanup and case folding
+    # cannot widen the bearer-only path exceptions. Never pass browser cookies.
+    @machine vars_regexp mm_machine {http.request.orig_uri} ^(/mcp|/mcp/|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/\.well-known/oauth-authorization-server|/\.well-known/oauth-authorization-server/mcp|/\.well-known/oauth-authorization-server/api/v1/auth|/token|/register|/api/v1/auth/oauth2/token|/api/v1/auth/oauth2/register|/api/v1/auth/oauth2/revoke|/api/v1/auth/oauth2/introspect|/api/v1/auth/\.well-known/jwks\.json)([?].*)?$
+    handle @machine {
+      reverse_proxy 192.168.0.32:8095 {
+        import mm_tunnel_headers
+        header_up -Cookie
+        flush_interval -1
+      }
+    }
+    @consent path /authorize /api/v1/auth/oauth2/authorize /api/v1/auth/oauth2/consent /api/v1/auth/oauth2/client-info
+    handle @consent {
+      route {
+        import mm_tunnel_authorize
+        import mm_tunnel_app
+      }
+    }
+    @private_only path_regexp mm_sensitive (?i)(^|/)mcp(/|\.|$)|^/(\.well-known|\.git|private|backups?|config|credentials?)(/|\.|$)|(^|/)\.env(/|\.|$)|^/(authorize|token|register|health|metrics|debug)(/|$)|^/api/v1/auth/(oauth2|\.well-known)(/|$)|\.(dump|sql|sqlite3?|bak|pem|key)$
+    handle @private_only {
+      respond 404
+    }
+    @internal_authz path /authelia/api/authz* /authelia/api/health* /authelia/metrics* /authelia/debug*
+    handle @internal_authz {
+      respond 404
+    }
+    handle /authelia {
+      redir https://moneymatter.raydendodd.com/authelia/ 308
+    }
+    @logout path /authelia/logout /authelia/api/logout
+    handle @logout {
+      header {
+        +Set-Cookie "__Secure-bt_auth_public.session_token=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.dont_remember=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.state=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.0=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.1=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.2=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.3=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.4=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.5=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.6=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.session_data.7=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.0=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.1=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.2=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.3=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.4=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.5=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.6=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+        +Set-Cookie "__Secure-bt_auth_public.account_data.7=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+      }
+      import mm_tunnel_portal
+    }
+    handle /authelia/* {
+      import mm_tunnel_portal
+    }
+    handle /__finance_security_check {
+      route {
+        import mm_tunnel_authorize
+        respond 204
+      }
+    }
+    handle /__finance_security_api_check {
+      route {
+        import mm_tunnel_api_authorize
+        respond 204
+      }
+    }
+    handle /api/* {
+      route {
+        import mm_tunnel_api_authorize
+        import mm_tunnel_app
+      }
+    }
+    handle {
+      route {
+        import mm_tunnel_authorize
+        import mm_tunnel_app
+      }
+    }
+  }
+}

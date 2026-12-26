@@ -14,7 +14,7 @@ node scripts/adp-companion/package.mjs --publish
 
 The normal frontend prebuild also generates `/downloads/moneymatter-adp-companion.zip`. Extract the archive and run `install.ps1`. This installs the host under `%LOCALAPPDATA%\MoneyMatter\ADPCompanion` and registers it for the current user in Edge and Chrome. It does not install a background service or require administrator rights.
 
-In `edge://extensions` (or `chrome://extensions`), enable Developer mode, select **Load unpacked**, and choose `%LOCALAPPDATA%\MoneyMatter\ADPCompanion\extension`. Reload MoneyMatter. Browser installation is an explicit owner action; no policy or security setting is used to force installation. The extension has only `nativeMessaging` permission, with no access to your ordinary tabs or cookies. Only the top-level `https://raydenfinance.duckdns.org` page may invoke it. The native host accepts only the pinned companion extension identity.
+In `edge://extensions` (or `chrome://extensions`), enable Developer mode, select **Load unpacked**, and choose `%LOCALAPPDATA%\MoneyMatter\ADPCompanion\extension`. Reload MoneyMatter. Browser installation is an explicit owner action; no policy or security setting is used to force installation. The extension has only `nativeMessaging` permission, with no access to your ordinary tabs or cookies. Version 1.0.1 accepts top-level pages at `https://moneymatter.raydendodd.com` and the legacy finance host during migration. Reinstall the updated download and reload the extension before using payroll sync from the new host. The native host accepts only the pinned companion extension identity.
 
 ## Each update
 
