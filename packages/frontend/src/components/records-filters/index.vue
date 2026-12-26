@@ -34,6 +34,8 @@
       @update:amount-currency="$emit('update:filters', { ...filters, amountCurrency: $event })"
     />
 
+    <slot name="rewards" />
+
     <ExclusionsFilter
       :refund-filter="filters.refundFilter"
       :transfer-filter="filters.transferFilter"

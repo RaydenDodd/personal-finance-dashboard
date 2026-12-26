@@ -26,11 +26,18 @@
             <Button variant="field" class="px-3">
               <SlidersHorizontalIcon class="text-muted-foreground size-4" />
               {{ $t('transactions.filters.filtersLabel') }}
+              <span v-if="rewardsActive" class="bg-primary size-2 shrink-0 rounded-full" />
               <ChevronDownIcon class="text-muted-foreground size-4" />
             </Button>
           </Popover.PopoverTrigger>
 
-          <Popover.PopoverContent class="w-48 rounded-md p-1.5" align="start" :side-offset="4">
+          <Popover.PopoverContent
+            class="max-h-[min(75dvh,var(--reka-popper-available-height))] overflow-y-auto rounded-md p-1.5"
+            :class="$slots.rewards ? 'w-72' : 'w-48'"
+            align="start"
+            :side-offset="4"
+          >
+            <slot name="rewards" />
             <Button
               v-for="option in filterMenuOptions"
               :key="option.key"
@@ -260,6 +267,7 @@ import { useExtraFilters } from './use-extra-filters';
 const props = defineProps<{
   filters: FiltersStruct;
   isResetButtonDisabled: boolean;
+  rewardsActive?: boolean;
 }>();
 
 const emit = defineEmits<{

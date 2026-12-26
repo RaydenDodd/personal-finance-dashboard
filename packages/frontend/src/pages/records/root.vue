@@ -38,30 +38,16 @@
       </Button>
     </DefineTrashLink>
 
-    <DefineRewardSort>
-      <div v-if="hasRewardCards" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <label class="text-muted-foreground flex items-center gap-2">
-          <CoinsIcon class="text-primary size-4" aria-hidden="true" />
-          Card rewards
-          <select
-            v-model="rewardSort"
-            class="border-border bg-background text-foreground rounded-md border px-2 py-1.5"
-          >
-            <option value="">Transaction order</option>
-            <option value="cashBack">Highest cash back</option>
-            <option value="cashBackAscending">Lowest cash back</option>
-            <option value="rate">Highest reward rate</option>
-            <option value="rateAscending">Lowest reward rate</option>
-          </select>
-        </label>
-        <RewardFiltersPopover v-model="rewardFilters" />
-        <span v-if="isLoadingSort" class="text-muted-foreground" role="status">Calculating rewards…</span>
-        <span v-else-if="isSortError" class="text-muted-foreground" role="status">Couldn’t load rewards.</span>
-        <span v-else-if="rewardViewActive" class="text-muted-foreground" role="status">
-          {{ sortedRows.length }} matching card purchases
-        </span>
+    <DefineRewards>
+      <RewardFilters v-if="hasRewardCards" v-model="rewardFilters" v-model:sort="rewardSort" />
+    </DefineRewards>
+    <DefineRewardStatus>
+      <div v-if="rewardViewActive" class="text-muted-foreground shrink-0 text-xs" role="status">
+        <span v-if="isLoadingSort">Calculating rewards…</span>
+        <span v-else-if="isSortError">Couldn’t load rewards.</span>
+        <span v-else>{{ sortedRows.length }} matching card purchases</span>
       </div>
-    </DefineRewardSort>
+    </DefineRewardStatus>
 
     <div
       ref="pageContentRef"
@@ -69,11 +55,11 @@
         'flex min-h-0 flex-col',
         // Both virtualizers need a bounded parent. Reserve the actual bars, including safe areas.
         isPhone
-          ? 'h-[calc(var(--app-visible-height,100dvh)-var(--header-height)-var(--bottom-navbar-height,0px)-1rem)] gap-2'
+          ? 'h-[calc(var(--app-viewport-height,100dvh)-var(--header-height)-1rem)] gap-1.5'
           : 'h-[calc(100dvh-var(--header-height)-32px)] gap-4',
       ]"
     >
-      <RewardSortControl v-if="!isFullscreenMode" />
+      <RewardStatus v-if="!isFullscreenMode" />
       <!-- Mobile compact layout: filters behind a dialog button, user toggles
            between the compact list and the full table. -->
       <template v-if="showMobileLayout">
@@ -89,7 +75,9 @@
                 :is-reset-button-disabled="isResetButtonDisabled"
                 :is-filters-out-of-sync="false"
                 @reset-filters="resetFiltersAndView"
-              />
+              >
+                <template #rewards><Rewards /></template>
+              </FiltersPanel>
             </FiltersDialog>
 
             <SavedViewsMenu
@@ -151,7 +139,7 @@
                when any filter is active or the user has opted it out. -->
           <UpcomingSection v-if="showUpcomingSection" @toggle-hide="toggleHideUpcoming" />
 
-          <Card class="min-h-48 flex-1 overflow-hidden">
+          <Card class="min-h-0 flex-1 overflow-hidden">
             <ScrollArea class="h-full" :scroll-area-id="SCROLL_AREA_IDS.transactionsPage">
               <!-- No top padding: the list's bulk toolbar is sticky top-0 and must sit flush
                    with the scroll viewport edge, otherwise rows peek through the gap -->
@@ -219,7 +207,9 @@
                 :is-filters-out-of-sync="false"
                 surface="card"
                 @reset-filters="resetFiltersAndView"
-              />
+              >
+                <template #rewards><Rewards /></template>
+              </FiltersPanel>
             </div>
           </ScrollArea>
         </Card>
@@ -254,9 +244,11 @@
       <Card v-if="showDesktopToolbar" class="shrink-0">
         <FiltersToolbar
           v-model:filters="filters"
+          :rewards-active="rewardViewActive"
           :is-reset-button-disabled="isResetButtonDisabled"
           @reset-filters="resetFiltersAndView"
         >
+          <template v-if="hasRewardCards" #rewards><Rewards /></template>
           <template #prefix>
             <div class="mr-2 mb-2 inline-block align-top">
               <div class="bg-card flex h-10 items-center gap-0.5 rounded-md border p-0.5">
@@ -318,16 +310,18 @@
           "
         >
           <template v-if="isFullscreenMode">
-            <RewardSortControl />
+            <RewardStatus />
             <!-- Desktop focus mode keeps the inline filter row from the regular
                  table view; the exit button slots in alongside the other actions
                  so the layout matches what's familiar. -->
             <Card v-if="!isMobileMode" class="shrink-0">
               <FiltersToolbar
                 v-model:filters="filters"
+                :rewards-active="rewardViewActive"
                 :is-reset-button-disabled="isResetButtonDisabled"
                 @reset-filters="resetFiltersAndView"
               >
+                <template v-if="hasRewardCards" #rewards><Rewards /></template>
                 <template #actions>
                   <TableSettings />
                   <DesktopOnlyTooltip :content="$t('transactions.table.fullscreen.exit')">
@@ -370,7 +364,9 @@
                     :is-reset-button-disabled="isResetButtonDisabled"
                     :is-filters-out-of-sync="false"
                     @reset-filters="resetFiltersAndView"
-                  />
+                  >
+                    <template #rewards><Rewards /></template>
+                  </FiltersPanel>
                 </FiltersDialog>
               </div>
             </div>
@@ -382,11 +378,7 @@
           <UpcomingSection v-if="showUpcomingSection && showTableCard" @toggle-hide="toggleHideUpcoming" />
 
           <!-- Leave usable rows even with Upcoming expanded on a short screen. -->
-          <Card
-            v-show="showTableCard"
-            class="flex-1 overflow-hidden"
-            :class="showMobileLayout ? 'min-h-48' : 'min-h-0'"
-          >
+          <Card v-show="showTableCard" class="min-h-0 flex-1 overflow-hidden">
             <TransactionsTable
               ref="tableRef"
               :transactions="displayRows"
@@ -439,7 +431,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/common/dropdown-menu';
 import {
-  CoinsIcon,
   EllipsisIcon,
   ListIcon,
   Maximize2Icon,
@@ -457,7 +448,7 @@ import type { TransactionsView } from '@/api/user-settings';
 import { trackNewlyActiveFilters } from './components/filter-analytics';
 import FiltersToolbar from './components/filters-toolbar.vue';
 import SavedViewsMenu from './components/saved-views-menu.vue';
-import RewardFiltersPopover from './components/reward-filters-popover.vue';
+import RewardFilters from './components/reward-filters.vue';
 import ColumnConfigPopover from '@/components/common/column-config-popover.vue';
 import { DEFAULT_SORTING, type TableSorting } from '@/components/transactions-table/columns';
 import { SORT_DIRECTIONS, TRANSACTION_SORT_FIELD } from '@bt/shared/types';
@@ -467,7 +458,10 @@ import { useTransactionsView } from './components/use-transactions-view';
 import UpcomingSection from './components/upcoming-section.vue';
 import { useUserSettings } from '@/composable/data-queries/user-settings';
 import { CUSTOM_BREAKPOINTS, useWindowBreakpoints } from '@/composable/window-breakpoints';
-import { type RewardFilters, type RewardSort } from '@/pages/credit-cards/transaction-reward-display';
+import {
+  type RewardFilters as RewardFilterValues,
+  type RewardSort,
+} from '@/pages/credit-cards/transaction-reward-display';
 import { useTransactionRewards } from '@/pages/credit-cards/use-transaction-rewards';
 
 const sorting = ref<TableSorting>({ ...DEFAULT_SORTING });
@@ -476,8 +470,8 @@ const isNewestFirst = computed(
 );
 
 const {
-  isResetButtonDisabled,
-  isAnyFiltersApplied,
+  isResetButtonDisabled: baseResetDisabled,
+  isAnyFiltersApplied: baseFiltersActive,
   resetFilters,
   applyFilters,
   filters,
@@ -493,7 +487,7 @@ const {
 } = useTransactionsWithFilters({ sorting, withSummary: true });
 
 const rewardSort = ref<RewardSort>('');
-const rewardFilters = ref<RewardFilters>({});
+const rewardFilters = ref<RewardFilterValues>({});
 const visibleRows = computed(() => transactionsPages.value?.pages.flat() ?? []);
 const { sortedRows, hasRewardCards, isLoadingSort, isSortError, rewardViewActive } = useTransactionRewards({
   visibleRows,
@@ -527,7 +521,10 @@ const { mobileView, setMobileView, desktopView, setDesktopView, alwaysShowLocked
 
 const [DefineTableSettings, TableSettings] = createReusableTemplate<{ anchor?: HTMLElement | null }>();
 const [DefineTrashLink, TrashLink] = createReusableTemplate();
-const [DefineRewardSort, RewardSortControl] = createReusableTemplate();
+const [DefineRewards, Rewards] = createReusableTemplate();
+const [DefineRewardStatus, RewardStatus] = createReusableTemplate();
+const isResetButtonDisabled = computed(() => baseResetDisabled.value && !rewardViewActive.value);
+const isAnyFiltersApplied = computed(() => baseFiltersActive.value || rewardViewActive.value);
 
 const { data: userSettings, patch: patchSettings } = useUserSettings();
 
@@ -663,6 +660,7 @@ const STORED_FILTERS_KEY = 'records:filters';
 const activeSavedView = useActiveView();
 const resetFiltersAndView = () => {
   resetFilters();
+  rewardSort.value = '';
   rewardFilters.value = {};
   activeSavedView.value = null;
   if (route.query.rewardPurchases && route.query.calendarIds) void router.replace({ query: {} });

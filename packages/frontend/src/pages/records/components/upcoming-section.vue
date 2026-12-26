@@ -22,7 +22,15 @@ import SubscriptionMarkPaidDialog from '@/pages/planned/subscriptions/components
 import { useCategoriesStore } from '@/stores';
 import { TRANSACTION_TYPES, TransactionModel } from '@bt/shared/types';
 import { addDays, isBefore, parseISO, startOfDay } from 'date-fns';
-import { AlertCircleIcon, CalendarClockIcon, CircleCheckIcon, EyeOffIcon, PencilIcon, Trash2Icon } from '@lucide/vue';
+import {
+  AlertCircleIcon,
+  CalendarClockIcon,
+  ChevronDownIcon,
+  CircleCheckIcon,
+  EyeOffIcon,
+  PencilIcon,
+  Trash2Icon,
+} from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { computed, defineAsyncComponent, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -43,7 +51,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const { format: formatDate } = useDateLocale();
 const { categoriesMap } = storeToRefs(useCategoriesStore());
-const isMobile = useWindowBreakpoints(CUSTOM_BREAKPOINTS.uiMobile);
+const isMobile = useWindowBreakpoints(CUSTOM_BREAKPOINTS.uiMobile, { wait: 0 });
+const expanded = ref(false);
 
 const markPaidDialogRef = ref<InstanceType<typeof SubscriptionMarkPaidDialog> | null>(null);
 
@@ -180,10 +189,28 @@ function confirmDeletePlan() {
 
 <template>
   <div v-if="!isLoading && hasContent" class="@container/upcoming shrink-0">
-    <div class="bg-card flex flex-col gap-3 rounded-xl border px-4 py-3">
+    <div
+      class="bg-card flex flex-col gap-3 rounded-xl border"
+      :class="isMobile ? 'max-h-[32dvh] overflow-y-auto px-2' : 'px-4 py-3'"
+    >
       <!-- Header row -->
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
+      <div class="bg-card flex items-center justify-between gap-2" :class="isMobile && 'sticky top-0 z-10 shrink-0'">
+        <button
+          v-if="isMobile"
+          type="button"
+          class="flex flex-1 items-center gap-2 text-sm font-medium"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          <CalendarClockIcon class="text-muted-foreground size-4" />
+          {{ $t('records.upcomingSection.title') }}
+          <span v-if="isPlansError" class="text-destructive-text"><AlertCircleIcon class="size-4" /></span>
+          <span v-else class="text-muted-foreground text-xs"
+            >{{ pendingPlans.length + relevantSubscriptions.length }}{{ isHiddenPlansCountPartial ? '+' : '' }}</span
+          >
+          <ChevronDownIcon class="size-4" :class="expanded && 'rotate-180'" />
+        </button>
+        <div v-else class="flex items-center gap-1.5">
           <CalendarClockIcon class="text-muted-foreground size-4 shrink-0" />
           <span class="text-sm font-medium">{{ $t('records.upcomingSection.title') }}</span>
         </div>
@@ -200,123 +227,125 @@ function confirmDeletePlan() {
       </div>
 
       <!-- One row per actionable subscription (overdue first, then upcoming by dueDate ASC) -->
-      <div v-for="sub in relevantSubscriptions" :key="sub.id" class="flex min-w-0 items-center gap-3">
-        <BrandLogo v-bind="toEntityLogoDisplayProps(sub)" :name="sub.name" class="size-7 shrink-0" />
+      <div v-if="!isMobile || expanded" class="contents">
+        <div v-for="sub in relevantSubscriptions" :key="sub.id" class="flex min-w-0 items-center gap-3">
+          <BrandLogo v-bind="toEntityLogoDisplayProps(sub)" :name="sub.name" class="size-7 shrink-0" />
 
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="truncate text-sm leading-tight font-medium">{{ sub.name }}</span>
-          <div class="flex items-center gap-1.5">
-            <span
-              v-if="sub.currentPeriod && isOverdue(sub.currentPeriod.dueDate)"
-              class="bg-destructive/10 text-destructive-text inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
-            >
-              <AlertCircleIcon class="size-3" />
-              {{ $t('records.upcomingSection.overdueBadge') }}
-            </span>
-            <span
-              v-else
-              class="text-muted-foreground bg-muted inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
-            >
-              {{ $t('records.upcomingSection.scheduledBadge') }}
-            </span>
-            <span v-if="sub.expectedAmount != null" class="text-muted-foreground text-xs">
-              {{ sub.expectedCurrencyCode }}
-              {{ toLocalCurrencyNumber(sub.expectedAmount, { currency: sub.expectedCurrencyCode ?? undefined }) }}
-            </span>
-          </div>
-        </div>
-
-        <Button variant="outline" size="sm" class="shrink-0" @click="handleMarkPaid(sub)">
-          {{ $t('records.upcomingSection.payAction') }}
-        </Button>
-      </div>
-
-      <div v-if="isPlansError" class="flex min-w-0 items-center justify-between gap-3">
-        <span class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-          <AlertCircleIcon class="size-3.5 shrink-0" />
-          <span class="truncate">{{ $t('records.upcomingSection.plansLoadFailed') }}</span>
-        </span>
-        <Button variant="outline" size="sm" class="shrink-0" @click="refetchPlans()">
-          {{ $t('common.actions.retry') }}
-        </Button>
-      </div>
-
-      <!-- Pending plans: money the user expects to move, not a bill to pay -->
-      <div v-for="plan in visiblePlans" :key="plan.id" class="flex min-w-0 items-center gap-3">
-        <CategoryCircle :category-id="plan.categoryId" />
-
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="truncate text-sm leading-tight font-medium">{{ planTitle({ plan }) }}</span>
-          <div class="flex items-center gap-1.5">
-            <DesktopOnlyTooltip v-if="isPlanUnconfirmed({ plan })" :content="planUnconfirmedTooltip({ plan })">
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="truncate text-sm leading-tight font-medium">{{ sub.name }}</span>
+            <div class="flex items-center gap-1.5">
               <span
-                class="text-warning-text bg-warning/10 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
+                v-if="sub.currentPeriod && isOverdue(sub.currentPeriod.dueDate)"
+                class="bg-destructive/10 text-destructive-text inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
               >
                 <AlertCircleIcon class="size-3" />
-                {{ $t('records.upcomingSection.unconfirmedBadge') }}
+                {{ $t('records.upcomingSection.overdueBadge') }}
               </span>
+              <span
+                v-else
+                class="text-muted-foreground bg-muted inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
+              >
+                {{ $t('records.upcomingSection.scheduledBadge') }}
+              </span>
+              <span v-if="sub.expectedAmount != null" class="text-muted-foreground text-xs">
+                {{ sub.expectedCurrencyCode }}
+                {{ toLocalCurrencyNumber(sub.expectedAmount, { currency: sub.expectedCurrencyCode ?? undefined }) }}
+              </span>
+            </div>
+          </div>
+
+          <Button variant="outline" size="sm" class="shrink-0" @click="handleMarkPaid(sub)">
+            {{ $t('records.upcomingSection.payAction') }}
+          </Button>
+        </div>
+
+        <div v-if="isPlansError" class="flex min-w-0 items-center justify-between gap-3">
+          <span class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+            <AlertCircleIcon class="size-3.5 shrink-0" />
+            <span class="truncate">{{ $t('records.upcomingSection.plansLoadFailed') }}</span>
+          </span>
+          <Button variant="outline" size="sm" class="shrink-0" @click="refetchPlans()">
+            {{ $t('common.actions.retry') }}
+          </Button>
+        </div>
+
+        <!-- Pending plans: money the user expects to move, not a bill to pay -->
+        <div v-for="plan in visiblePlans" :key="plan.id" class="flex min-w-0 items-center gap-3">
+          <CategoryCircle :category-id="plan.categoryId" />
+
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="truncate text-sm leading-tight font-medium">{{ planTitle({ plan }) }}</span>
+            <div class="flex items-center gap-1.5">
+              <DesktopOnlyTooltip v-if="isPlanUnconfirmed({ plan })" :content="planUnconfirmedTooltip({ plan })">
+                <span
+                  class="text-warning-text bg-warning/10 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
+                >
+                  <AlertCircleIcon class="size-3" />
+                  {{ $t('records.upcomingSection.unconfirmedBadge') }}
+                </span>
+              </DesktopOnlyTooltip>
+              <span
+                v-else
+                class="text-muted-foreground bg-muted inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
+              >
+                {{ $t('records.upcomingSection.expectedBadge') }}
+              </span>
+              <span class="text-muted-foreground text-xs">{{ planDate({ plan }) }}</span>
+            </div>
+          </div>
+
+          <span
+            :class="[
+              'text-amount shrink-0 text-sm',
+              plan.transactionType === TRANSACTION_TYPES.income ? 'text-app-income-color' : 'text-app-expense-color',
+            ]"
+          >
+            {{ planAmount({ plan }) }}
+          </span>
+
+          <div class="flex shrink-0 items-center gap-1">
+            <DesktopOnlyTooltip :content="$t('records.upcomingSection.confirmTooltip')">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="$t('records.upcomingSection.confirmAction')"
+                :disabled="confirmPlanMutation.isPending.value"
+                @click="confirmPlanMutation.mutate({ plan })"
+              >
+                <CircleCheckIcon class="text-app-income-color size-3.5" />
+              </Button>
             </DesktopOnlyTooltip>
-            <span
-              v-else
-              class="text-muted-foreground bg-muted inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium"
-            >
-              {{ $t('records.upcomingSection.expectedBadge') }}
-            </span>
-            <span class="text-muted-foreground text-xs">{{ planDate({ plan }) }}</span>
+            <DesktopOnlyTooltip :content="$t('common.actions.edit')">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="$t('common.actions.edit')"
+                @click="handleEditPlan({ plan })"
+              >
+                <PencilIcon class="size-3.5" />
+              </Button>
+            </DesktopOnlyTooltip>
+            <DesktopOnlyTooltip :content="$t('common.actions.delete')">
+              <Button
+                variant="ghost-destructive"
+                size="icon-sm"
+                :aria-label="$t('common.actions.delete')"
+                @click="handleDeletePlan({ plan })"
+              >
+                <Trash2Icon class="size-3.5" />
+              </Button>
+            </DesktopOnlyTooltip>
           </div>
         </div>
 
-        <span
-          :class="[
-            'text-amount shrink-0 text-sm',
-            plan.transactionType === TRANSACTION_TYPES.income ? 'text-app-income-color' : 'text-app-expense-color',
-          ]"
-        >
-          {{ planAmount({ plan }) }}
+        <span v-if="hiddenPlansCount > 0" class="text-muted-foreground text-xs">
+          {{
+            isHiddenPlansCountPartial
+              ? $t('records.upcomingSection.morePlansAtLeast', { count: hiddenPlansCount })
+              : $t('records.upcomingSection.morePlans', { count: hiddenPlansCount })
+          }}
         </span>
-
-        <div class="flex shrink-0 items-center gap-1">
-          <DesktopOnlyTooltip :content="$t('records.upcomingSection.confirmTooltip')">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="$t('records.upcomingSection.confirmAction')"
-              :disabled="confirmPlanMutation.isPending.value"
-              @click="confirmPlanMutation.mutate({ plan })"
-            >
-              <CircleCheckIcon class="text-app-income-color size-3.5" />
-            </Button>
-          </DesktopOnlyTooltip>
-          <DesktopOnlyTooltip :content="$t('common.actions.edit')">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="$t('common.actions.edit')"
-              @click="handleEditPlan({ plan })"
-            >
-              <PencilIcon class="size-3.5" />
-            </Button>
-          </DesktopOnlyTooltip>
-          <DesktopOnlyTooltip :content="$t('common.actions.delete')">
-            <Button
-              variant="ghost-destructive"
-              size="icon-sm"
-              :aria-label="$t('common.actions.delete')"
-              @click="handleDeletePlan({ plan })"
-            >
-              <Trash2Icon class="size-3.5" />
-            </Button>
-          </DesktopOnlyTooltip>
-        </div>
       </div>
-
-      <span v-if="hiddenPlansCount > 0" class="text-muted-foreground text-xs">
-        {{
-          isHiddenPlansCountPartial
-            ? $t('records.upcomingSection.morePlansAtLeast', { count: hiddenPlansCount })
-            : $t('records.upcomingSection.morePlans', { count: hiddenPlansCount })
-        }}
-      </span>
     </div>
 
     <!-- Mark-paid dialog instance owned here; avoids duplicating it per list row. -->
