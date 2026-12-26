@@ -4,11 +4,17 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { Op } from 'sequelize';
 
+jest.mock('@services/account-visibility', () => ({
+  getAccountVisibility: jest.fn(async () => ({ hiddenAccountIds: [] })),
+}));
 jest.mock('@models/accounts.model', () => ({ __esModule: true, default: { name: 'Accounts' } }));
 jest.mock('@models/transactions.model', () => ({ __esModule: true, default: { name: 'Transactions' } }));
 jest.mock('@models/transactions-query', () => ({ __esModule: true, findTransactions: jest.fn() }));
 jest.mock('./category-allocation', () => ({ __esModule: true, resolveRefundPairs: jest.fn() }));
-jest.mock('@services/loans/principal-spending', () => ({ __esModule: true, applyLoanPrincipalSpending: jest.fn() }));
+jest.mock('@services/loans/principal-spending', () => {
+  const actual = jest.requireActual('@services/loans/principal-spending') as Record<string, unknown>;
+  return { ...actual, applyLoanPrincipalSpending: jest.fn() };
+});
 
 /* eslint-disable import/first */
 import { findTransactions } from '@models/transactions-query';
