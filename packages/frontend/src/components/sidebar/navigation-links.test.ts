@@ -1,4 +1,5 @@
 import { SIDEBAR_NAV_PAGES } from '@/components/sidebar/nav-items';
+import { ROUTES_NAMES } from '@/routes/constants';
 import { mount } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
@@ -7,11 +8,20 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import NavigationLinks from './navigation-links.vue';
 
 const query = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock('@/stores/user', () => ({ useUserStore: () => ({ user: { canAccessPersonalFinance: true } }) }));
 vi.mock('@/composable/data-queries/user-settings', () => ({ useUserSettings: () => query.current }));
 
 const OPEN_SECTION_KEY = 'sidebar:nav-open-section';
 
-const mountNav = async ({ path, bottomNav = false }: { path: string; bottomNav?: boolean }) => {
+const mountNav = async ({
+  path,
+  bottomNav = false,
+  finance = false,
+}: {
+  path: string;
+  bottomNav?: boolean;
+  finance?: boolean;
+}) => {
   const data = ref<unknown>();
   const isPending = ref(true);
   const failureCount = ref(0);
@@ -27,6 +37,16 @@ const mountNav = async ({ path, bottomNav = false }: { path: string; bottomNav?:
       meta: { navItem: id as keyof typeof SIDEBAR_NAV_PAGES },
     })),
   });
+  if (finance) {
+    for (const name of [
+      ROUTES_NAMES.personalFinance,
+      ROUTES_NAMES.creditCards,
+      ROUTES_NAMES.actualIncome,
+      ROUTES_NAMES.investmentOverview,
+    ]) {
+      router.addRoute({ name, path: '/' + name, component: { template: '<div />' } });
+    }
+  }
   await router.push(path);
   const wrapper = mount(NavigationLinks, {
     props: { bottomNav },
@@ -48,6 +68,13 @@ const mountNav = async ({ path, bottomNav = false }: { path: string; bottomNav?:
 };
 
 describe('NavigationLinks', () => {
+  it('keeps the four finance links above Accounts', async () => {
+    const { wrapper, load } = await mountNav({ path: '/dashboard', finance: true });
+    await load({});
+    const labels = ['dashboard', 'personalNetWorth', 'creditCards', 'income', 'investmentAnalytics', 'accounts'];
+    const positions = labels.map((label) => wrapper.text().indexOf('navigation.' + label));
+    expect(positions.every((position, i) => position > (positions[i - 1] ?? -1))).toBe(true);
+  });
   it("opens and highlights by the user's layout, never by the default one shown before it loads", async () => {
     const { wrapper, load, active } = await mountNav({ path: '/investments' });
     expect(wrapper.findAll('a')).toHaveLength(0);

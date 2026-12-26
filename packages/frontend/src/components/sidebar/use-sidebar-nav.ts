@@ -35,8 +35,9 @@ export const useSidebarNav = () => {
       visibility: shownSettings.value?.sidebarNav,
       activePage: route.meta.navItem,
     });
+    const financeItems: SidebarNavItem[] = [];
     if (router.hasRoute(ROUTES_NAMES.personalFinance) && useUserStore().user?.canAccessPersonalFinance === true) {
-      items.push({
+      financeItems.push({
         id: 'personalNetWorth',
         labelKey: 'navigation.personalNetWorth',
         icon: WalletIcon,
@@ -45,7 +46,7 @@ export const useSidebarNav = () => {
       });
     }
     if (router.hasRoute(ROUTES_NAMES.creditCards)) {
-      items.push({
+      financeItems.push({
         id: 'creditCards',
         labelKey: 'navigation.creditCards',
         icon: CreditCardIcon,
@@ -68,7 +69,7 @@ export const useSidebarNav = () => {
           isActive: route.name === ROUTES_NAMES[key],
         }));
       if (children[0])
-        items.push({
+        financeItems.push({
           id,
           icon,
           routeName: children[0].routeName,
@@ -85,6 +86,8 @@ export const useSidebarNav = () => {
       'investmentAllocation',
       'investmentDividends',
     ]);
+    const accounts = items.findIndex(({ id }) => id === 'accounts' || id === 'accountsList');
+    items.splice(accounts < 0 ? items.length : accounts, 0, ...financeItems);
     return items;
   });
   const bottomNavItems = computed(() => buildNavItems({ tree: BOTTOM_NAV_TREE, activePage: route.meta.navItem }));
