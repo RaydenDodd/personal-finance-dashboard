@@ -18,25 +18,13 @@ The backend has an optional public HTTPS authentication profile inside the same 
 
 Only the host Caddy source address is accepted for public HTTPS forwarding by nginx. Caddy handles WebSocket upgrades; nginx forwards API upgrades and leaves ordinary/SSE connections unbuffered. Public logout clears local financial state, signs out MoneyMatter when authorized and ends the gateway session. The portal logout response also expires public app session cookies when expired MFA prevents calling the app's sign-out endpoint.
 
-## Legacy DuckDNS bootstrap only
+## Gateway setup and recovery
 
-Use the [current migration guide](../deploy/gateway/README.md) for an existing gateway. Never initialize a new user store over enrolled accounts. The following steps describe the original direct HTTPS site.
+Use the [current gateway guide](../deploy/gateway/README.md). The original direct TLS site is retired. Keep the app inaccessible until owner enrollment and security checks pass. Never initialize a new user store over enrolled accounts.
 
-The checked-in staging configuration returns 503 for the financial application. The original configuration includes an authentication portal, a protected verification probe and explicit OAuth machine routes. **Do not replace staging with the active upstream until the owner has enrolled a real factor and the security checks pass.** A test fixture's factor is not owner enrollment.
+For a fresh installation only, create the gateway with `sh deploy/gateway/initialize.sh` and the pinned Compose file. Save the separate gateway login securely from the private owner file. Never publish credentials or enrollment codes. The bootstrap template uses a private filesystem notifier. Preserve the configured private notifier on an existing installation.
 
-1. Back up the existing Caddyfile and private finance environment, and restore-verify a PostgreSQL backup.
-2. Initialize and validate the gateway with `sh deploy/gateway/initialize.sh` and the pinned Compose file. Generated credentials and keys are confined to `private/finance-gateway` and are never printed or committed.
-3. Retain the two existing Caddy sites and import `/etc/caddy/finance/finance.caddy`. Install `access-staged.caddy` as `/etc/caddy/finance/access.caddy`. Validate the full configuration before reloading Caddy.
-4. Enroll the owner factor on their device, test missing/wrong second-factor rejection, and verify the gateway grants only a completed two-factor session. Check direct API, forged-header, path-variant and auth-service-failure behavior.
-5. Verify private app sign-in, public Secure cookie behavior on a restored database, and a **fresh** private MCP OAuth/PKCE flow. A cached MCP token alone is insufficient.
-6. After enrollment and test evidence, back up auth state, install the active access include, validate and reload Caddy. Repeat anonymous route/API/MCP checks and existing service health checks. If they fail, restore the staged include and reload.
-7. Ask the owner to verify actual cellular access with Wi-Fi and WireGuard disabled. Emulation and a LAN test do not establish this.
-
-## First owner enrollment and recovery
-
-The separate gateway username/password is delivered through an owner-readable private local file, not chat or Git. Save it in a password manager. MoneyMatter's existing login is unchanged.
-
-This installation uses an owner-only filesystem notifier instead of introducing an email service. The enrollment screen may call its first code an emailed verification code. Request that code in the portal; it is written to `private/finance-gateway/state/notifications.txt`. An operator can deliver the latest message through the existing private SSH connection. Never expose that file as a web route. Simply reaching a verification screen may precede the send request; verify the message exists before delivering it. Codes expire and only the latest requested code should be used.
+Verify owner enrollment, wrong and missing factor rejection, forged headers, private paths, fail-closed behavior, app sign-in, Secure cookies and a fresh MCP OAuth/PKCE pairing before enabling public access. Preserve gateway and verified PostgreSQL backups. The networking coordinator manages ingress. Recheck public routing and cellular access with the owner.
 
 After identity verification, add the portal's QR/setup key to the owner's authenticator and confirm a rotating code in the portal. Do not paste factor seeds, QR images or login codes into chat or diagnostics. Store the authenticator's recovery/export material using its secure backup mechanism. WebAuthn is available as a second factor with user verification required; enrolling an additional owner-controlled factor can reduce recovery risk.
 
@@ -72,7 +60,7 @@ If the connection fails, financial views are hidden behind a clear retry screen 
 ## Maintenance
 
 - The networking coordinator owns Caddy, Cloudflare, TLS and DNS. Keep the tunnel restricted to the loopback listener.
-- Coordinate legacy hostname retirement separately. Keep previous settings and rollback copies private.
+- Keep the retired hostname disabled and previous settings and rollback copies private.
 - **Gateway:** `docker compose --env-file .env.pi.local -f deploy/gateway/compose.yml ps`. The official image is version/digest pinned. Review release/security notes, take a backup, validate a candidate and test before changing the pin. No automatic major upgrade is configured.
 - **Auth backup:** `python3 deploy/gateway/backup.py` uses SQLite's consistent backup API and integrity check, then stores the encrypted state, configuration and required keys in owner-only archives with 30-day retention. `finance-gateway-backup.timer` schedules it daily. The existing PostgreSQL backup service is unchanged.
 - **Ingress:** `finance-ingress.service` maintains only the finance-specific Docker ingress rules after Docker starts. It does not restart Docker or change other published services.

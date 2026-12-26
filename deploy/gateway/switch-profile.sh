@@ -50,7 +50,7 @@ rollback() {
 trap rollback EXIT
 change_profile "$stage/candidate/env.pi.local"
 python3 "$scripts/check-origin.py"
-python3 "$scripts/check-origin.py" --legacy --gateway-only
+python3 "$scripts/check-origin.py" --check-retired
 cmp -s "$envfile" "$stage/candidate/env.pi.local"
 trap - EXIT
 echo 'Public origin active and verified locally.'

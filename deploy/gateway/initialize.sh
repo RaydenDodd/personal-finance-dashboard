@@ -27,7 +27,7 @@ password=re.search(r'(?im)^\s*(?:Random )?Password:\s*(\S+)\s*$',text)
 if not digest or not password:
     raise SystemExit('Password generator output was not recognized; no identity was written.')
 owner_password=password.group(1).strip('"\'')
-(root/'owner-access.txt').write_text('My Finances gateway\n\nURL: https://raydenfinance.duckdns.org/authelia/\nUsername: rayden\nPassword: '+owner_password+'\n\nSave this password in your password manager. This is separate from MoneyMatter login.\nMFA must be enrolled on your own device before public finance access is enabled.\nRecovery requires your private SSH/admin access; no email reset is enabled.\n')
+(root/'owner-access.txt').write_text('My Finances gateway\n\nURL: https://moneymatter.raydendodd.com/authelia/\nUsername: rayden\nPassword: '+owner_password+'\n\nSave this password in your password manager. This is separate from MoneyMatter login.\nMFA must be enrolled on your own device before public finance access is enabled.\nRecovery requires your private SSH/admin access; no email reset is enabled.\n')
 (root/'users_database.yml').write_text('users:\n  rayden:\n    displayname: My Finances owner\n    password: '+json.dumps(digest.group(0))+'\n    email: owner@localhost\n    groups: [finance_owner]\n')
 for file in [root/'owner-access.txt',root/'users_database.yml',*list((root/'secrets').iterdir())]: os.chmod(file,0o600)
 (root/'password-output.tmp').unlink()

@@ -38,12 +38,6 @@ password_policy:
 access_control:
   default_policy: deny
   rules:
-    - domain: raydenfinance.duckdns.org
-      subject: user:rayden
-      policy: two_factor
-    - domain: raydenfinance.duckdns.org
-      subject: user:makaela
-      policy: two_factor
     - domain: moneymatter.raydendodd.com
       subject: user:rayden
       policy: two_factor
@@ -60,9 +54,6 @@ session:
   expiration: 12h
   remember_me: -1
   cookies:
-    - domain: raydenfinance.duckdns.org
-      authelia_url: https://raydenfinance.duckdns.org/authelia
-      default_redirection_url: https://raydenfinance.duckdns.org/dashboard
     - domain: moneymatter.raydendodd.com
       authelia_url: https://moneymatter.raydendodd.com/authelia
       default_redirection_url: https://moneymatter.raydendodd.com/personal-finance

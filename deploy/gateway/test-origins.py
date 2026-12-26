@@ -23,16 +23,25 @@ class Origins(unittest.TestCase):
 
     def test_preserves_private_yaml_and_separate_policies(self):
         template = (HERE / 'configuration.yml').read_text()
-        before, _, section, after = template.split('    - domain: moneymatter.raydendodd.com')
-        legacy = before + 'session:\n' + section.split('session:\n', 1)[1] + 'regulation:\n' + after.split('regulation:\n', 1)[1]
-        source = legacy.replace('level: warn', 'level: info').replace('/state/notifications.txt', '/state/custom.txt')
+        expected = template.split('notifier:')[0].replace('level: warn', 'level: info') + (
+            "notifier:\n  smtp:\n    password: 'dummy # data !'  # keep exactly\r\n")
+        before, _, section, after = expected.split('    - domain: moneymatter.raydendodd.com')
+        legacy = (before + profile['OLD_RULES'] + 'session:\n' + section.split('session:\n')[1]
+                  + profile['OLD_COOKIE'] + 'regulation:\n' + after.split('regulation:\n')[1])
+        source = expected.replace('  rules:\n', '  rules:\n' + profile['OLD_RULES']).replace(
+            '  cookies:\n', '  cookies:\n' + profile['OLD_COOKIE'])
+        self.assertEqual(profile['gateway'](legacy, template), expected)
         result = profile['gateway'](source, template)
-        self.assertEqual(result, template.replace('level: warn', 'level: info').replace('/state/notifications.txt', '/state/custom.txt'))
+        self.assertEqual(result, expected)
+        self.assertNotIn('duckdns', result)
         self.assertIn('default_policy: deny', result)
-        self.assertEqual(result.count('policy: two_factor'), 5)
+        self.assertEqual(result.count('policy: two_factor'), 3)
         self.assertNotIn('domain: raydendodd.com', result)
         self.assertIn('domain: travel.raydendodd.com\n      subject: user:rayden\n      policy: two_factor\nsession:', result)
-        for changed in (source.replace('user:makaela', 'user:another'), source.replace('deny', 'bypass'), result):
+        for changed in (source.replace('user:makaela', 'user:another'), source.replace('deny', 'bypass'), result,
+                        source.replace('policy: two_factor', 'policy: one_factor'),
+                        source.replace('/dashboard', '/changed'), source + '\n  rules:\n',
+                        source + old, source.replace('  cookies:', '  invalid:')):
             with self.assertRaises(ValueError):
                 profile['gateway'](changed, template)
 

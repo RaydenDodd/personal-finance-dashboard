@@ -14,7 +14,27 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def check(legacy=False, gateway_only=False, public=False):
+def check_retired_host():
+    """No external DNS or old public endpoint involved."""
+    retired = 'raydenfinance.duckdns.org'
+    conn = http.client.HTTPConnection('127.0.0.1', 9091, timeout=8)
+    try:
+        conn.request('GET', '/api/authz/forward-auth', headers={
+            'Host': retired, 'X-Forwarded-Host': retired, 'X-Forwarded-Proto': 'https',
+            'X-Forwarded-Method': 'GET', 'X-Forwarded-Uri': '/personal-finance', 'Accept': 'text/html',
+        })
+        reply = conn.getresponse()
+        require(reply.status in (400, 403) and not reply.getheader('Location') and not reply.getheader('Set-Cookie'),
+                'Retired host was not rejected by the gateway')
+        print('Retired host rejected without a session or redirect')
+    finally:
+        conn.close()
+
+
+def check(legacy=False, gateway_only=False, public=False, check_retired=False):
+    require(not legacy or not (public or check_retired), 'Legacy diagnostic is only available on local TLS')
+    if check_retired:
+        check_retired_host()
     host = 'raydenfinance.duckdns.org' if legacy else 'moneymatter.raydendodd.com'
     origin = 'https://' + host
     issuer = origin + '/api/v1/auth'
@@ -86,5 +106,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--public', action='store_true')
     parser.add_argument('--legacy', action='store_true')
+    parser.add_argument('--check-retired', action='store_true')
     parser.add_argument('--gateway-only', action='store_true')
     check(**vars(parser.parse_args()))
