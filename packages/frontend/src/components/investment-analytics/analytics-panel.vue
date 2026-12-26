@@ -84,6 +84,15 @@ const money = (value: string | number | null | undefined, currency = props.analy
       : new Intl.NumberFormat(undefined, { style: 'currency', currency });
   return formatter.format(Number(value));
 };
+const compactPayment = computed(
+  () =>
+    new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: props.analytics.currencyCode,
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }),
+);
 const pct = (value: string | number | null | undefined) =>
   value == null
     ? 'Unavailable'
@@ -137,7 +146,16 @@ const percentMetrics = new Set([
 ]);
 const metricKeys = computed(() =>
   props.kind === 'gains'
-    ? ['accountGain', 'unrealizedGain', 'realizedGain', 'combinedGain', 'dividends', 'interest', 'fees', 'costBasis']
+    ? [
+        'accountGain',
+        'unrealizedGain',
+        'realizedGain',
+        'combinedGain',
+        'dividends',
+        'interest',
+        'fees',
+        'costBasis',
+      ].filter((key) => displayedMetric(key).value != null)
     : props.kind === 'risk'
       ? ['volatility', 'maxDrawdown', 'twr', 'annualizedReturn']
       : props.kind === 'concentration'
@@ -172,6 +190,7 @@ function displayedMetric(key: string) {
       {
         costBasis: ['knownCostBasis', 'Known open-position basis'],
         unrealizedGain: ['knownUnrealizedGain', 'Known unrealized gain / loss'],
+        combinedGain: ['knownCombinedGain', 'Combined gains · covered portfolios'],
         realizedGain: ['reportedRealizedGain', 'Broker-reported realized gains'],
         netInvested: ['knownNetInvested', 'Recorded net funding'],
       } as Record<string, string[]>
@@ -325,8 +344,8 @@ const calendarCells = computed(() => {
 });
 const selectedDividendPayments = computed(() =>
   dividendDay.value
-    ? selectedIncome.value.filter((row) => row.date.slice(0, 10) === dividendDay.value)
-    : payments.value,
+    ? selectedIncome.value.filter((row) => row.type === 'dividend' && row.date.slice(0, 10) === dividendDay.value)
+    : payments.value.filter((row) => row.type === 'dividend' && row.status === 'recorded'),
 );
 function moveDividendMonth(delta: number) {
   const date = new Date(calendarMonth.value + '-01T12:00:00Z');
@@ -383,6 +402,7 @@ const upcomingPayments = computed(() =>
   selectedIncome.value
     .filter(
       (row) =>
+        row.type === 'dividend' &&
         row.status !== 'recorded' &&
         row.date.slice(0, 10) > props.analytics.generatedAt.slice(0, 10) &&
         (!props.settings.securityId ||
@@ -409,10 +429,15 @@ const incomeBreakdown = computed(() => {
     props.analytics.metrics[key]?.value !== undefined &&
     props.analytics.metrics[key]?.status !== 'unavailable';
   for (const row of payments.value.filter((row) => row.status === 'recorded')) {
-    const id = dividendGrouping.value === 'portfolio' ? row.portfolioId : row.securityId;
+    const id = dividendGrouping.value === 'portfolio' ? row.portfolioId : row.securityId || 'cash-interest';
     const item = groups.get(id) ?? {
       id,
-      label: dividendGrouping.value === 'portfolio' ? row.portfolioName : investmentLabel(row.symbol),
+      label:
+        dividendGrouping.value === 'portfolio'
+          ? row.portfolioName
+          : row.symbol
+            ? investmentLabel(row.symbol)
+            : row.name,
       name: dividendGrouping.value === 'portfolio' ? 'Recorded investment income' : row.name,
       dividends: known('dividends') ? 0 : null,
       interest: known('interest') ? 0 : null,
@@ -509,7 +534,7 @@ const chartSeries = computed<InvestmentChartSeries[]>(() => {
       { key: 'reinvested', label: 'Reinvested dividends', color: dividendColors.reinvested },
       {
         key: 'unknown',
-        label: 'Distribution treatment unknown',
+        label: 'Other distributions',
         color: dividendColors.unknown,
       },
       { key: 'interest', label: 'Interest', color: dividendColors.reinvested },
@@ -973,7 +998,7 @@ const health = computed(() =>
       <details v-if="kind === 'overview'" class="border-t pt-3">
         <summary class="text-primary-text cursor-pointer text-xs">Income, cost basis and return details</summary>
         <dl class="mt-3 grid grid-cols-2 gap-3 @2xl:grid-cols-3">
-          <div v-for="key in secondary" :key="key">
+          <div v-for="key in secondary.filter((k) => displayedMetric(k).value != null)" :key="key">
             <dt class="text-muted-foreground text-xs">
               {{ displayedMetric(key).label }}
             </dt>
@@ -1098,7 +1123,7 @@ const health = computed(() =>
       <template v-if="kind === 'dividends' && !compact"
         ><div class="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
           <div
-            v-for="total in distributionTotals"
+            v-for="total in distributionTotals.filter((item) => item.key !== 'interest' || item.value != null)"
             :key="total.key"
             :data-testid="'investment-income-summary-' + total.key"
           >
@@ -1236,9 +1261,7 @@ const health = computed(() =>
         class="text-muted-foreground text-xs"
         data-testid="investment-recorded-values-note"
       >
-        Showing available recorded account values and known securities subtotals. Full consolidated value and
-        invested-capital history are incomplete. Missing observations remain gaps; these balances are not investment
-        returns.
+        Recorded balances only. Some account values and funding records are missing.
       </p>
       <p
         v-show="inlineInformation && showInformation"
@@ -1295,21 +1318,16 @@ const health = computed(() =>
         class="text-muted-foreground text-xs"
       >
         <template v-if="gainView">
-          Returns and gains require dated funding and valuation evidence. Missing returns remain gaps, not inferred from
-          balance changes.
+          Missing returns remain gaps where funding or valuation records are incomplete.
         </template>
-        <template v-else>
-          Recorded portfolio values in {{ analytics.currencyCode }}. Cash flows affect balances; these are not
-          comparable investment returns.
-        </template>
+        <template v-else> Balances in {{ analytics.currencyCode }} include deposits and withdrawals. </template>
       </p>
       <p
         v-show="inlineInformation && showInformation"
         v-if="kind === 'performance' || kind === 'value-capital'"
         class="text-muted-foreground text-xs"
       >
-        Only dated recorded valuations and supported historical prices are used. Gaps indicate unavailable observations.
-        Contributions and withdrawals are separate from investment gains.
+        Gains exclude deposits and withdrawals. Gaps indicate missing valuations.
       </p>
       <p
         v-show="inlineInformation && showInformation"
@@ -1321,8 +1339,8 @@ const health = computed(() =>
           analytics.metrics.contributions?.value == null ||
           !analytics.portfolios.length ||
           analytics.portfolios.some((portfolio) => !portfolio.historyComplete)
-            ? 'Recorded external flows; imported funding history may be incomplete.'
-            : 'Recorded external flows; transfers within the selected portfolio group are excluded.'
+            ? 'Funding history may be incomplete.'
+            : 'Transfers between selected portfolios are excluded.'
         }}
       </p>
       <details v-if="kind === 'dividends' && !compact" class="border-t pt-3" data-testid="investment-income-breakdown">
@@ -1343,9 +1361,7 @@ const health = computed(() =>
             >By portfolio</Button
           >
         </div>
-        <p class="text-muted-foreground mt-2 text-[11px]">
-          Recorded subtotals only; partial imported history may omit earlier dividends or interest.
-        </p>
+        <p class="text-muted-foreground mt-2 text-[11px]">Totals include recorded payments only.</p>
         <ModuleBody
           ><div
             v-for="row in incomeBreakdown"
@@ -1359,9 +1375,9 @@ const health = computed(() =>
               ><strong>{{ money(row.total) }}</strong
               ><span class="text-muted-foreground block text-[10px]">Recorded subtotal</span
               ><span class="text-muted-foreground block"
-                >Dividends {{ money(row.dividends) }} ·
-                <span :data-testid="'investment-income-breakdown-interest-' + row.id"
-                  >interest {{ money(row.interest) }}</span
+                >Dividends {{ money(row.dividends) }}
+                <span v-if="row.interest != null" :data-testid="'investment-income-breakdown-interest-' + row.id"
+                  >· interest {{ money(row.interest) }}</span
                 ></span
               ></span
             >
@@ -1370,8 +1386,8 @@ const health = computed(() =>
             No recorded investment income matches this period and security filter.
           </p></ModuleBody
         >
-        <p class="text-muted-foreground mt-3 text-xs">
-          <span class="font-medium">Dividend growth: {{ pct(dividendGrowth.value) }}.</span>
+        <p v-if="dividendGrowth.value != null" class="text-muted-foreground mt-3 text-xs">
+          <span class="font-medium">Dividend growth {{ pct(dividendGrowth.value) }}.</span>
           {{ dividendGrowth.reason }}
         </p>
       </details>
@@ -1380,13 +1396,10 @@ const health = computed(() =>
         v-if="kind === 'dividends'"
         class="text-muted-foreground text-xs"
       >
-        Recorded income only; incomplete transaction history may omit earlier payments. Current indicated yield, yield
-        on cost, dividend growth and forecasts require reliable distribution schedules and complete basis; unavailable
-        estimates are not invented.
+        Earlier payments may be missing from imported history.
       </p>
       <p v-show="inlineInformation && showInformation" v-if="kind === 'risk'" class="text-muted-foreground text-xs">
-        Account return metrics require complete funding and valuation history. Available price risk is labeled
-        separately; deposits and withdrawals are never counted as investment gains.
+        Account returns require funding and valuation history. Price risk measures changes in holding prices.
       </p>
     </template>
     <template v-if="['allocation', 'allocation-underlying', 'sector', 'geography'].includes(kind)">
@@ -1420,19 +1433,15 @@ const health = computed(() =>
         v-if="!fullAllocationKnown"
         class="text-muted-foreground text-xs"
       >
-        Only known values are drawn; unvalued cash or positions prevent a complete portfolio total. Slice proportions
-        describe this known subtotal. Listed weights use known investment assets; unknown cash and unpriced positions
-        are excluded.
+        Weights exclude unvalued cash and unpriced holdings.
       </p>
       <p v-if="!allocation.length" class="text-muted-foreground text-sm">
         Classification data is unavailable for this mode.
       </p>
-      <details v-if="!compact" class="text-xs">
+      <details v-if="!compact && inlineInformation && showInformation" class="text-xs">
         <summary class="text-primary-text cursor-pointer">Historical allocation availability</summary>
-        <p v-show="inlineInformation && showInformation" class="text-muted-foreground mt-2">
-          Historical allocation changes require dated position valuations and fund compositions for each observation.
-          This selection has no complete historical composition series. Current fund weights are never applied to past
-          dates.
+        <p class="text-muted-foreground mt-2">
+          Only current allocation is shown. Historical fund weights are incomplete.
         </p>
       </details>
       <p
@@ -1614,44 +1623,57 @@ const health = computed(() =>
         <template v-for="(cell, index) in calendarCells" :key="index">
           <button
             v-if="cell"
-            class="rounded-md border p-2 tabular-nums"
+            class="@container/day min-w-0 overflow-hidden rounded-md border py-1.5 tabular-nums"
             :class="
               cell.count ? 'bg-app-income-color/25 text-app-income-color cursor-pointer' : 'text-muted-foreground'
             "
             :disabled="!cell.count"
             :aria-pressed="dividendDay === cell.date"
-            :title="cell.count ? money(cell.amount) + ' ? ' + cell.count + ' payments' : 'No recorded dividends'"
+            :aria-label="cell.date + (cell.count ? ' · ' + money(cell.amount) : '')"
+            :title="cell.count ? money(cell.amount) + ' · ' + cell.count + ' payments' : 'No recorded distributions'"
             @click="dividendDay = dividendDay === cell.date ? null : cell.date"
           >
-            {{ cell.day }}<span v-if="cell.count" class="block text-[10px]">{{ money(cell.amount) }}</span>
+            {{ cell.day }}
+            <span v-if="cell.count" aria-hidden="true" class="block text-[clamp(8px,24cqw,10px)] whitespace-nowrap">
+              <span class="hidden @[4.75rem]/day:inline">{{ money(cell.amount) }}</span>
+              <span class="@[4.75rem]/day:hidden">{{ compactPayment.format(cell.amount) }}</span>
+            </span>
           </button>
           <span v-else />
         </template>
       </div>
+      <p v-if="dividendDay" class="text-sm font-medium tabular-nums">
+        {{ dividendDay }} · {{ money(selectedDividendPayments.reduce((total, row) => total + Number(row.amount), 0)) }}
+      </p>
       <ModuleBody
         ><div
           v-for="row in selectedDividendPayments"
           :key="row.id"
           class="flex items-center justify-between gap-3 border-b py-3 text-xs last:border-0"
         >
-          <span
+          <span class="min-w-0 wrap-anywhere"
             ><time class="block font-medium">{{ row.date.slice(0, 10) }}</time
             ><span class="text-muted-foreground"
               >{{ investmentLabel(row.symbol) }} · {{ row.portfolioName }}</span
             ></span
-          ><span class="text-right"
+          ><span class="shrink-0 text-right"
             ><strong>{{ money(row.amount, row.currencyCode) }}</strong
-            ><span class="text-muted-foreground block"
-              >{{ row.status }} · {{ row.type }} ·
-              {{ row.reinvested === null ? 'Treatment unknown' : row.reinvested ? 'Reinvested' : 'Cash' }}</span
-            ></span
+            ><span class="text-muted-foreground block">{{
+              row.type === 'interest'
+                ? 'Interest'
+                : row.reinvested === null
+                  ? 'Distribution'
+                  : row.reinvested
+                    ? 'Reinvested'
+                    : 'Cash'
+            }}</span></span
           >
         </div>
-        <p v-if="!payments.length" class="text-muted-foreground py-4 text-sm">
-          No recorded or announced payments in this period.
+        <p v-if="!selectedDividendPayments.length" class="text-muted-foreground py-4 text-sm">
+          No dividends in this period.
         </p></ModuleBody
       >
-      <div class="border-t pt-3" data-testid="investment-upcoming-dividends">
+      <div v-if="upcomingPayments.length" class="border-t pt-3" data-testid="investment-upcoming-dividends">
         <h4 class="text-xs font-semibold">Upcoming distributions</h4>
         <ModuleBody
           ><div
@@ -1671,20 +1693,9 @@ const health = computed(() =>
               }}</span></span
             >
           </div>
-          <p
-            v-show="inlineInformation && showInformation"
-            v-if="!upcomingPayments.length"
-            class="text-muted-foreground py-3 text-xs"
-          >
-            No announced or supported estimated payment schedule is available.
-          </p></ModuleBody
-        >
+        </ModuleBody>
       </div>
-      <p v-show="inlineInformation && showInformation" class="text-muted-foreground text-xs">
-        Upcoming payments require announced source dates. Forecasts are estimates; recorded dividends are never
-        duplicated as contributions.
-      </p></template
-    >
+    </template>
     <template v-if="kind === 'performers'"
       ><InvestmentDateRange v-model="performanceRange" :earliest="earliest" :compact="compact" widget />
       <p v-show="inlineInformation && showInformation" class="text-muted-foreground text-xs">

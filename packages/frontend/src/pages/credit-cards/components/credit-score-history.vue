@@ -11,15 +11,27 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { format, parseISO } from 'date-fns';
 import { computed, ref } from 'vue';
 
-import { creditScoreSources, useCreditScoreHistory } from '../use-credit-score-history';
+import { creditScoreSources, scoreViews, useCreditScoreHistory } from '../use-credit-score-history';
 import { parseCreditScores } from '../credit-score-import';
 import LenderScoreDialog from './lender-score-dialog.vue';
 import CreditScoreGauge from './credit-score-gauge.vue';
 import CreditScoreChart from './credit-score-chart.vue';
 
 const props = defineProps<{ userId: number }>();
-const { queryKey, isPending, isError, refetch, selected, activeSource, history, lenderScores, latest, change } =
-  useCreditScoreHistory({ userId: () => props.userId });
+const {
+  queryKey,
+  isPending,
+  isError,
+  refetch,
+  selected,
+  activeSource,
+  history,
+  lenderScores,
+  latest,
+  change,
+  view,
+  showingReports,
+} = useCreditScoreHistory({ userId: () => props.userId });
 const client = useQueryClient();
 const recent = computed(() => history.value.slice(-12).reverse());
 const dateLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
@@ -102,19 +114,13 @@ function save() {
       <div class="space-y-1">
         <CardTitle class="flex items-center gap-2">
           <GaugeIcon class="text-primary-text size-5" aria-hidden="true" />
-          FICO score
+          {{ showingReports ? 'Credit scores' : 'FICO score' }}
         </CardTitle>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <SelectField
-          :model-value="activeSource"
-          :values="creditScoreSources"
-          placeholder="Select a score source"
-          label="Source"
-          size="sm"
-          @update:model-value="selected = $event?.value"
-        />
+        <SelectField v-model="view" :values="scoreViews" placeholder="Select a score source" label="Source" size="sm" />
         <Button
+          v-if="!showingReports"
           variant="outline"
           class="self-end"
           @click="
@@ -126,7 +132,7 @@ function save() {
         </Button>
       </div>
     </CardHeader>
-    <CardContent class="space-y-4">
+    <CardContent v-if="!showingReports || isPending || isError" class="space-y-4">
       <p v-if="isPending" class="text-muted-foreground text-sm" role="status">Loading score history…</p>
       <div v-else-if="isError" class="text-destructive-text text-sm">
         Could not load score history. <Button variant="link" @click="refetch()">Retry</Button>
@@ -169,16 +175,14 @@ function save() {
     <CardHeader class="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
       <CardTitle class="flex items-center gap-2">
         <FileTextIcon class="text-primary-text size-5" aria-hidden="true" />
-        Lender scores
+        Official reports
       </CardTitle>
       <Button variant="outline" @click="editNotice()">
         <PlusIcon class="size-4" aria-hidden="true" /> Add lender score
       </Button>
     </CardHeader>
     <CardContent>
-      <p v-if="!lenderScores.length" class="text-muted-foreground text-sm">
-        Save a score from a credit decision, even if you don’t know the model yet.
-      </p>
+      <p v-if="!lenderScores.length" class="text-muted-foreground text-sm">No lender reports saved.</p>
       <ul v-else class="divide-border divide-y">
         <li
           v-for="item in lenderScores"
@@ -188,9 +192,9 @@ function save() {
           <span class="text-3xl font-semibold tabular-nums">{{ item.score }}</span>
           <div class="col-span-2 min-w-0 space-y-0.5 text-sm wrap-anywhere @md/lender:col-span-1">
             <p class="text-base font-medium">{{ item.issuer }}</p>
-            <p>{{ item.model || 'Model unknown' }} · {{ item.bureau || 'Bureau unknown' }}</p>
+            <p v-if="item.model || item.bureau">{{ [item.model, item.bureau].filter(Boolean).join(' · ') }}</p>
             <p class="text-muted-foreground">
-              {{ item.scoreDate ? 'As of ' + dateLabel(item.scoreDate) : 'Score date unknown' }} · Recorded
+              <template v-if="item.scoreDate">As of {{ dateLabel(item.scoreDate) }} · </template>Recorded
               {{ dateLabel(item.date) }}
             </p>
           </div>

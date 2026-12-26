@@ -44,8 +44,16 @@ it('keeps a lender disclosure separate from the default FICO source when adding 
     expect(wrapper.get('#fico-score').text()).toContain('amex 713');
     expect(wrapper.get('#fico-score').text()).not.toContain('777');
     const section = wrapper.get('#lender-scores');
-    expect(section.text()).toContain('Model unknown');
-    expect(section.text()).toContain('Score date unknown');
+    expect(section.text()).toContain('Official reports');
+    expect(section.text()).toContain('Recorded Apr 1, 2026');
+    expect(section.text()).not.toContain('unknown');
+    const picker = wrapper.getComponent({ name: 'SelectField' });
+    picker.vm.$emit('update:modelValue', { value: 'reports', label: 'Official reports' });
+    await flushPromises();
+    expect(wrapper.get('#fico-score').text()).not.toContain('amex 713');
+    expect(section.text()).toContain('777');
+    picker.vm.$emit('update:modelValue', { value: 'amex' });
+    await flushPromises();
     await section.get('[aria-label="Edit score from Example Bank"]').trigger('click');
     await wrapper.get('input[maxlength="100"]').setValue('Example Bank');
     await wrapper.findAll('input[maxlength="100"]')[1]!.setValue('Model X');
@@ -53,7 +61,7 @@ it('keeps a lender disclosure separate from the default FICO source when adding 
     await flushPromises();
     expect(vi.mocked(addCreditScores).mock.calls[0]?.[0]).toEqual([{ ...notice, model: 'Model X' }]);
     expect(section.text()).toContain('Model X');
-    expect(section.text()).toContain('Bureau unknown');
+    expect(section.text()).not.toContain('unknown');
     expect(wrapper.get('#fico-score').text()).toContain('amex 713');
   } finally {
     wrapper.unmount();

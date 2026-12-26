@@ -24,6 +24,7 @@ export interface NetWorthHistoryPointCents {
   /** assetsTotal + liabilitiesTotal. */
   netWorth: Cents | null;
   liabilitiesAvailable?: boolean;
+  liabilitiesEstimated?: boolean;
   complete?: boolean;
   historySource?: 'imported' | 'recorded';
   valuationDates?: Record<string, string>;

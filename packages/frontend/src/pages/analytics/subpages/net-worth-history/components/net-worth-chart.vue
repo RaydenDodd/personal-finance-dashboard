@@ -12,7 +12,7 @@
         <ChartTooltip>
           <ChartTooltipHeader>{{ tooltip.periodLabel }}</ChartTooltipHeader>
           <p v-if="tooltip.valuationRange" class="text-card-tooltip-muted mb-2 text-xs">
-            Component valuation dates: {{ tooltip.valuationRange }}
+            Balances as of {{ tooltip.valuationRange }}
           </p>
 
           <ChartTooltipSection
@@ -29,7 +29,7 @@
           />
 
           <p v-if="!tooltip.liabilitiesAvailable" class="text-card-tooltip-muted mt-2 text-xs">
-            Historical liabilities unavailable
+            Assets only · incomplete debt history
           </p>
           <template v-else-if="tooltip.liabilityKinds.length">
             <ChartTooltipSection
@@ -46,14 +46,19 @@
             />
           </template>
 
-          <ChartTooltipDivider />
+          <p
+            v-if="tooltip.liabilitiesEstimated && tooltip.liabilitiesAvailable"
+            class="text-card-tooltip-muted mt-2 text-xs"
+          >
+            Card balances estimated from posted activity
+          </p>
+          <ChartTooltipDivider v-if="tooltip.liabilitiesAvailable && tooltip.complete" />
 
           <ChartTooltipRow
             total
-            :label="$t('netWorthHistory.chart.netWorth')"
-            :value="
-              tooltip.liabilitiesAvailable && tooltip.complete ? formatBaseCurrency(tooltip.netWorth) : 'Unavailable'
-            "
+            v-if="tooltip.liabilitiesAvailable && tooltip.complete"
+            :label="tooltip.liabilitiesEstimated ? 'Estimated net worth' : $t('netWorthHistory.chart.netWorth')"
+            :value="formatBaseCurrency(tooltip.netWorth)"
             :value-class="tooltip.netWorth >= 0 ? 'text-app-income-color' : 'text-app-expense-color'"
           />
         </ChartTooltip>
@@ -173,6 +178,7 @@ const tooltip = reactive({
   liabilityKinds: [] as TooltipLiabilityEntry[],
   netWorth: 0,
   liabilitiesAvailable: true,
+  liabilitiesEstimated: false,
   complete: true,
   valuationRange: '',
 });
@@ -519,6 +525,7 @@ const renderChart = () => {
 
   const line = d3
     .line<NetWorthDisplayPoint>()
+    .defined((point) => point.liabilitiesAvailable !== false && point.complete !== false)
     .x(bandCenter)
     .y((point) => yFor(point.netWorth))
     .curve(d3.curveMonotoneX);
@@ -535,7 +542,7 @@ const renderChart = () => {
 
   if (points.length <= MAX_DOTTED_POINTS) {
     g.selectAll('.net-worth-dot')
-      .data(points)
+      .data(points.filter((point) => point.liabilitiesAvailable !== false && point.complete !== false))
       .enter()
       .append('circle')
       .attr('class', 'net-worth-dot')
@@ -607,6 +614,7 @@ const renderChart = () => {
         .attr('cy', yFor(point.netWorth))
         .style('opacity', point.liabilitiesAvailable === false || point.complete === false ? 0 : 1);
       tooltip.liabilitiesAvailable = point.liabilitiesAvailable !== false;
+      tooltip.liabilitiesEstimated = point.liabilitiesEstimated === true;
       tooltip.complete = point.complete !== false;
       const valuationDates = Object.values(point.valuationDates ?? {}).sort();
       tooltip.valuationRange =

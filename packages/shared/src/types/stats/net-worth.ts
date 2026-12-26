@@ -159,6 +159,7 @@ export interface NetWorthHistoryPoint {
   // assetsTotal + liabilitiesTotal.
   netWorth: number | null;
   liabilitiesAvailable?: boolean;
+  liabilitiesEstimated?: boolean;
   complete?: boolean;
   historySource?: 'imported' | 'recorded';
   valuationDates?: Record<string, string>;

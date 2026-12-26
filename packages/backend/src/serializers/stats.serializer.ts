@@ -391,6 +391,7 @@ export function serializeNetWorthHistory(result: NetWorthHistoryResultCents): Ge
         ? {}
         : {
             liabilitiesAvailable: point.liabilitiesAvailable,
+            ...(point.liabilitiesEstimated && { liabilitiesEstimated: true }),
             complete: point.complete,
             historySource: point.historySource,
             valuationDates: point.valuationDates,

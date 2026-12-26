@@ -59,6 +59,7 @@ import { exposureAssetClass, geographyForCountry, investmentType } from './alloc
 import { compactAnalytics } from './compact-response';
 import { sqlRows } from './daily-account-cache';
 import { dailyPositionChange } from './daily-performance';
+import { incomeType, isInterestCredit, knownCombinedGain, reinvestedIds } from './distribution-evidence';
 import { getFundSnapshots, latestFundSnapshots } from './fund-snapshots';
 import { buildHistory, HistoryPriceIndexCache } from './history';
 import {
@@ -726,7 +727,7 @@ async function getAnalyticsImpl({
     'Fund geography uses imported issuer country; exchange location and fund domicile are not substituted.',
     'Unknown fund weights remain unreported exposure; fund wrappers are excluded from underlying totals.',
     'Hidden portfolios are excluded from shared analytics, including explicit selections. Net-worth exclusion remains a separate setting.',
-    'Reinvestment and interest attribution require explicit source evidence; unknown reinvestment is not labeled cash.',
+    'Reinvestments match marked purchases by portfolio, security, date, settlement currency and amount.',
   ];
   if (focusedComposition) {
     const composition = overlapPair ? undefined : await buildComposition();
@@ -892,11 +893,32 @@ async function getAnalyticsImpl({
         reason: 'Imported funding history is incomplete; recorded flows are shown separately.',
       }),
     };
+  if (metrics.combinedGain?.value == null) {
+    const coveredGain = knownCombinedGain(portfolios);
+    if (coveredGain) metrics.knownCombinedGain = coveredGain;
+  }
+  const reinvestments = reinvestedIds(
+    transactions
+      .filter(
+        (t) => (t.category === 'dividend' || t.category === 'buy') && t.settlementAmount != null && t.refAmount != null,
+      )
+      .map((t) => ({
+        id: t.id,
+        portfolioId: t.portfolioId,
+        securityId: t.securityId,
+        category: t.category,
+        name: t.name,
+        date: investmentPriceDate(t.date),
+        currency: t.settlementCurrencyCode,
+        settled: decimal(t.settlementAmount),
+        amount: decimal(t.refAmount),
+      })),
+  );
   const dividends: InvestmentAnalytics['dividends'] = transactions
     .filter((t) => t.category === 'dividend')
     .map((t) => ({
       id: t.id,
-      date: new Date(t.date).toISOString().slice(0, 10),
+      date: investmentPriceDate(t.date),
       portfolioId: t.portfolioId,
       portfolioName: portfolioById.get(t.portfolioId)?.name ?? 'Portfolio',
       securityId: t.securityId,
@@ -905,30 +927,62 @@ async function getAnalyticsImpl({
       amount: decimal(t.refAmount),
       currencyCode,
       status: 'recorded',
-      reinvested: null,
-      type: 'dividend',
+      reinvested: reinvestments.has(t.id) ? true : null,
+      type: incomeType(t.name),
     }));
+  for (const transfer of transfers) {
+    if (!transfer.toPortfolioId || !isInterestCredit(transfer)) continue;
+    const portfolio = portfolioById.get(transfer.toPortfolioId);
+    if (!portfolio) continue;
+    const amount = decimal(
+      transfer.toCurrencyCode && transfer.refToAmount != null ? transfer.refToAmount : transfer.refAmount,
+    );
+    if (!new Big(amount).gt(0)) continue;
+    dividends.push({
+      id: transfer.id,
+      date: transfer.date,
+      portfolioId: portfolio.id,
+      portfolioName: portfolio.name,
+      securityId: '',
+      symbol: '',
+      name: 'Investment interest',
+      amount,
+      currencyCode,
+      status: 'recorded',
+      reinvested: null,
+      type: 'interest',
+    });
+  }
+  dividends.sort((a, b) => a.date.localeCompare(b.date));
+  const distributions = dividends.filter((d) => d.type === 'dividend');
+  const interest = dividends.filter((d) => d.type === 'interest');
   metrics.dividends = {
-    value: sum(dividends.map((d) => d.amount)),
+    value: sum(distributions.map((d) => d.amount)),
     status: completeHistory ? 'verified' : 'partial',
     ...(!completeHistory && { reason: 'Recorded distributions only; imported history is incomplete.' }),
   };
   metrics.dividendsYtd = {
     ...metrics.dividends,
-    value: sum(dividends.filter((d) => d.date.startsWith(today.slice(0, 4))).map((d) => d.amount)),
+    value: sum(distributions.filter((d) => d.date.startsWith(today.slice(0, 4))).map((d) => d.amount)),
   };
   metrics.dividendsMonth = {
     ...metrics.dividends,
-    value: sum(dividends.filter((d) => d.date.startsWith(today.slice(0, 7))).map((d) => d.amount)),
+    value: sum(distributions.filter((d) => d.date.startsWith(today.slice(0, 7))).map((d) => d.amount)),
   };
-  metrics.interest = metric(null, 'Native investment records do not distinguish a verified interest category.');
+  metrics.interest = interest.length
+    ? {
+        value: sum(interest.map((d) => d.amount)),
+        status: 'partial',
+        reason: 'Explicitly labeled investment interest only.',
+      }
+    : metric(null, 'No recorded investment interest.');
   metrics.fees = {
     value: sum(transactions.map((t) => decimal(t.category === 'fee' ? t.refAmount : t.refFees))),
     status: completeHistory ? 'verified' : 'partial',
     reason: 'Recorded trade fees and standalone fee charges; source history may omit other account charges.',
   };
   const dailyCapital = new Map<string, string>();
-  const dividendsBySecurity = Map.groupBy(dividends, (d) => d.securityId);
+  const dividendsBySecurity = Map.groupBy(distributions, (d) => d.securityId);
   const standardDates = reuseBase ? {} : positionPeriodDates(today);
   const sessionDate = latestUsEquitySessionDate(today);
   const planDates = new Map<string, Record<string, string>>();

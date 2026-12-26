@@ -61,6 +61,51 @@ const panel = (kind: string, analytics = base(), settings: Record<string, unknow
   });
 
 describe('shared investment panels', () => {
+  it('keeps the exact reinvestment total accessible when a narrow calendar cell uses compact currency', async () => {
+    const analytics = base();
+    analytics.dividends = ['1200', '34.56'].map((amount, i) => ({
+      id: String(i),
+      date: '2026-12-16',
+      portfolioId: 'p',
+      portfolioName: 'Portfolio',
+      securityId: 'sec',
+      symbol: 'FUND',
+      name: 'Fund',
+      amount,
+      currencyCode: 'USD',
+      status: 'recorded',
+      reinvested: true,
+      type: 'dividend',
+    }));
+    analytics.dividends.push({
+      ...analytics.dividends[0]!,
+      id: 'credit',
+      amount: '1.23',
+      type: 'interest',
+      reinvested: null,
+    });
+    const wrapper = panel('dividend-calendar', analytics, {
+      dateRange: 'custom',
+      from: '2026-12-01',
+      through: '2026-12-31',
+    });
+    const cell = wrapper.get('button[aria-label^="2026-12-16"]');
+    expect(cell.text()).toContain('$1.2K');
+    expect(cell.attributes('aria-label')).toContain('$1,234.56');
+    await cell.trigger('click');
+    expect(wrapper.text()).toContain('2026-12-16 · $1,234.56');
+    expect(wrapper.text()).toContain('Reinvested');
+    expect(wrapper.text()).not.toContain('Treatment unknown');
+  });
+  it('labels covered gains without presenting missing investment interest as zero', () => {
+    const analytics = base();
+    analytics.metrics.knownCombinedGain = { status: 'partial', value: '-12.34' };
+    analytics.metrics.interest = { status: 'unavailable', value: null };
+    const wrapper = panel('gains', analytics);
+    expect(wrapper.text()).toContain('Combined gains · covered portfolios');
+    expect(wrapper.text()).toContain('-$12.34');
+    expect(wrapper.text()).not.toContain('Recorded interest');
+  });
   it('draws underlying company values rather than direct fund values on the dashboard', () => {
     const analytics = base();
     analytics.allocations = {
@@ -215,16 +260,11 @@ describe('shared investment panels', () => {
       },
     ];
     const wrapper = panel('dividends', analytics);
-    const interest = wrapper.get('[data-testid="investment-income-summary-interest"]');
-    expect(interest.text()).toContain('Unavailable');
-    expect(interest.text()).toContain('No verified interest history.');
-    expect(interest.text()).not.toContain('$0.00');
+    expect(wrapper.find('[data-testid="investment-income-summary-interest"]').exists()).toBe(false);
     const lifetime = wrapper.get('[data-testid="investment-income-summary-lifetime"]');
     expect(lifetime.text()).toContain('Recorded dividends');
     expect(lifetime.text()).toContain('partial history');
-    const breakdownInterest = wrapper.get('[data-testid="investment-income-breakdown-interest-synthetic"]');
-    expect(breakdownInterest.text()).toContain('Unavailable');
-    expect(breakdownInterest.text()).not.toContain('$0.00');
+    expect(wrapper.find('[data-testid="investment-income-breakdown-interest-synthetic"]').exists()).toBe(false);
   });
   it('keeps recorded income summaries scoped to the selected security', () => {
     const analytics = base();
@@ -406,7 +446,7 @@ describe('shared investment panels', () => {
     expect(breakdown).toContain('Portfolio A');
     expect(breakdown).toContain('$12.00');
     expect(breakdown).not.toContain('$1,000.00');
-    expect(breakdown).toContain('Dividend growth: Unavailable');
+    expect(breakdown).not.toContain('Dividend growth');
   });
 });
 

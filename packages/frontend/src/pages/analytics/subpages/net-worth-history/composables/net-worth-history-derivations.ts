@@ -38,6 +38,7 @@ export const NET_WORTH_ASSET_KIND_LABEL_KEYS: Record<NetWorthAssetKind, string> 
 
 export interface NetWorthDisplayPoint {
   liabilitiesAvailable?: boolean;
+  liabilitiesEstimated?: boolean;
   complete?: boolean;
   historySource?: 'imported' | 'recorded';
   valuationDates?: Record<string, string>;
@@ -107,6 +108,7 @@ export const buildDisplayPoints = ({
         ? { liabilitiesAvailable: point.liabilitiesAvailable ?? false }
         : {}),
       ...(point.complete === undefined ? {} : { complete: point.complete }),
+      ...(point.liabilitiesEstimated && { liabilitiesEstimated: true }),
       ...(point.historySource === undefined ? {} : { historySource: point.historySource }),
       ...(point.valuationDates ? { valuationDates: point.valuationDates } : {}),
       assetsByKind,
