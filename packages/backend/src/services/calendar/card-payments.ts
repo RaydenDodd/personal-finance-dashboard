@@ -107,7 +107,7 @@ export async function addCardPayments({
       bank: movements(input.account.id),
       planned: input.pending.filter((p) => p.cause.kind !== 'cardPayment').map((p) => ({ ...p, name: p.cause.name })),
     });
-    for (const { minor, ...payment } of payments) {
+    for (const { minor, alreadyPlanned, credited, ...payment } of payments) {
       if (minor === 0) continue;
       (input.cardPayments ??= []).push({
         ...payment,
@@ -118,9 +118,10 @@ export async function addCardPayments({
         fundingAccountId: input.account.id,
         amount: minor === null ? null : minorUnitsToApiDecimal({ value: minor, decimals }),
       });
-      if (minor === null || payment.basis === 'scheduled' || payment.debitDate > to) continue;
+      if (minor === null || alreadyPlanned || payment.debitDate > to) continue;
       const cause = { kind: 'cardPayment' as const, accountId: card.id, name: card.name };
       input.pending.push({ day: payment.debitDate, minor: -minor, cause, scheduledDebit: true });
+      if (credited) continue;
       // If the total also includes the card, the transfer reduces its liability.
       inputs
         .find((i) => i.account.id === card.id)

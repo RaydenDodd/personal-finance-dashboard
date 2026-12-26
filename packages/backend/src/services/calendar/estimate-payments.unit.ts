@@ -80,9 +80,17 @@ describe('card payment dates and projections', () => {
     expect(estimatePayments({ ...input, planned: [row] })[0]?.basis).toBe('scheduled');
     expect(estimatePayments({ ...input, planned: [{ ...row, name: 'Groceries' }] })[0]?.basis).toBe('statement');
     expect(estimatePayments({ ...input, today: row.day, bank: [row] })[0]?.minor).toBe(0);
+  });
+  it('keeps an early card credit in the bank forecast until the withdrawal arrives', () => {
+    const early = { day: '2026-11-27', name: 'Automatic payment', minor: 7300 };
+    const pending = { ...input, today: '2026-11-28', activity: [early] };
+    expect(estimatePayments(pending)[0]).toMatchObject({ minor: 7300, credited: true, alreadyPlanned: false });
     expect(
-      estimatePayments({ ...input, today: row.day, activity: [{ ...row, minor: 20000, name: 'AutoPay Payment' }] })[0]
-        ?.minor,
+      estimatePayments({
+        ...pending,
+        today: '2026-11-30',
+        bank: [{ day: '2026-11-30', minor: -7300, name: 'Bank debit' }],
+      })[0]?.minor,
     ).toBe(0);
   });
   it('shows a projected withdrawal today once without moving ordinary plans', () => {

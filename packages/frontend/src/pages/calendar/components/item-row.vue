@@ -20,6 +20,7 @@ import { useItemLogo } from '../use-item-logo';
 
 const props = defineProps<{
   item: CalendarItem;
+  balanceAfter?: string;
   showActions: boolean;
   /** The running action, of any row; it disables every row's actions and spins this row's button. */
   pendingAction?: { key: string; action: CalendarItemAction } | null;
@@ -106,10 +107,14 @@ const formattedAmount = computed(() =>
               balance: 'Current card balance',
               statement: 'Estimated statement',
               unknown: 'Amount unknown',
+              processing: 'Card credited, bank debit pending',
               scheduled: 'Scheduled',
               manual: 'Entered amount',
             }[item.payment.basis]
           }}
+          <span v-if="balanceAfter" class="text-foreground block font-medium tabular-nums"
+            >Projected after debit · {{ balanceAfter }}</span
+          >
         </span>
         <span v-else-if="overdueLabel" class="text-destructive-text truncate text-sm">{{ overdueLabel }}</span>
         <span v-else-if="caption" class="text-muted-foreground truncate text-sm">{{ caption }}</span>

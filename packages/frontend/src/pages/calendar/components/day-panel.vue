@@ -23,6 +23,7 @@ const props = withDefaults(
     events?: CalendarEvent[];
     showBalance?: boolean;
     balance: number | null;
+    projectedBalances?: Map<string, number>;
     balanceCurrency?: string;
     currencyCode: string | null;
     baseCurrencyCode: string | null;
@@ -73,6 +74,12 @@ const subtitle = computed(() => {
 const formatAmount = ({ amount }: { amount: number }) =>
   props.currencyCode ? formatAmountByCurrencyCode({ amount, currencyCode: props.currencyCode }) : null;
 
+const balanceAfter = (item: CalendarItem) => {
+  if (item.kind !== 'card' || item.amount === null || !props.balanceCurrency || item.payment.basis === 'scheduled')
+    return undefined;
+  const amount = props.projectedBalances?.get(item.payment.debitDate);
+  return amount === undefined ? undefined : formatAmountByCurrencyCode({ amount, currencyCode: props.balanceCurrency });
+};
 const formattedBalance = computed(() => {
   if (props.balance === null) return null;
   const amount = props.balanceCurrency
@@ -148,6 +155,7 @@ const dayTotal = computed(() =>
         v-for="item in items"
         :key="item.key"
         :item="item"
+        :balance-after="balanceAfter(item)"
         :show-actions="showActions"
         :pending-action="pendingAction"
         @select="emit('select-item', item)"

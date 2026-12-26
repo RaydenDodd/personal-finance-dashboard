@@ -42,7 +42,7 @@ export interface CardPaymentForecast {
   debitDate: string;
   closeDate: string | null;
   amount: number | null;
-  basis: 'statement' | 'balance' | 'manual' | 'scheduled' | 'unknown';
+  basis: 'statement' | 'balance' | 'manual' | 'processing' | 'scheduled' | 'unknown';
 }
 
 export type ForecastItemSource =

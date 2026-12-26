@@ -278,7 +278,7 @@ export const isDividendReinvestment = (tx: TransactionModel) =>
 
 const isCardTransfer = (tx: TransactionModel) =>
   tx.transferNature === TRANSACTION_TRANSFER_NATURE.transfer_out_wallet &&
-  /\b(?:amex epayment|discover cap one|wf credit card|credit card (?:payment|autopay)|capital one autopay|autopay payment|automatic payment|payment thank you|u\.s\. bank (?:credit|payment))\b/i.test(
+  /\b(?:transfer to credit card|amex epayment|discover cap one|wf credit card|credit card (?:payment|autopay)|capital one autopay|autopay payment|automatic payment|payment thank you|u\.s\. bank (?:credit|payment))\b/i.test(
     tx.note ?? '',
   );
 

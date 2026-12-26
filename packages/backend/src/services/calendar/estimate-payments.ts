@@ -51,9 +51,15 @@ export function estimatePayments({
     }
     if (debitDate >= today) usedBalance = true;
     const matchesName = (row: Movement) => name.length >= 3 && !!row.name?.toLowerCase().includes(name);
-    const paid = activity.some(
+    const credited = activity.find(
       (row) => row.minor > 0 && near(row.day, debitDate) && /\b(?:payment|autopay|pymt|pmt)\b/i.test(row.name ?? ''),
     );
+    // The issuer may credit the card on Friday and collect funds the following Monday.
+    // Use the actual credit until the matching bank withdrawal is present.
+    if (credited && debitDate >= today) {
+      minor = credited.minor;
+      basis = 'processing';
+    }
     const existing = planned.find(
       (row) =>
         row.minor < 0 &&
@@ -62,12 +68,13 @@ export function estimatePayments({
           (row.minor === -Number(minor) && /\b(?:payment|autopay|card|pymt|pmt)\b/i.test(row.name ?? ''))),
     );
     if (
-      paid ||
+      (credited && debitDate < today) ||
       bank.some(
         (row) =>
           row.minor < 0 &&
           near(row.day, debitDate) &&
-          (matchesName(row) || (row.minor === -Number(minor) && /payment|autopay|pymt|pmt/i.test(row.name ?? ''))),
+          (matchesName(row) ||
+            (row.minor === -Number(minor) && (!!credited || /payment|autopay|pymt|pmt/i.test(row.name ?? '')))),
       )
     ) {
       minor = 0;
@@ -75,6 +82,6 @@ export function estimatePayments({
       minor = -existing.minor;
       basis = 'scheduled';
     }
-    return { ...cycle, minor, basis };
+    return { ...cycle, minor, basis, alreadyPlanned: !!existing, credited: !!credited };
   });
 }
