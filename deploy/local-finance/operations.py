@@ -11,6 +11,7 @@ import http.cookiejar
 import json
 import os
 import pathlib
+import re
 import smtplib
 import ssl
 import time
@@ -226,51 +227,159 @@ def previous_week(today):
     end=today-dt.timedelta(days=today.weekday())
     return end-dt.timedelta(days=7),end
 
+AUTHORIZATION = re.compile(r'\s+AUTH GRANTED\s*$', re.I)
+PHONE_SUFFIX = re.compile(r'^(.+?)\s+(\d{3}-\d{7})\s+([A-Z]{2})$', re.I)
+
+def merchant_descriptor(note):
+    # Keep store numbers. The bank may pad or concatenate city and state,
+    # and add a payment processor prefix only on the settled transaction.
+    text = re.sub(r'^\s*(?:TST|SQ)\s*\*\s*', '', note, flags=re.I)
+    return ''.join(c for c in text.casefold() if c.isalnum())
+
+def matches_authorization(hold, posted):
+    note = hold.get('note') or ''
+    if not AUTHORIZATION.search(note):
+        return False
+    original = AUTHORIZATION.sub('', note).strip()
+    final = (posted.get('note') or '').strip()
+    key = merchant_descriptor(original)
+    if len(key) < 6:
+        return False
+    if key == merchant_descriptor(final):
+        return True
+    # A card statement may replace the city with a phone number. Require
+    # the full merchant name, a location in the same state and no store ID.
+    phone = PHONE_SUFFIX.fullmatch(final)
+    if not phone:
+        return False
+    name, _, state = phone.groups()
+    return (len(name.split()) >= 2 and len(merchant_descriptor(name)) >= 10
+            and bool(re.fullmatch(re.escape(name) + r"\s+[A-Za-z.' -]+\s+" + state, original, re.I)))
+
+def matched_holds(purchases, names):
+    """Report only. Never settle a ledger row or collapse repeated charges."""
+    groups = collections.defaultdict(list)
+    for row, day, amount in purchases:
+        if row.get('accountId') and row.get('currencyCode') == 'USD' and amount > 0:
+            groups[row['accountId'], day].append((row, amount))
+    matched = {}
+    for group in groups.values():
+        holds = [(r, n) for r, n in group if r.get('isPending')]
+        posted = [(r, n) for r, n in group if not r.get('isPending')]
+        for hold, amount in holds:
+            candidates = [(r, n) for r, n in posted if matches_authorization(hold, r)]
+            if len(candidates) != 1:
+                continue
+            charge, final = candidates[0]
+            if sum(matches_authorization(r, charge) for r, _ in holds) != 1:
+                continue
+            # Allow a tip only at dining merchants. Equal-price repeat
+            # purchases such as transit fares are not evidence of settlement.
+            dining = any(names.get(r.get('categoryId')) in ('Restaurant, fast-food', 'Cafe', 'Bars, alcohol')
+                         or r.get('mcc') in ('5812', '5813', '5814')
+                         or re.search(r'\b(?:tst\*|restaurant\b|cafe\b|tavern\b|bistro\b|cuisine\b)',
+                                      r.get('note') or '', re.I) for r in (hold, charge))
+            if dining and amount < final and final * 100 <= amount * 130:
+                matched[hold['id']] = charge['id']
+    return matched
+
 def summarize(rows,start,end,names):
-    totals=collections.Counter();pending=0;unclassified=[];excluded=0;warnings=[];refunds=0
+    totals=collections.Counter();unclassified=[];excluded=0;warnings=[];refunds=0
     seen=collections.Counter();daily=collections.Counter()
+    purchases_by_category = collections.defaultdict(list)
+    purchase_ids = []
+    pending_ids = []
+    pending_cents = 0
+    purchases = []
     for row in rows:
-        if not start<=local_date(row)<end:continue
-        if row.get('isPending'):
-            if spend(row):pending+=1
+        day = local_date(row)
+        if not start<=day<end:continue
+        pending = row.get('isPending', False)
+        if row.get('excludeFromStats'):
+            excluded += 1
             continue
-        if row.get('transactionType')=='income' and row.get('refundLinked') and row.get('transferNature')=='not_transfer':
+        if not pending and row.get('transactionType')=='income' and row.get('refundLinked') and row.get('transferNature')=='not_transfer':
             refunds+=cents(row);continue
         if not spend(row) or predicted_transfer(row):excluded+=1;continue
         try: amount=cents(row)
         except ValueError:warnings.append('A purchase has no verified USD amount');continue
+        purchases.append((row, day, amount))
+    matches = matched_holds(purchases, names)
+    matched_cents = 0
+    for row, day, amount in purchases:
+        pending = row.get('isPending', False)
+        if pending and row['id'] in matches:
+            matched_cents += amount
+            continue
+        category = names.get(row.get('categoryId'), 'Other')
+        purchase_ids.append(row['id'])
+        purchases_by_category[category].append(row['id'])
+        if pending:
+            pending_ids.append(row['id'])
+            pending_cents += amount
         seen[(row.get('accountId'),row['time'],row.get('note'),amount)]+=1
-        totals[names.get(row.get('categoryId'),'Other')]+=amount
-        daily[str(local_date(row))]+=amount
-        if names.get(row.get('categoryId'),'Other')=='Other':
-            unclassified.append({'date':str(local_date(row)),'merchant':row.get('note') or 'Unknown merchant','amountCents':amount,'id':row['id']})
+        totals[category] += amount
+        daily[str(day)] += amount
+        if category == 'Other':
+            unclassified.append({'date':str(day),'merchant':row.get('note') or 'Unknown merchant','amountCents':amount,'id':row['id'],'pending':pending})
     gross=sum(totals.values())
+    if matches:
+        warnings.append(f'Likely settled authorizations excluded from spending: {len(matches)} '
+                        f'(${matched_cents / 100:,.2f}). The posted charges are included.')
     duplicate_groups=sum(count>1 for count in seen.values())
     if duplicate_groups:warnings.append(f'{duplicate_groups} groups have identical account, timestamp, description and amount; review possible duplicates. No records were removed.')
     return {'from':str(start),'through':str(end-dt.timedelta(days=1)),'grossCents':gross,'refundCents':refunds,
-            'netCents':gross-refunds,'dailyCents':dict(daily),'categoriesCents':dict(totals),'pendingCount':pending,
+            'netCents':gross-refunds,'dailyCents':dict(daily),'categoriesCents':dict(totals),
+            'purchaseIds':purchase_ids,'purchaseIdsByCategory':dict(purchases_by_category),
+            'pendingCount':len(pending_ids),'pendingCents':pending_cents,'pendingIds':pending_ids,
+            'matchedAuthorizations':matches,'matchedAuthorizationCents':matched_cents,
             'review':unclassified,'excludedCount':excluded,'warnings':warnings}
 
 def refresh(api):
-    started=dt.datetime.now(dt.timezone.utc)
-    status=api.request('/bank-data-providers/sync/status')
-    active=any(a.get('status')=='syncing' for a in status.get('accounts',[]))
-    if not active:api.request('/bank-data-providers/sync/trigger',{})
-    for attempt in range(36):
+    path = '/bank-data-providers/sync/'
+    started = dt.datetime.now(dt.timezone.utc)
+    initial = api.request(path+'status').get('accounts', [])
+    joining = any(a.get('status') in ('queued', 'syncing') for a in initial)
+    if not joining:
+        api.request(path+'trigger', {})
+    # Don't mistake the previous run's failures for the new job's result.
+    cutoff = started - dt.timedelta(minutes=5) if joining else started
+    expected = {a['accountId'] for a in initial}
+    for _ in range(36):
         time.sleep(5)
-        status=api.request('/bank-data-providers/sync/status');accounts=status.get('accounts',[])
-        complete=bool(accounts) and all(a.get('status')=='completed' for a in accounts)
-        fresh=complete and all(a.get('completedAt') and dt.datetime.fromisoformat(a['completedAt'].replace('Z','+00:00'))>=started-dt.timedelta(minutes=5) for a in accounts)
-        if fresh:return {'complete':True,'accountCount':len(accounts),'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat()}
-        if accounts and any(a.get('status')=='failed' for a in accounts) and not any(a.get('status')=='syncing' for a in accounts):break
-    return {'complete':False,'accountCount':len(status.get('accounts',[])),'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),
-            'warning':'Bank sync failed or timed out. Totals reflect available posted transactions and may be incomplete.'}
+        accounts = api.request(path+'status').get('accounts', [])
+        expected.update(a['accountId'] for a in accounts)
+        finished = [a for a in accounts if a.get('status') in ('completed', 'failed')
+                    and a.get('completedAt')
+                    and dt.datetime.fromisoformat(a['completedAt'].replace('Z', '+00:00')) >= cutoff]
+        if expected and {a['accountId'] for a in finished} == expected:
+            break
+    failed = [a for a in finished if a['status'] == 'failed']
+    count = len(expected)
+    completed = len(finished) - len(failed)
+    result = {'complete': bool(count) and completed == count, 'accountCount': count,
+              'completedCount': completed, 'checkedAt': dt.datetime.now(dt.timezone.utc).isoformat()}
+    if not result['complete']:
+        # Never copy free-form provider messages, account identifiers or URLs into mail.
+        auth = [str(a.get('error') or '') for a in failed if 'auth required' in str(a.get('error')).lower()]
+        providers = sorted({m[1] for error in auth
+                            if (m := re.match(r'^Connection to (Public|M1)\s+may need attention\b', error))})
+        parts = [f'{completed} of {count} accounts synced.' if count else 'No bank sync results available.']
+        if auth:
+            label = ' (' + ', '.join(providers) + ')' if providers else ''
+            parts.append(f'Reauthorization needed in SimpleFIN for {len(auth)} account(s){label}.')
+        if len(failed) > len(auth):
+            parts.append(f'Other sync failures: {len(failed) - len(auth)}.')
+        if len(finished) < count:
+            parts.append(f'Still waiting after three minutes: {count - len(finished)}.')
+        result['warning'] = ' '.join(parts + ['Totals reflect available transactions and may be incomplete.'])
+    return result
 
 def prepare(api,refresh_banks=True):
     try:
         status=refresh(api) if refresh_banks else {'complete':False,'warning':'Preview only: no fresh bank sync requested'}
     except Exception:
-        status={'complete':False,'warning':'Bank sync could not be refreshed. Totals reflect available posted data and may be incomplete.'}
+        status={'complete':False,'warning':'Bank sync could not be refreshed. Totals reflect available transactions and may be incomplete.'}
     try:
         classification={'complete':True,**classify(api)}
     except Exception:
@@ -305,6 +414,8 @@ def prepare_all(refresh_banks=True):
     return results
 
 def report_text(report):
+    from report_visuals import pending_summary, purchases_url
+
     money=lambda value:f'${value/100:,.2f}'
     lines=['MoneyMatter spending checkup','', 'All dates are Eastern time.']
     if not report['sync']['complete']:lines+=['', 'INCOMPLETE BANK DATA: '+report['sync']['warning']]
@@ -316,13 +427,18 @@ def report_text(report):
                 'Purchases: '+money(data['grossCents']),'Linked refunds: '+money(data['refundCents']),
                 'Net spending: '+money(data['netCents'])]
         lines += [f'  {name}: {money(value)}' for name,value in sorted(data['categoriesCents'].items(),key=lambda p:-p[1])]
-        lines += [f'Pending purchases excluded: {data["pendingCount"]}']+data['warnings']
+        lines += [pending_summary(data), f'View purchases: {purchases_url(data)}']
+        if data.get('pendingIds'):
+            lines.append(f'View pending purchases: {purchases_url(data, data["pendingIds"])}')
+        lines += data['warnings']
     review=report['week']['review']
     lines+=['',f'Categorization checkup: {len(review)} purchases still in Other.']
-    for row in review:lines.append(f'{row["date"]} — {row["merchant"]}: {money(row["amountCents"])}; suggestion: {row.get("suggestion","Review needed")}')
-    lines+=['','Review: https://moneymatter.raydendodd.com/transactions','',
+    for row in review:
+        status = ' (pending)' if row.get('pending') else ''
+        lines.append(f'{row["date"]} — {row["merchant"]}{status}: {money(row["amountCents"])}; suggestion: {row.get("suggestion","Review needed")}')
+    lines+=['',
             'Transfers, credit-card payments and recognized investment movements are excluded. Existing splits and manual categories are preserved.',
-            'Totals use currently posted records. Late bank postings or future refunds can change the final amounts.']
+            'Pending purchases may change or disappear before posting. Late bank postings or future refunds can change the totals.']
     return '\n'.join(lines)
 
 def deliver(text,subject,key,html=None,recipient=None,recipient_verified=False):

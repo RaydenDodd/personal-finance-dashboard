@@ -4,7 +4,7 @@ import os
 import pathlib
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from classifier import Classifier, bar_name_matches, merchant, predicted_transfer, spend
 
 temp=tempfile.TemporaryDirectory()
@@ -72,12 +72,38 @@ class LocalClassifierTests(unittest.TestCase):
         operations.save('applied.json',{'1':{'afterCategory':'Restaurant, fast-food','pending':True,'afterMeta':None}})
         self.assertEqual(operations.model([row()],CATEGORIES).training_ids,[])
         operations.save('applied.json',{})
-    def test_transfer_and_pending_exclusions(self):
-        rows=[row(),row('2',transferNature='transfer_out_wallet'),row('3',isPending=True),row('4',note='buy 3.0 shares of TEST for $2 each')]
-        summary=operations.summarize(rows,dt.date(2026,10,1),dt.date(2026,10,2),{'Restaurant, fast-food':'Restaurant, fast-food'})
-        self.assertEqual(summary['netCents'],1000)
-        self.assertEqual(summary['pendingCount'],1)
-        self.assertEqual(summary['excludedCount'],2)
+    def test_pending_purchases_use_the_same_spending_filters_and_totals(self):
+        rows = [
+            row('posted'),
+            row('transfer', isPending=True, transferNature='transfer_out_wallet'),
+            row('pending', isPending=True, category='Other'),
+            row('brokerage', isPending=True, note='buy 3.0 shares of TEST for $2 each'),
+            row('opted-out', isPending=True, excludeFromStats=True),
+            row('planned', isPending=True, isPlanned=True),
+            row('out-of-range', date='2026-10-02T12:00:00Z', isPending=True),
+            row('refund', transactionType='income', refundLinked=True),
+            row('pending-refund', transactionType='income', refundLinked=True, isPending=True),
+        ]
+        summary = operations.summarize(
+            rows, dt.date(2026, 10, 1), dt.date(2026, 10, 2),
+            {'Restaurant, fast-food': 'Restaurant, fast-food'},
+        )
+        self.assertEqual(summary['grossCents'], 2000)
+        self.assertEqual(summary['refundCents'], 1000)
+        self.assertEqual(summary['netCents'], 1000)
+        self.assertEqual(summary['dailyCents'], {'2026-10-01': 2000})
+        self.assertEqual(summary['categoriesCents'], {'Restaurant, fast-food': 1000, 'Other': 1000})
+        self.assertEqual(summary['purchaseIds'], ['posted', 'pending'])
+        self.assertEqual(summary['purchaseIdsByCategory'], {'Restaurant, fast-food': ['posted'], 'Other': ['pending']})
+        self.assertEqual(summary['pendingCount'], 1)
+        self.assertEqual(summary['pendingCents'], 1000)
+        self.assertEqual(summary['pendingIds'], ['pending'])
+        self.assertTrue(summary['review'][0]['pending'])
+        self.assertEqual(summary['excludedCount'], 5)
+        text = operations.report_text({'week': summary, 'weekend': summary, 'sync': {'complete': True}})
+        self.assertIn('1 pending purchase included · $10.00', text)
+        self.assertIn('plannedFilter=exclude&calendarIds=posted,pending', text)
+        self.assertIn('plannedFilter=exclude&calendarIds=pending', text)
     def test_week_and_weekend_boundaries(self):
         start,end=operations.previous_week(dt.date(2026,11,17))
         self.assertEqual((start,end),(dt.date(2026,11,9),dt.date(2026,11,16)))
@@ -131,5 +157,100 @@ class LocalClassifierTests(unittest.TestCase):
     def test_report_sync_failure_is_visible(self):
         report={'sync':{'complete':False,'warning':'Connection unavailable'},'week':operations.summarize([],dt.date(2026,11,9),dt.date(2026,11,16),{}),'weekend':operations.summarize([],dt.date(2026,11,13),dt.date(2026,11,16),{})}
         self.assertIn('INCOMPLETE BANK DATA',operations.report_text(report))
+
+class ReportReconciliationTests(unittest.TestCase):
+    def purchase(self, key, note, amount, pending=False, **kwargs):
+        return row(key, note, amount=amount, refAmount=amount, isPending=pending,
+                   accountId=kwargs.pop('accountId', 'card'), category=kwargs.pop('category', 'dining'), **kwargs)
+
+    def summarize(self, rows):
+        return operations.summarize(rows, dt.date(2026, 9, 28), dt.date(2026, 10, 5),
+                                    {'dining': 'Restaurant, fast-food'})
+
+    def test_report_counts_settled_charge_once_and_keeps_unrelated_pending(self):
+        from report_visuals import render_report
+        rows = [
+            self.purchase('hold', 'Garden Grill Spring Hill VA  AUTH GRANTED', 40, True, category='other'),
+            self.purchase('unsettled', 'Store 123', 5, True),
+            self.purchase('final', 'TST*GARDEN GRILL     Spring    HillVA', 48),
+            self.purchase('refund', 'Return', 3, transactionType='income', refundLinked=True),
+        ]
+        data = self.summarize(rows)
+        self.assertEqual(data['matchedAuthorizations'], {'hold': 'final'})
+        self.assertEqual(data['matchedAuthorizationCents'], 4000)
+        self.assertEqual(data['netCents'], 5000)
+        self.assertEqual(data['grossCents'], 5300)
+        self.assertEqual(data['pendingCents'], 500)
+        self.assertEqual(data['dailyCents'], {'2026-10-01': 5300})
+        self.assertEqual(data['categoriesCents'], {'Restaurant, fast-food': 5300})
+        self.assertEqual(data['purchaseIdsByCategory'], {'Restaurant, fast-food': ['unsettled', 'final']})
+        self.assertEqual(data['pendingIds'], ['unsettled'])
+        self.assertEqual(data['review'], [])
+        self.assertTrue(rows[0]['isPending'])
+        report = {'week':data, 'weekend':data, 'sync':{'complete':True}}
+        for body in (operations.report_text(report), render_report(report)):
+            self.assertIn('calendarIds=unsettled,final', body)
+            self.assertNotIn('calendarIds=hold', body)
+            self.assertIn('Likely settled', body)
+            self.assertIn('$40.00', body)
+
+    def test_phone_in_place_of_city_requires_same_state_and_complete_name(self):
+        final = self.purchase('final', 'The Sample Tavern  555-5551234  VA', 12)
+        for suffix, count in [('Springfield VA', 1), ('Springfield MD', 0), ('#42 Springfield VA', 0)]:
+            hold = self.purchase('hold', 'The Sample Tavern '+suffix+' AUTH GRANTED', 10, True)
+            self.assertEqual(len(self.summarize([final, hold])['matchedAuthorizations']), count)
+
+    def test_ambiguous_or_unrelated_pairs_stay_in_spending(self):
+        hold = self.purchase('hold', 'Sample Grill VA AUTH GRANTED', 10, True)
+        final = self.purchase('final', 'Sample Grill VA', 12)
+        for pair in (
+            [hold, final, dict(final, id='repeat')],
+            [hold, final, dict(hold, id='second')],
+            [hold, dict(final, accountId='other')],
+            [hold, dict(final, time='2026-10-02T12:00:00Z')],
+            [hold, dict(final, currencyCode='EUR')],
+            [hold, dict(final, note='Sample Grill 24 VA')],
+            [dict(hold, note='Sample Grill VA'), final],
+            [hold, dict(final, amount=14, refAmount=14)],
+            [dict(hold, categoryId='other'), dict(final, categoryId='other')],
+        ):
+            with self.subTest(pair=pair):
+                self.assertEqual(len(self.summarize(pair)['purchaseIds']), len(pair))
+        for flag in ('excludeFromStats','excludedAccount','isPlanned'):
+            self.assertEqual(self.summarize([hold, dict(final, **{flag:True})])['purchaseIds'], ['hold'])
+
+    def test_repeated_fares_never_collapse_by_amount(self):
+        fares = [self.purchase(str(i), 'City Transit', 3, category='travel') for i in range(8)]
+        fares.append(self.purchase('open', 'City Transit AUTH GRANTED', 3, True, category='travel'))
+        self.assertEqual(self.summarize(fares)['grossCents'], 2700)
+        self.assertEqual(self.summarize(fares[-2:])['grossCents'], 600)
+
+    @patch('operations.time.sleep')
+    def test_refresh_waits_for_current_run_and_only_reports_safe_details(self, sleep):
+        accounts = [{'accountId':i, 'completedAt':'2099-01-01T00:00:00Z', 'status':'completed'} for i in range(3)]
+        accounts[1].update(status='failed', error='Connection to M1  may need attention. Auth required')
+        accounts[2].update(status='failed', error='Connection to Public may need attention. Auth required private text')
+        stale = {'accounts':[dict(r, completedAt='2020-01-01T00:00:00Z') for r in accounts]}
+        api = Mock()
+        api.request.side_effect = [stale, {}, stale, {'accounts':accounts}]
+        result = operations.refresh(api)
+        self.assertFalse(result['complete'])
+        self.assertIn('1 of 3', result['warning'])
+        self.assertIn('M1, Public', result['warning'])
+        self.assertNotIn('private text', str(result))
+        self.assertEqual(sleep.call_count, 2)
+
+    @patch('operations.time.sleep')
+    def test_refresh_joins_queue_and_does_not_claim_success_for_missing_account(self, sleep):
+        api = Mock()
+        queued = {'accounts':[{'accountId':1, 'status':'queued'}, {'accountId':2, 'status':'queued'}]}
+        done = {'accounts':[{'accountId':1, 'status':'completed','completedAt':'2099-01-01T00:00:00Z'}]}
+        api.request.side_effect = [queued] + [done]*36
+        result = operations.refresh(api)
+        self.assertFalse(result['complete'])
+        self.assertIn('Still waiting', result['warning'])
+        self.assertTrue(all(c.args[0].endswith('/status') for c in api.request.call_args_list))
+        api.request.side_effect = [done, {}, done]
+        self.assertTrue(operations.refresh(api)['complete'])
 
 if __name__=='__main__':unittest.main()
