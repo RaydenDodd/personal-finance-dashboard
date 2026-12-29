@@ -1,20 +1,9 @@
 name: Crowdin Upload Sources
 
-# Pushes English source strings and the in-repo Ukrainian translations to
-# Crowdin. Every other locale only travels the other direction, in
-# crowdin-download.yml
+# Keep the upstream export manual. This fork has no Crowdin destination
+# for English source strings and Ukrainian translations.
 
 on:
-  push:
-    # dev is where features land, so sources reach Crowdin as they're written.
-    # main covers strings introduced by a hotfix that never passed through dev.
-    branches: [main, dev]
-    paths:
-      - 'packages/frontend/src/i18n/locales/chunks/en/**'
-      - 'packages/frontend/src/i18n/locales/chunks/uk/**'
-      - 'packages/backend/src/i18n/locales/en.json'
-      - 'packages/backend/src/i18n/locales/uk.json'
-      - 'crowdin.yml'
   workflow_dispatch:
 
 jobs:

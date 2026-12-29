@@ -1,14 +1,9 @@
 name: Crowdin Download Translations
 
-# Opens a PR with translations done in Crowdin. Runs on its own schedule rather
-# than on push, so merging to dev doesn't open a translation PR every time.
-#
-# This harvests work done by translators in the Crowdin editor. Bulk-translating a
-# release is a separate, manual step the release author runs locally.
+# This fork maintains translations in Git. Keep the import manual until
+# the fork has its own Crowdin project and translation PR credentials.
 
 on:
-  schedule:
-    - cron: '0 6 * * 1,3,5' # Mon/Wed/Fri 06:00 UTC
   workflow_dispatch:
 
 permissions:

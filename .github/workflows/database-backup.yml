@@ -1,9 +1,8 @@
 name: Database Backup
 
+# The Pi stack schedules its own PostgreSQL dumps in docker-compose.pi.yml.
+# Keep the VPS deployment's required backup and its manual authorization check.
 on:
-  schedule:
-    # Every 12 hours at 3:00 and 15:00 UTC
-    - cron: '0 3,15 * * *'
   workflow_call:
     inputs:
       backup_reason:
